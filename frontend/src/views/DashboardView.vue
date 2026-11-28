@@ -26,6 +26,7 @@ import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SectionCard from '../components/SectionCard.vue'
+import StatStrip from '../components/StatStrip.vue'
 import type { OverviewResponse } from '../types/analytics'
 import type { DataHubStatus } from '../types/datahub'
 import type { ImportJob } from '../types/imports'
@@ -202,6 +203,49 @@ const weakest = computed(() => squad.value?.weakness[0] ?? null)
 
 /** 需要关注的合同。 */
 const contracts = computed(() => squad.value?.contracts ?? null)
+
+/** 数据完整度：覆盖字段的均值；没有覆盖信息时保持未知。 */
+const dataCompleteness = computed(() => {
+  const values = Object.values(overview.value?.coverage ?? {}).filter(
+    (value): value is number => typeof value === 'number' && Number.isFinite(value),
+  )
+  if (values.length === 0) return null
+  return values.reduce((sum, value) => sum + value, 0) / values.length
+})
+
+/** 最近一次成功同步时间：优先使用数据中心，其次首页概览。 */
+const lastSyncText = computed(() =>
+  formatDateTime(hub.value?.last_sync?.finished_at ?? overview.value?.last_import?.finished_at ?? null),
+)
+
+/** 系统健康：数据中心的健康状态优先，避免把连接状态冒充系统状态。 */
+const systemHealth = computed(() => {
+  if (!hub.value) return { text: connection.value.text, hint: '未获取数据中心状态' }
+  const issues = hub.value.health.issues ?? []
+  return issues.length > 0
+    ? { text: `需要检查 · ${formatInt(issues.length)} 项`, hint: issues.slice(0, 2).join('；') }
+    : { text: '数据健康', hint: `游戏：${connection.value.text}` }
+})
+
+/** 首页顶部状态条：存档、同步时间、完整度与系统状态。 */
+const statusItems = computed(() => [
+  {
+    label: '当前存档',
+    value: displayText(session.activeSave?.name),
+    hint: session.activeSave?.game_version ?? '未选择存档',
+  },
+  {
+    label: '最近同步',
+    value: lastSyncText.value,
+    hint: overview.value ? `${formatInt(overview.value.snapshots)} 个快照 · ${formatInt(overview.value.players)} 名球员` : '尚未获取概览',
+  },
+  {
+    label: '数据完整度',
+    value: dataCompleteness.value === null ? EMPTY : formatPercent(dataCompleteness.value, 0),
+    hint: dataCompleteness.value === null ? '数据源未提供覆盖字段' : '覆盖字段均值',
+  },
+  { label: '系统状态', value: systemHealth.value.text, hint: systemHealth.value.hint },
+])
 
 /** 首页关注点：只使用后端字段，按严重程度排序，最多 4 条。 */
 const highlights = computed<Array<{ tone: 'info' | 'warn' | 'danger'; title: string; detail: string; to?: string }>>(() => {
@@ -479,6 +523,39 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
     </EmptyState>
 
     <template v-else>
+      <StatStrip :items="statusItems" dense />
+
+      <SectionCard
+        title="AI 总监简报"
+        subtitle="先回答最重要的问题：最大问题、机会、合同风险、关注球员与下一步"
+        accent
+      >
+        <el-skeleton v-if="(squadLoading && !squad) || (oppLoading && !opportunities)" :rows="5" animated />
+        <EmptyState
+          v-else-if="!squad"
+          title="还没有球队上下文"
+          description="指定本队并导入扫描后，这里会给出最大问题、引援机会、合同风险与下一步建议。"
+          compact
+        >
+          <el-button size="small" type="primary" @click="go('/data')">同步游戏数据</el-button>
+        </EmptyState>
+        <ol v-else class="brief">
+          <li v-for="row in briefing" :key="row.key" class="brief__row" :class="`brief__row--${row.tone}`">
+            <span class="brief__label">{{ row.label }}</span>
+            <div class="brief__body">
+              <p class="brief__title">{{ row.title }}</p>
+              <p class="brief__detail">{{ row.detail }}</p>
+            </div>
+            <button v-if="row.to" type="button" class="brief__link" :aria-label="`查看${row.label}`" @click="go(row.to)">
+              查看 →
+            </button>
+          </li>
+        </ol>
+        <template #footer>
+          简报只使用当前存档可观测字段；缺失字段会说明原因，不会被记为 0，也不会把推测当成游戏真实属性。
+        </template>
+      </SectionCard>
+
       <div class="sm-grid sm-grid--kpi">
         <KpiCard
           label="一线队人数"
@@ -520,43 +597,6 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
       </div>
 
       <div class="sm-grid sm-grid--wide-left">
-        <SectionCard
-          title="AI 总监简报"
-          subtitle="基于当前存档真实字段的规则生成结论，不替代游戏内数据"
-          accent
-        >
-          <el-skeleton v-if="(squadLoading && !squad) || (oppLoading && !opportunities)" :rows="5" animated />
-          <EmptyState
-            v-else-if="!squad"
-            title="还没有球队上下文"
-            description="指定本队并导入扫描后，这里会给出最大问题、引援机会、合同风险与下一步建议。"
-            compact
-          >
-            <el-button size="small" type="primary" @click="go('/data')">同步游戏数据</el-button>
-          </EmptyState>
-          <ol v-else class="brief">
-            <li v-for="row in briefing" :key="row.key" class="brief__row" :class="`brief__row--${row.tone}`">
-              <span class="brief__label">{{ row.label }}</span>
-              <div class="brief__body">
-                <p class="brief__title">{{ row.title }}</p>
-                <p class="brief__detail">{{ row.detail }}</p>
-              </div>
-              <button
-                v-if="row.to"
-                type="button"
-                class="brief__link"
-                :aria-label="`查看${row.label}`"
-                @click="go(row.to)"
-              >
-                查看 →
-              </button>
-            </li>
-          </ol>
-          <template #footer>
-            简报只使用当前存档可观测字段；缺失字段会说明原因，不会被记为 0，也不会把推测当成游戏真实属性。
-          </template>
-        </SectionCard>
-
         <SectionCard title="值得关注的球员" subtitle="按身价排序的前 5 名">
           <el-skeleton v-if="topPlayersLoading && topPlayers.length === 0" :rows="5" animated />
           <ErrorState v-else-if="topPlayersError" :error="topPlayersError" compact @retry="loadAll" />
@@ -584,9 +624,8 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
             <button type="button" class="link-btn" @click="go('/players')">查看全部球员 →</button>
           </template>
         </SectionCard>
-      </div>
 
-      <SectionCard title="重要提醒" subtitle="需要你处理或了解的事项；不展示没有行动价值的系统日志" dense>
+        <SectionCard title="重要提醒" subtitle="需要你处理或了解的事项；不展示没有行动价值的系统日志" dense>
         <EmptyState
           v-if="highlights.length === 0"
           title="暂时没有需要处理的事项"
@@ -605,7 +644,8 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
             </button>
           </li>
         </ul>
-      </SectionCard>
+        </SectionCard>
+      </div>
 
       <SectionCard title="最近转会动态" subtitle="按转会日期倒序的前 5 条" flush>
         <DataTable
