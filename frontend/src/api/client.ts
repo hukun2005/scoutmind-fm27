@@ -50,6 +50,16 @@ export class ApiError extends Error {
   get isNetworkError(): boolean {
     return this.code === 'network_error'
   }
+
+  /** True when the caller aborted the request; this is not a backend failure. */
+  get isCanceled(): boolean {
+    return this.code === 'request_canceled'
+  }
+
+  /** True when the request exceeded its timeout; the backend may still be computing. */
+  get isTimeout(): boolean {
+    return this.code === 'timeout'
+  }
 }
 
 /** Listeners invoked whenever a request fails with 401. */
@@ -136,6 +146,17 @@ function extractErrorBody(data: unknown): ApiErrorBody['error'] | null {
 function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error
   if (axios.isAxiosError(error)) {
+    // A caller-driven abort is a control-flow signal, never a backend outage.
+    if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
+      return new ApiError({ code: 'request_canceled', message: '请求已取消。', status: null })
+    }
+    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+      return new ApiError({
+        code: 'timeout',
+        message: '请求超时：后端仍在计算或数据量较大，请稍后重试。',
+        status: null,
+      })
+    }
     const status = error.response?.status ?? null
     const body = extractErrorBody(error.response?.data)
     if (body) {

@@ -32,6 +32,12 @@ const description = computed(() => {
   if (error.isNetworkError) {
     parts.push('开发环境请先启动后端：uvicorn app.main:app --port 8000，并确认 vite 代理指向 127.0.0.1:8000。')
   }
+  if (error.isTimeout) {
+    parts.push('后端可能仍在计算：请稍后重试，或先缩小筛选范围。')
+  }
+  if (error.isCanceled) {
+    parts.push('请求已取消，通常是页面切换或筛选变化导致，不代表后端离线。')
+  }
   if (error.isUnauthorized) {
     parts.push('在右上角「设置」中填入后端 SCOUTMIND_API_TOKEN 对应的令牌后重试。')
   }
