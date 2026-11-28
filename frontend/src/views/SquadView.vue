@@ -16,6 +16,7 @@ import DataTable from '../components/DataTable.vue'
 import EChart from '../components/EChart.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
+import InsightPanel from '../components/InsightPanel.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PositionHeatmapCard from '../components/PositionHeatmapCard.vue'
@@ -34,6 +35,7 @@ import type {
   WeaknessRow,
 } from '../types/squad'
 import type { TableColumn } from '../types/table'
+import type { InsightItem, InsightTone } from '../types/ui'
 import { buildAgeDistribution, buildSquadRadar } from '../utils/chart'
 import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent } from '../utils/format'
 import { positionLabel } from '../utils/labels'
@@ -243,16 +245,7 @@ const diagnosis = computed<
   if (!current) return []
   const rows: Array<{ key: string; label: string; title: string; detail: string; tone: 'good' | 'info' | 'warn' | 'danger'; to?: string }> = []
 
-  rows.push({
-    key: 'strength',
-    label: '最大优势',
-    title: strongestComponent.value
-      ? `${strongestComponent.value.label} ${formatDecimal(strongestComponent.value.value, 1)}`
-      : '可用维度不足',
-    detail: strongestComponent.value?.evidence[0] ?? '后端未返回任何可计算的维度。',
-    tone: 'good',
-  })
-
+  // 优先展示需要处理的问题，再补充优势与下一步。
   rows.push({
     key: 'weakness',
     label: '最明显薄弱位置',
@@ -260,6 +253,17 @@ const diagnosis = computed<
     detail: weakest.value?.suggestion ?? '每个位置都达到模板最低人数要求。',
     tone: weakest.value ? (weakest.value.severity >= 2 ? 'danger' : 'warn') : 'good',
     to: weakest.value ? `/recruitment?slot=${encodeURIComponent(weakest.value.slot)}` : undefined,
+  })
+
+  rows.push({
+    key: 'depth',
+    label: '替补深度',
+    title: thinSlots.value.length > 0 ? `${formatInt(thinSlots.value.length)} 个位置人手不足` : '各位置人数达标',
+    detail:
+      thinSlots.value.length > 0
+        ? thinSlots.value.slice(0, 4).map((row) => `${row.slot_name} ${row.count}/${row.required}`).join('、')
+        : '按当前位置模板，所有位置都满足最低人数要求。',
+    tone: thinSlots.value.length > 0 ? 'warn' : 'good',
   })
 
   const age = current.age_structure
@@ -277,15 +281,16 @@ const diagnosis = computed<
     tone: age.average_age === null ? 'warn' : 'info',
   })
 
+  const atRisk = current.contracts.at_risk_count
   rows.push({
-    key: 'depth',
-    label: '替补深度',
-    title: thinSlots.value.length > 0 ? `${formatInt(thinSlots.value.length)} 个位置人手不足` : '各位置人数达标',
+    key: 'contract',
+    label: '合同风险',
+    title: atRisk > 0 ? `${formatInt(atRisk)} 名球员合同即将到期` : '近期没有集中到期风险',
     detail:
-      thinSlots.value.length > 0
-        ? thinSlots.value.slice(0, 4).map((row) => `${row.slot_name} ${row.count}/${row.required}`).join('、')
-        : '按当前位置模板，所有位置都满足最低人数要求。',
-    tone: thinSlots.value.length > 0 ? 'warn' : 'good',
+      current.contracts.at_risk_names.length > 0
+        ? current.contracts.at_risk_names.slice(0, 5).join('、')
+        : '6–12 个月内没有主力合同到期，或数据源未提供合同字段。',
+    tone: atRisk > 0 ? 'warn' : 'good',
   })
 
   rows.push({
@@ -300,6 +305,16 @@ const diagnosis = computed<
   })
 
   rows.push({
+    key: 'strength',
+    label: '最大优势',
+    title: strongestComponent.value
+      ? `${strongestComponent.value.label} ${formatDecimal(strongestComponent.value.value, 1)}`
+      : '可用维度不足',
+    detail: strongestComponent.value?.evidence[0] ?? '后端未返回任何可计算的维度。',
+    tone: 'good',
+  })
+
+  rows.push({
     key: 'next',
     label: '最优先补强',
     title: weakest.value ? `补强 ${weakest.value.slot_name}` : '保持现状并持续观察',
@@ -311,6 +326,68 @@ const diagnosis = computed<
   })
 
   return rows
+})
+
+/** First-screen conclusion: overall state, the problem to fix, the priority target and the next step. */
+const squadInsights = computed<InsightItem[]>(() => {
+  const current = overview.value
+  if (!current) return []
+  const items: InsightItem[] = []
+  items.push({
+    label: '整体',
+    text:
+      current.score === null
+        ? `阵容评分不可计算（可用维度不足）；一线队 ${formatInt(current.squad_size)} 人。`
+        : `六维评分 ${formatDecimal(current.score, 1)} / 100，一线队 ${formatInt(current.squad_size)} 人，平均年龄 ${
+            current.age_structure.average_age === null ? EMPTY : formatDecimal(current.age_structure.average_age, 1)
+          } 岁。`,
+  })
+  const atRisk = current.contracts.at_risk_count
+  if (weakest.value) {
+    items.push({
+      label: '最需要处理',
+      text: `${weakest.value.slot_name} 只有 ${weakest.value.count}/${weakest.value.required} 人，${weakest.value.suggestion}`,
+      tone: weakest.value.severity >= 2 ? 'danger' : 'warning',
+    })
+  } else if (thinSlots.value.length > 0) {
+    items.push({
+      label: '最需要处理',
+      text: `${formatInt(thinSlots.value.length)} 个位置低于模板最低人数：${thinSlots.value
+        .slice(0, 3)
+        .map((row) => `${row.slot_name} ${row.count}/${row.required}`)
+        .join('、')}。`,
+      tone: 'warning',
+    })
+  } else if (atRisk > 0) {
+    items.push({
+      label: '最需要处理',
+      text: `${formatInt(atRisk)} 名球员合同在 12 个月内到期，需要安排续约或出售计划。`,
+      tone: 'warning',
+    })
+  } else {
+    items.push({ label: '最需要处理', text: '没有位置短缺或集中合同风险；可继续关注潜力与年龄结构。', tone: 'success' })
+  }
+  items.push({
+    label: '最优先补强',
+    text: weakest.value
+      ? `${weakest.value.slot_name}（缺口评分 ${formatDecimal(weakest.value.severity, 1)}）。`
+      : '当前没有必须补强的位置。',
+  })
+  items.push({
+    label: '下一步',
+    text: weakest.value
+      ? `进入引援机会查看 ${weakest.value.slot_name} 候选、理由与成本；所有评分来自确定性规则。`
+      : '查看高潜力球员与合同风险清单，安排续约或外租。',
+  })
+  return items
+})
+
+const squadInsightTone = computed<InsightTone>(() => {
+  if (!overview.value) return 'neutral'
+  const severity = weakest.value?.severity ?? 0
+  if (severity >= 2) return 'danger'
+  if (severity > 0 || (overview.value.contracts.at_risk_count ?? 0) > 0) return 'warning'
+  return 'success'
 })
 
 /** Weight inputs bound to the active profile; the user can override any component before re-scoring. */
@@ -544,7 +621,17 @@ onMounted(async () => {
     </EmptyState>
 
     <template v-if="overview">
-      <!-- 第一层：球队概览 -->
+      <!-- 第一层：结论摘要（整体 → 问题 → 补强 → 下一步） -->
+      <InsightPanel
+        title="阵容结论"
+        subtitle="先回答问题，再看评分与明细；每条结论都指向后端返回的真实字段"
+        :tone="squadInsightTone"
+        badge="规则生成"
+        :items="squadInsights"
+        footnote="缺失维度不计为 0；评分与短板均来自当前存档的可观测字段，不是游戏内隐藏属性。"
+      />
+
+      <!-- 第二层：球队概览 -->
       <section class="squad-hero" aria-label="阵容概览">
         <div class="squad-hero__glow" aria-hidden="true" />
         <div class="squad-hero__grid" aria-hidden="true" />
@@ -728,6 +815,7 @@ onMounted(async () => {
           :rows="depthRows"
           row-key="slot"
           expandable
+          :row-class="(row) => (row.count < row.required ? 'depth-row--thin' : '')"
           empty-title="没有位置数据"
           :empty-description="depthEmpty"
         >
@@ -1818,5 +1906,14 @@ onMounted(async () => {
 .squad-empty__select {
   width: 260px;
   max-width: 100%;
+}
+
+/* 人手不足的位置行在深度表中优先可见；只加底色，不改变数值。 */
+:deep(.depth-row--thin) td {
+  background: var(--sm-warn-weak);
+}
+
+:deep(.depth-row--thin) td:first-child {
+  box-shadow: inset 2px 0 0 var(--sm-warn);
 }
 </style>
