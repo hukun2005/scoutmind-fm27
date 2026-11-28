@@ -11,6 +11,7 @@
 | PF-4 | 阵容分析首屏 4 连串行 | 档案/本队/俱乐部搜索并行，只有总览等待 | **修复** |
 | PF-5 | 首页同步串行 + 静默失败 | 数据中心并入并行；机会查询在阵容返回后立即启动 | **修复** |
 | PF-6 | 旧请求覆盖新页面 | 阵容/发展/表现增加请求序号守卫 | **修复** |
+| PF-8 | 引援隐性价值 6.26s | 属性改为按需加载（仅候选 + 位置模板字段） | **修复**：真实库 HTTP 1.30s |
 | PF-2 | 数据治理接口偶发取消 | 本机真实库 2.97s / 0.53s / 3.32s，未复现取消 | **NOT_REPRODUCED**，未改代码 |
 | PF-7 | 图表包体大 | chart 1,044 kB（gzip 346 kB），按需加载 | 记录，未做破坏性拆包 |
 
@@ -48,16 +49,44 @@
 - 首页：把数据中心状态并入 7 路并行；引援机会在阵容响应到达后立即请求，不再等所有接口结束。
 - 发展/表现/阵容：用递增序号丢弃过期响应，避免快速切换筛选或页面时旧数据覆盖新数据。
 
+## 3.1 PF-8 隐性价值接口（首页/引援依赖）
+
+### 根因
+
+`hidden_value` 用 `candidate_pool(..., load_attributes=True)` 为 54,570 名球员一次性加载全部属性值（约百万级行），而 7 条规则里只有 `cheap_and_fits` 需要属性，且只用到位置模板里的 9–10 个字段。
+
+### 修改
+
+1. `hidden_value` 改为 `candidate_pool(..., load_attributes=False)`，先只取快照字段。
+2. 新增 `_attributes_present`：一次 `LIMIT 1` 存在性探测，替代逐人 `bool(item.attributes)` 判断规则是否可评估。
+3. 新增 `_attach_fit_attributes`：只为「身价分位 ≤ 0.35 且有位置模板」的候选（并遵守 `slot` 过滤）按批加载属性。
+4. `_attributes_for_snapshot_id_list` 增加 `keys` 参数，SQL 层只取位置模板涉及的字段；`CHEAP_VALUE_PERCENTILE` 常量同时用于加载门槛与规则判定，避免两处阈值漂移。
+
+### 真实性
+
+- 优化前后同一真实存档的命中数完全一致：`contract_expiring` 22,761、`cheap_and_fits` 10、`high_potential_low_wage` 13,929；不可评估规则同样为 `transfer_listed / minutes_played / club_league / loan_status`。
+- 没有新增或伪造任何球员、评分或字段；规则未变，只是减少了读取范围。
+
+### 测量
+
+| 场景 | 时间 |
+| --- | --- |
+| 修改前 HTTP（真实库） | 6.26s |
+| 修改后 HTTP 热调用 | 1.30s（两次一致） |
+| 修改后直接调用 | 1.21–1.33s（旧实现 4.08s） |
+
 ## 4. 测试
 
 | 检查 | 结果 |
 | --- | --- |
 | 新增后端单测 `tests/test_v42_p10_development_board.py` | PASS 2/2（批量=单人语义、年龄/快照过滤） |
 | 既有后端 `test_intelligence / sm061b / sm061c` | PASS 36/36 |
+| 引援相关后端用例（intelligence / sm025 / sm029 / sm021 / p10） | PASS 47/47 |
 | 受影响前端用例（发展/表现/阵容/首页/状态） | PASS 21/21 |
+| 全量 Playwright（P0–P10 后） | PASS 138/138（2.4m，单 worker） |
 | 前端构建 `npm run build` | PASS（9.31s） |
 | 全量后端 pytest | NOT_RUN（CI 中该任务历史耗时 39 分钟；本次只跑了受影响模块） |
-| 真实库 API 端到端计时 | PARTIAL（直接调用 analytics；未启动 HTTP 服务测 TTFB） |
+| 真实库 API 端到端计时（uvicorn 8000 + real.db） | PASS：health 0.31s / overview 0.21s / squad 0.18s / development 2.02s / performance 0.31s / transfers 0.01s / hidden-value 1.30s |
 
 ## 5. 已知限制
 
