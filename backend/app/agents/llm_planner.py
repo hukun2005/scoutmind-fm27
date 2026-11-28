@@ -30,6 +30,10 @@ log = logging.getLogger("scoutmind.agent.llm")
 
 MAX_TOOL_CALLS = 5
 
+#: Tools that mutate local state. The autonomous planner must never call them: writes stay behind an
+#: explicit human confirmation in the UI, so the AI cannot submit or invent an offer amount by itself.
+WRITE_TOOLS = frozenset({"record_negotiation"})
+
 #: 允许模型规划的工具白名单。save_id 永远由服务端注入，不出现在参数里。
 TOOL_SPECS: dict[str, dict[str, Any]] = {
     "search_players": {
@@ -707,13 +711,15 @@ def chat_completion(
 
 def plan_with_llm(session: Session, save_id: int, question: str, *, client: Callable[[list[dict[str, str]]], dict[str, Any]] | None = None) -> PlanResult:
     """用 LLM 规划并执行；失败时抛 :class:`LlmUnavailable` 让调用方降级。"""
+    readonly = {name: spec for name, spec in TOOL_SPECS.items() if name not in WRITE_TOOLS}
     tools_doc = [
         {"name": name, "description": spec["description"], "parameters": spec["parameters"]}
-        for name, spec in TOOL_SPECS.items()
+        for name, spec in readonly.items()
     ]
     system = (
         "你是 ScoutMind 的规划器。只输出 JSON：{\"tool_calls\":[{\"tool\":名称,\"arguments\":{}}]}。"
-        f"最多 {MAX_TOOL_CALLS} 个调用；只能使用给定工具；不要编造球员数据；不要指定 save_id。"
+        f"最多 {MAX_TOOL_CALLS} 个调用；只能使用给定工具；不要编造球员数据；不要指定 save_id；"
+        "不要决定或提交任何报价金额（写操作由用户在界面上确认）。"
         f"可用工具：{json.dumps(tools_doc, ensure_ascii=False)}"
     )
     call = client or (lambda messages: chat_completion(messages))
@@ -731,7 +737,7 @@ def plan_with_llm(session: Session, save_id: int, question: str, *, client: Call
         payload = json.loads(content)
     except (TypeError, json.JSONDecodeError) as exc:
         raise PlannerError("LLM 没有返回合法 JSON 计划") from exc
-    plan = parse_plan(payload)
+    plan = parse_plan(payload, allow=set(readonly))
     return execute_plan(session, save_id, plan, mode="llm", usage=_usage_from(response))
 
 
