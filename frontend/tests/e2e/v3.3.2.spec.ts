@@ -187,6 +187,9 @@ test('AI 足球总监：上下文、快捷问题、结构化分析与加入关�
   expect(ask?.body).not.toHaveProperty('save_id')
 
   await page.getByRole('button', { name: '加入关注' }).first().click()
+  const confirm = page.locator('.el-message-box')
+  await expect(confirm).toContainText('不会修改 FM27 存档或球员状态')
+  await confirm.getByRole('button', { name: '加入关注' }).click()
   await expect(page.getByText('已加入关注名单：Mario Bianchi')).toBeVisible()
   const follow = posts.find((item) => item.path.endsWith('/watchlist/items'))
   expect(follow?.body).toMatchObject({ instance_id: 12 })

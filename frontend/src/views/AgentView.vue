@@ -196,6 +196,15 @@ async function clearConversation(): Promise<void> {
 /** Follow one player card; the backend rejects duplicates with a readable message. */
 async function followCard(card: AgentPlayerCard): Promise<void> {
   try {
+    await ElMessageBox.confirm(
+      `将把「${card.name}」加入 ScoutMind 关注名单。这是可撤销的本地操作，不会修改 FM27 存档或球员状态。`,
+      '确认加入关注',
+      { confirmButtonText: '加入关注', cancelButtonText: '取消', type: 'info' },
+    )
+  } catch {
+    return
+  }
+  try {
     await addWatchlistItem({ instance_id: card.instance_id })
     ElMessage.success(`已关注 ${card.name}`)
   } catch (caught) {

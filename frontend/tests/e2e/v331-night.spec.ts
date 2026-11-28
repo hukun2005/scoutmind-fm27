@@ -229,6 +229,9 @@ test('AI 球探助手：球员卡片可跳转与关注', async ({ page }) => {
   await expect(card).toContainText('CA 152')
 
   await card.getByRole('button', { name: '关注' }).click()
+  const confirm = page.locator('.el-message-box')
+  await expect(confirm).toContainText('不会修改 FM27 存档或球员状态')
+  await confirm.getByRole('button', { name: '加入关注' }).click()
   await expect(page.getByText('已关注 Mario Bianchi')).toBeVisible()
 
   await card.getByRole('button', { name: '查看详情' }).click()

@@ -8,7 +8,7 @@
 
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import EmptyState from '../components/EmptyState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
@@ -74,6 +74,8 @@ const asking = ref(false)
 const error = ref<ApiError | null>(null)
 const answer = ref<DirectorAnswer | null>(null)
 const lastQuestion = ref('')
+/** Session-local analysis history; never persisted, never sent anywhere. */
+const recentQuestions = ref<Array<{ question: string; intent: string; at: string }>>([])
 
 let requestSeq = 0
 
@@ -172,6 +174,10 @@ async function ask(value?: string): Promise<void> {
     if (seq !== requestSeq) return
     answer.value = payload
     lastQuestion.value = text
+    recentQuestions.value = [
+      { question: text, intent: payload.intent_label, at: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) },
+      ...recentQuestions.value.filter((entry) => entry.question !== text),
+    ].slice(0, 5)
   } catch (caught) {
     if (seq !== requestSeq) return
     error.value = asApiError(caught)
@@ -194,6 +200,15 @@ function openTarget(target: string): void {
 
 async function follow(item: DirectorRecommendation): Promise<void> {
   if (typeof item.instance_id !== 'number') return
+  try {
+    await ElMessageBox.confirm(
+      `将把「${item.name ?? '该球员'}」加入 ScoutMind 关注名单。这是可撤销的本地操作，不会修改 FM27 存档或球员状态。`,
+      '确认加入关注',
+      { confirmButtonText: '加入关注', cancelButtonText: '取消', type: 'info' },
+    )
+  } catch {
+    return
+  }
   try {
     await addWatchlistItem({ instance_id: item.instance_id })
     ElMessage.success(`已加入关注名单：${item.name ?? '球员'}`)
@@ -310,6 +325,23 @@ onMounted(() => {
               @click="ask(prompt)"
             >
               {{ prompt }}
+            </button>
+          </div>
+        </template>
+
+        <template v-if="recentQuestions.length">
+          <p class="director-context__label">最近分析（本次会话）</p>
+          <div class="director-quick">
+            <button
+              v-for="entry in recentQuestions"
+              :key="entry.question"
+              type="button"
+              class="director-quick__item"
+              title="点击填入问题，再确认是否重新分析"
+              :disabled="asking"
+              @click="question = entry.question"
+            >
+              {{ entry.at }} · {{ entry.question }}
             </button>
           </div>
         </template>
