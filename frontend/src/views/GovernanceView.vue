@@ -48,6 +48,48 @@
       </div>
     </SectionCard>
 
+    <SectionCard
+      data-testid="trust-panel"
+      title="数据可信度（全局）"
+      subtitle="每个关键指标都标注来源、覆盖率与适用范围；未知值保持为空，不用 0 补齐"
+      dense
+    >
+      <template #actions>
+        <AppTag
+          v-if="trust"
+          :label="trust.is_demo ? '演示数据' : '真实数据'"
+          :tone="trust.is_demo ? 'warning' : 'success'"
+        />
+      </template>
+      <LoadingBlock v-if="trustLoading && !trust" :rows="2" label="正在核对数据覆盖…" />
+      <ErrorState v-else-if="trustError" :error="trustError" title="可信度摘要加载失败" compact @retry="loadTrust" />
+      <template v-else-if="trust">
+        <div class="governance__trust-scroll">
+          <table class="governance__trust">
+            <thead>
+              <tr><th>指标</th><th>状态</th><th>覆盖率</th><th>来源</th><th>说明</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="metric in trust.metrics" :key="metric.key" data-testid="trust-metric">
+                <th>{{ metric.label }}</th>
+                <td><TrustBadge :state="metric.state" /></td>
+                <td class="sm-num">{{ coverageLabel(metric) }}</td>
+                <td>{{ metric.source }}</td>
+                <td class="governance__trust-detail">{{ metric.detail }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul v-if="trust.notes?.length" class="governance__trust-notes">
+          <li v-for="note in trust.notes" :key="note">{{ note }}</li>
+        </ul>
+        <p v-if="trust.thresholds" class="governance__muted">
+          阈值：覆盖率 ≥ {{ Math.round(trust.thresholds.verified_at * 100) }}% 记为已验证，
+          低于 {{ Math.round(trust.thresholds.missing_below * 100) }}% 记为数据缺失；生成时间 {{ formatDateTime(trust.generated_at) }}。
+        </p>
+      </template>
+    </SectionCard>
+
     <SectionCard title="Canonical 审核队列" subtitle="冲突组不会被自动选中；打开一组查看快照差异与人工决策" dense>
       <div class="governance__filters">
         <el-select v-model="filters.status" size="small" style="width: 150px" @change="reloadQueue(true)">
@@ -230,13 +272,16 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
 import { getCanonicalDetail, getGovernanceOverview, getReviewHistory, getReviewQueue, submitReviewDecision } from '../api/governance'
+import { getDataTrust } from '../api/trust'
 import DataTable from '../components/DataTable.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import KpiCard from '../components/KpiCard.vue'
+import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
 import AppTag from '../components/AppTag.vue'
+import TrustBadge from '../components/TrustBadge.vue'
 import type { TableColumn } from '../types/table'
 import type {
   CanonicalDetail,
@@ -245,13 +290,18 @@ import type {
   ReviewAction,
   ReviewQueueItem,
 } from '../types/governance'
+import type { DataTrustSummary } from '../types/trust'
 import { formatDateTime, formatInt, formatMoney } from '../utils/format'
+import { coverageLabel } from '../utils/trust'
 import { useSessionStore } from '../stores/session'
 
 const session = useSessionStore()
 const overview = ref<GovernanceOverview | null>(null)
 const overviewLoading = ref(false)
 const overviewError = ref<ApiError | null>(null)
+const trust = ref<DataTrustSummary | null>(null)
+const trustLoading = ref(false)
+const trustError = ref<ApiError | null>(null)
 const queue = ref<ReviewQueueItem[]>([])
 const queueLoading = ref(false)
 const queueError = ref<ApiError | null>(null)
@@ -272,6 +322,7 @@ const submitting = ref(false)
  * - an AbortError is never surfaced as "后端离线".
  */
 let overviewController: AbortController | null = null
+let trustController: AbortController | null = null
 let queueController: AbortController | null = null
 let detailController: AbortController | null = null
 let queueRequestId = 0
@@ -387,6 +438,25 @@ async function loadOverview(): Promise<void> {
   }
 }
 
+async function loadTrust(): Promise<void> {
+  trustController?.abort()
+  const controller = new AbortController()
+  trustController = controller
+  trustLoading.value = true
+  trustError.value = null
+  try {
+    const result = await getDataTrust()
+    // Unexpected/partial payloads must not break the governance page; show nothing instead.
+    trust.value = Array.isArray(result?.metrics) ? result : null
+  } catch (error) {
+    const apiError = asApiError(error)
+    if (apiError.isCanceled) return
+    trustError.value = apiError
+  } finally {
+    if (trustController === controller) trustLoading.value = false
+  }
+}
+
 async function reloadQueue(reset = false): Promise<void> {
   if (reset) page.value = 1
   queueController?.abort()
@@ -486,7 +556,7 @@ function onPageSize(value: number): void { pageSize.value = value; page.value = 
 async function reloadAll(): Promise<void> {
   loading.value = true
   try {
-    await Promise.all([loadOverview(), reloadQueue()])
+    await Promise.all([loadOverview(), loadTrust(), reloadQueue()])
   } finally {
     loading.value = false
   }
@@ -514,6 +584,7 @@ watch(() => session.activeSaveId, () => {
 onMounted(() => { void reloadAll() })
 onBeforeUnmount(() => {
   overviewController?.abort()
+  trustController?.abort()
   queueController?.abort()
   detailController?.abort()
 })
@@ -541,6 +612,13 @@ onBeforeUnmount(() => {
 .governance__history ul { margin: 0; padding-left: 18px; }
 .governance__timeline { width: calc(100% - var(--sm-space-8)); margin: 0 var(--sm-space-4) var(--sm-space-4); border-collapse: collapse; font-size: var(--sm-fs-sm); }
 .governance__timeline th, .governance__timeline td { padding: 6px 10px; border-bottom: 1px solid var(--sm-border); text-align: left; }
+.governance__trust-scroll { overflow: auto; }
+.governance__trust { width: 100%; border-collapse: collapse; font-size: var(--sm-fs-sm); }
+.governance__trust th, .governance__trust td { padding: 6px 10px; border-bottom: 1px solid var(--sm-border); text-align: left; vertical-align: top; }
+.governance__trust thead th { background: var(--sm-surface-2); color: var(--sm-text-2); font-size: var(--sm-fs-xs); }
+.governance__trust tbody th { font-weight: var(--sm-fw-medium); white-space: nowrap; }
+.governance__trust-detail { color: var(--sm-text-2); min-width: 260px; }
+.governance__trust-notes { margin: var(--sm-space-3) 0 0; padding-left: 18px; color: var(--sm-text-2); font-size: var(--sm-fs-sm); }
 .governance__muted { color: var(--sm-text-3); font-size: var(--sm-fs-sm); }
 @media (max-width: 1100px) { .governance__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

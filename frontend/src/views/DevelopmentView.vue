@@ -7,6 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import type { EChartsOption } from 'echarts'
 import { asApiError, type ApiError } from '../api/client'
 import { getDevelopmentBoard, getGrowthProfile } from '../api/development'
+import { getDataTrust } from '../api/trust'
 import ChartCard from '../components/ChartCard.vue'
 import DataTable from '../components/DataTable.vue'
 import EChart from '../components/EChart.vue'
@@ -20,9 +21,11 @@ import SectionCard from '../components/SectionCard.vue'
 import StatHeader from '../components/StatHeader.vue'
 import StatStrip from '../components/StatStrip.vue'
 import AppTag from '../components/AppTag.vue'
+import TrustBadge from '../components/TrustBadge.vue'
 import { useSessionStore } from '../stores/session'
 import type { DevelopmentBoardRow, GrowthPoint, GrowthProfile } from '../types/development'
 import type { TableColumn } from '../types/table'
+import type { TrustMetric } from '../types/trust'
 import type { InsightItem } from '../types/ui'
 import { CHART_COLORS } from '../utils/chart'
 import { EMPTY, displayText, formatDecimal, formatInt, formatMoney } from '../utils/format'
@@ -41,6 +44,21 @@ const profile = ref<GrowthProfile | null>(null)
 const profileLoading = ref(false)
 const profileError = ref<ApiError | null>(null)
 const selectedId = ref<number | null>(null)
+
+/** Global growth-trust metric: how many players can actually produce a growth conclusion. */
+const growthTrust = ref<TrustMetric | null>(null)
+
+async function loadTrust(): Promise<void> {
+  try {
+    const summary = await getDataTrust()
+    growthTrust.value = Array.isArray(summary?.metrics)
+      ? (summary.metrics.find((metric) => metric.key === 'growth') ?? null)
+      : null
+  } catch {
+    // The trust strip is advisory; a failure here must not block the development page.
+    growthTrust.value = null
+  }
+}
 
 /** Growth chart: CA and PA over the observed snapshots. */
 const growthOption = computed<EChartsOption | null>(() => {
@@ -307,7 +325,10 @@ function confidenceLabel(value: string): string {
   return { high: '高置信', medium: '中等', low: '参考', none: '无' }[value] ?? value
 }
 
-onMounted(() => void loadBoard())
+onMounted(() => {
+  void loadBoard()
+  void loadTrust()
+})
 </script>
 
 <template>
@@ -322,6 +343,14 @@ onMounted(() => void loadBoard())
         <el-button size="small" :loading="boardLoading" @click="loadBoard">刷新</el-button>
       </template>
     </PageHeader>
+
+    <div v-if="growthTrust" class="dev-trust" data-testid="development-trust">
+      <TrustBadge :state="growthTrust.state" />
+      <span class="dev-trust__text">
+        成长结论覆盖 {{ formatInt(growthTrust.available ?? 0) }} / {{ formatInt(growthTrust.total ?? 0) }} 名球员（需至少 2 个观测日期）
+      </span>
+      <span class="dev-trust__detail">{{ growthTrust.detail }}</span>
+    </div>
 
     <ErrorState
       v-if="boardError"
@@ -450,6 +479,29 @@ onMounted(() => void loadBoard())
 </template>
 
 <style scoped>
+.dev-trust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sm-space-2);
+  padding: var(--sm-space-2) var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-md);
+  background: var(--sm-surface-2);
+  font-size: var(--sm-fs-sm);
+  color: var(--sm-text-2);
+}
+
+.dev-trust__text {
+  color: var(--sm-text-primary);
+  font-weight: var(--sm-fw-medium);
+}
+
+.dev-trust__detail {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-xs);
+}
+
 .dev__advice {
   margin: 0;
   padding: 0;
