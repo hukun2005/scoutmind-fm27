@@ -37,10 +37,12 @@ def select_canonical_snapshots(
     )
     canonicals = list(
         session.scalars(
-            select(PlayerObservationCanonical).where(
+            select(PlayerObservationCanonical)
+            .where(
                 PlayerObservationCanonical.fm_save_id == save_id,
                 PlayerObservationCanonical.player_instance_id == instance_id,
             )
+            .order_by(PlayerObservationCanonical.id)
         )
     )
     return _assemble(rows, canonicals, legacy_if_missing)
@@ -73,10 +75,12 @@ def select_canonical_snapshots_bulk(
 
     canonicals_by_instance: dict[int, list[PlayerObservationCanonical]] = {instance_id: [] for instance_id in ordered_ids}
     canonicals = session.scalars(
-        select(PlayerObservationCanonical).where(
+        select(PlayerObservationCanonical)
+        .where(
             PlayerObservationCanonical.fm_save_id == save_id,
             PlayerObservationCanonical.player_instance_id.in_(ordered_ids),
         )
+        .order_by(PlayerObservationCanonical.id)
     )
     for canonical in canonicals:
         canonicals_by_instance[canonical.player_instance_id].append(canonical)
