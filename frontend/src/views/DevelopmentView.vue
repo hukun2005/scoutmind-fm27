@@ -12,15 +12,18 @@ import DataTable from '../components/DataTable.vue'
 import EChart from '../components/EChart.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
+import InsightPanel from '../components/InsightPanel.vue'
 import KpiCard from '../components/KpiCard.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
 import StatHeader from '../components/StatHeader.vue'
+import StatStrip from '../components/StatStrip.vue'
 import AppTag from '../components/AppTag.vue'
 import { useSessionStore } from '../stores/session'
 import type { DevelopmentBoardRow, GrowthPoint, GrowthProfile } from '../types/development'
 import type { TableColumn } from '../types/table'
+import type { InsightItem } from '../types/ui'
 import { CHART_COLORS } from '../utils/chart'
 import { EMPTY, displayText, formatDecimal, formatInt, formatMoney } from '../utils/format'
 import { positionLabel } from '../utils/labels'
@@ -28,6 +31,8 @@ import { positionLabel } from '../utils/labels'
 const session = useSessionStore()
 
 const board = ref<DevelopmentBoardRow[]>([])
+const boardTotal = ref(0)
+const algorithmVersion = ref('')
 const boardLoading = ref(false)
 const boardError = ref<ApiError | null>(null)
 const minAge = ref(23)
@@ -109,6 +114,12 @@ const boardColumns: TableColumn<DevelopmentBoardRow>[] = [
     formatter: (row) => (row.recent_per_month === null ? EMPTY : formatDecimal(row.recent_per_month, 2)),
   },
   { prop: 'ca_delta', label: 'CA 变化', width: 92, align: 'right', formatter: (row) => displayText(row.ca_delta) },
+  {
+    prop: 'classification',
+    label: '成长分类',
+    width: 96,
+    formatter: (row) => classificationLabel(row.classification),
+  },
   { prop: 'outlook', label: '潜力判断', width: 148, formatter: (row) => row.outlook.label },
   { prop: 'advice', label: '建议', minWidth: 180, formatter: (row) => row.advice_top?.action ?? EMPTY },
 ]
@@ -133,9 +144,107 @@ const intervalItems = computed(() =>
   })),
 )
 
+/** Growth classification labels, matching the backend threshold rules. */
+function classificationLabel(value: string): string {
+  return (
+    {
+      fast: '快速成长',
+      steady: '稳定成长',
+      flat: '停滞',
+      declining: '下滑',
+      unknown: '数据不足',
+    }[value] ?? value
+  )
+}
+
+/** Rows with a clearly positive trend among the loaded page. */
+const growingRows = computed(() =>
+  board.value.filter((row) => row.classification === 'fast' || row.classification === 'steady'),
+)
+
+/** Rows that are flat or declining among the loaded page. */
+const stalledRows = computed(() =>
+  board.value.filter(
+    (row) => row.classification === 'flat' || row.classification === 'declining' || row.outlook.band === 'stalled',
+  ),
+)
+
+/** Young players with an on-track / close outlook band among the loaded page. */
+const focusRows = computed(() =>
+  board.value.filter(
+    (row) => (row.player.age ?? 99) <= 21 && (row.outlook.band === 'on_track' || row.outlook.band === 'close'),
+  ),
+)
+
+/** Observed window of the selected player's snapshots; `—` when no profile is loaded. */
+const sampleWindow = computed(() => {
+  const points = profile.value?.points ?? []
+  if (points.length === 0) return EMPTY
+  return `${points[0].date} → ${points[points.length - 1].date}`
+})
+
+/** Compact counters above the table. Counts are marked as the loaded page, not the whole save. */
+const summaryStats = computed(() => [
+  { label: '可分析球员', value: `${formatInt(boardTotal.value)} 名`, hint: `至少 2 个快照 · 年龄 ≤ ${minAge.value}` },
+  { label: '成长中', value: `${formatInt(growingRows.value.length)} 名`, hint: '当前展示行内' },
+  { label: '停滞 / 下滑', value: `${formatInt(stalledRows.value.length)} 名`, hint: '当前展示行内' },
+  { label: '21 岁以下重点', value: `${formatInt(focusRows.value.length)} 名`, hint: '潜力判断为达标或接近' },
+])
+
+function playerRate(row: DevelopmentBoardRow): string {
+  return row.overall_per_month === null ? EMPTY : `${formatDecimal(row.overall_per_month, 2)} CA/月`
+}
+
+/** First-screen conclusions: coverage, fastest growth, stagnation and focus players. */
+const insights = computed<InsightItem[]>(() => {
+  const items: InsightItem[] = []
+  items.push({
+    label: '覆盖与规模',
+    text: `共 ${formatInt(boardTotal.value)} 名球员至少有 2 个快照（年龄 ≤ ${minAge.value} 岁），当前展示成长最快的前 ${formatInt(board.value.length)} 名；样本时间窗 ${sampleWindow.value}（选中球员）。`,
+  })
+  items.push({
+    label: '成长最快',
+    text:
+      growingRows.value.length > 0
+        ? growingRows.value
+            .slice(0, 3)
+            .map((row) => `${row.player.name}（${playerRate(row)}）`)
+            .join('、')
+        : '当前展示中没有判定为成长中的球员。',
+    tone: growingRows.value.length > 0 ? 'success' : 'neutral',
+  })
+  items.push({
+    label: '停滞或下滑',
+    text:
+      stalledRows.value.length > 0
+        ? `${stalledRows.value
+            .slice(0, 3)
+            .map((row) => `${row.player.name}（${classificationLabel(row.classification)}，CA ${displayText(row.ca_delta)}）`)
+            .join('、')}；建议复核出场时间与训练环境。`
+        : '当前展示中没有判定为停滞或下滑的球员。',
+    tone: stalledRows.value.length > 0 ? 'warning' : 'neutral',
+  })
+  items.push({
+    label: '重点关注',
+    text:
+      focusRows.value.length > 0
+        ? focusRows.value
+            .slice(0, 3)
+            .map((row) => `${row.player.name}（${row.player.age ?? EMPTY} 岁 · ${row.outlook.label}）`)
+            .join('、')
+        : '当前展示中没有 21 岁以下、潜力判断达标或接近的球员。',
+    tone: 'info',
+  })
+  items.push({
+    label: '下一步',
+    text: '点击表格任意球员查看成长曲线、建议与潜力区间；同步新的快照后，“最近区间”会反映最新变化。',
+  })
+  return items
+})
+
 /** Facts shown when the board has no analysable players; never fabricates a snapshot count. */
 const emptyFacts = computed(() => [
-  { label: '可分析球员', value: `${formatInt(board.value.length)} 名` },
+  { label: '可分析球员', value: `${formatInt(boardTotal.value)} 名` },
   { label: '快照要求', value: '同一球员至少 2 个时间点' },
   { label: '当前年龄上限', value: `≤ ${minAge.value} 岁` },
 ])
@@ -147,6 +256,8 @@ async function loadBoard(): Promise<void> {
   try {
     const result = await getDevelopmentBoard(session.activeSaveId ?? undefined, 30, minAge.value)
     board.value = result.items ?? []
+    boardTotal.value = result.total ?? board.value.length
+    algorithmVersion.value = result.algorithm_version ?? ''
     if (selectedId.value === null && board.value.length > 0) {
       await select(board.value[0].player.instance_id)
     } else if (selectedId.value !== null) {
@@ -208,10 +319,21 @@ onMounted(() => void loadBoard())
       :retained="board.length > 0"
       @retry="loadBoard"
     />
+    <InsightPanel
+      v-if="boardTotal > 0 || board.length > 0"
+      title="成长结论"
+      subtitle="先看规模、成长最快、停滞与重点关注，再进入完整列表与单人曲线"
+      tone="info"
+      badge="规则生成"
+      :items="insights"
+      :footnote="`成长分类阈值来自后端确定性规则；算法版本 ${algorithmVersion || EMPTY}。没有快照的球员不会出现在榜单中。`"
+    />
+    <StatStrip v-if="boardTotal > 0 || board.length > 0" :items="summaryStats" />
+
     <SectionCard
       v-if="!boardError || board.length > 0"
       title="成长排行"
-      :subtitle="`只统计至少两个快照的球员，共 ${formatInt(board.length)} 人`"
+      :subtitle="`共 ${formatInt(boardTotal)} 名可分析球员，当前展示前 ${formatInt(board.length)} 名`"
     >
       <LoadingBlock v-if="boardLoading && board.length === 0" :rows="3" label="正在计算成长速率…" />
       <DataTable
