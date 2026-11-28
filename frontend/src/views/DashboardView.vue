@@ -140,7 +140,7 @@ const briefing = computed<
     label: '合同风险',
     title:
       current.contracts.at_risk_count > 0
-        ? `${formatInt(current.contracts.at_risk_count)} 名球员 12 个月内到期`
+        ? `${formatInt(current.contracts.at_risk_count)} 名球员合同已到期或 6 个月内到期`
         : '近期没有合同到期风险',
     detail:
       current.contracts.at_risk_names.slice(0, 4).join('、') ||

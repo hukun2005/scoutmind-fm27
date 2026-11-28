@@ -164,7 +164,7 @@ test('第一屏：阵容结论面板与问题优先的诊断顺序', async ({ pa
   // 诊断顺序：薄弱位置 → 替补深度 → 年龄 → 合同风险 → 潜力 → 优势 → 下一步。
   const labels = await page.locator('.diagnosis__label').allTextContents()
   expect(labels.slice(0, 4)).toEqual(['最明显薄弱位置', '替补深度', '主力年龄结构', '合同风险'])
-  await expect(page.getByText('2 名球员合同即将到期').first()).toBeVisible()
+  await expect(page.getByText('2 名球员合同已到期或即将到期').first()).toBeVisible()
 })
 
 test('深度表：人手不足的位置行被高亮，补强入口可跳转', async ({ page }) => {

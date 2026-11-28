@@ -198,7 +198,7 @@ def _squad(session: Session, save_id: int, intent: planner.Intent, calls: list[T
             _section(
                 "contracts",
                 "合同风险",
-                bullets=[f"12 个月内到期：{', '.join(str(name) for name in contracts['at_risk_names'][:8])}"],
+                bullets=[f"已到期或 6 个月内到期：{', '.join(str(name) for name in contracts['at_risk_names'][:8])}"],
                 reliability="fact",
             )
         )

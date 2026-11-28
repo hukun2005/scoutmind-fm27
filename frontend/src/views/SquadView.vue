@@ -285,11 +285,11 @@ const diagnosis = computed<
   rows.push({
     key: 'contract',
     label: '合同风险',
-    title: atRisk > 0 ? `${formatInt(atRisk)} 名球员合同即将到期` : '近期没有集中到期风险',
+    title: atRisk > 0 ? `${formatInt(atRisk)} 名球员合同已到期或即将到期` : '近期没有集中到期风险',
     detail:
       current.contracts.at_risk_names.length > 0
         ? current.contracts.at_risk_names.slice(0, 5).join('、')
-        : '6–12 个月内没有主力合同到期，或数据源未提供合同字段。',
+        : '6 个月内没有合同到期，或数据源未提供合同字段。',
     tone: atRisk > 0 ? 'warn' : 'good',
   })
 
@@ -361,7 +361,7 @@ const squadInsights = computed<InsightItem[]>(() => {
   } else if (atRisk > 0) {
     items.push({
       label: '最需要处理',
-      text: `${formatInt(atRisk)} 名球员合同在 12 个月内到期，需要安排续约或出售计划。`,
+      text: `${formatInt(atRisk)} 名球员合同已到期或在 6 个月内到期，需要安排续约或出售计划。`,
       tone: 'warning',
     })
   } else {

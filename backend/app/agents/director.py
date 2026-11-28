@@ -270,7 +270,11 @@ def _gaps_answer(session: Session, save_id: int, include_overview: bool = False)
             )
         )
     contracts = overview.get("contracts") or {}
-    risks = [f"{contracts.get('at_risk_count')} 名球员合同将在 12 个月内到期"] if contracts.get("at_risk_count") else []
+    risks = (
+        [f"{contracts.get('at_risk_count')} 名球员合同已到期或将在 6 个月内到期"]
+        if contracts.get("at_risk_count")
+        else []
+    )
     risks.extend(str(item) for item in (contracts.get("missing") or []))
     sections.append(
         _section(

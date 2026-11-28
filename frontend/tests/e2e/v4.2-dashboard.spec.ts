@@ -286,7 +286,7 @@ test('总监简报：五个问题都有可追溯结论与入口', async ({ page 
   }
   await expect(brief).toContainText('中锋 人手不足')
   await expect(brief).toContainText('Rafael Souza')
-  await expect(brief).toContainText('2 名球员 12 个月内到期')
+  await expect(brief).toContainText('2 名球员合同已到期或 6 个月内到期')
   await expect(brief.getByRole('button')).toHaveCount(5)
 })
 

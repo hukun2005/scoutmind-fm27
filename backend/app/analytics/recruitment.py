@@ -947,7 +947,14 @@ def _apply_rule(
         months = _months_until(item.contract_end)
         if months is None or months > 12:
             return None
-        return _hit(item, key, 80 - months, [f"合同 {months} 个月后到期（{item.contract_end.isoformat()}）"])
+        # 真实存档的合同日期可能早于今天：这时不能写成「-2 个月后到期」，要明确说已到期。
+        if months < 0:
+            evidence = f"合同已于 {-months} 个月前到期（{item.contract_end.isoformat()}）"
+        elif months == 0:
+            evidence = f"合同本月到期（{item.contract_end.isoformat()}）"
+        else:
+            evidence = f"合同 {months} 个月后到期（{item.contract_end.isoformat()}）"
+        return _hit(item, key, 80 - months, [evidence])
     if key == "bench_young_talent":
         if item.age is None or item.minutes_played is None or item.club_reputation is None:
             return None
