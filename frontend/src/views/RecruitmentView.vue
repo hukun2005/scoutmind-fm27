@@ -158,10 +158,42 @@ const insightTone = computed<InsightTone>(() => {
   return grade === 'S' || grade === 'A' ? 'success' : 'info'
 })
 
+/** Where the current target position comes from: the squad page link or the console. */
+const needsFromSquad = computed(() => {
+  const slot = route.query.slot
+  const label = SLOT_OPTIONS.find((option) => option.value === form.slot)?.label ?? form.slot
+  if (typeof slot === 'string' && slot === form.slot) {
+    return `当前补强位置来自阵容分析的缺口：${label}；本页只搜索该位置。`
+  }
+  return `当前搜索位置：${label}；如需按阵容缺口定位，可先从阵容分析的「去引援」进入。`
+})
+
+/** Candidates whose score coverage is below the 60% threshold used by the backend. */
+const lowCoverageCount = computed(
+  () => candidates.value.filter((item) => typeof item.score_coverage === 'number' && item.score_coverage < 0.6).length,
+)
+
+/** Candidate counts grouped by the returned grade, without inventing missing grades. */
+const gradeGroups = computed(() => {
+  const order = ['S', 'A', 'B', 'C', 'D', 'insufficient']
+  const counts = new Map<string, { label: string; count: number }>()
+  for (const item of candidates.value) {
+    const key = item.grade ?? 'insufficient'
+    const current = counts.get(key)
+    if (current) current.count += 1
+    else counts.set(key, { label: item.grade_label ?? '数据不足', count: 1 })
+  }
+  return order.filter((key) => counts.has(key)).map((key) => ({ grade: key, ...counts.get(key)! }))
+})
+
 /** Conclusion items; every sentence maps to a returned field or the current form. */
 const insightItems = computed<InsightItem[]>(() => {
   const target = topCandidate.value
   const items: InsightItem[] = [
+    {
+      label: '阵容缺口',
+      text: needsFromSquad.value,
+    },
     {
       label: '命中',
       text: `本次命中 ${formatInt(total.value)} 名，当前返回 ${formatInt(candidates.value.length)} 名候选。`,
@@ -182,6 +214,16 @@ const insightItems = computed<InsightItem[]>(() => {
     items.push({ label: '最高评分', text: '返回结果中没有可评估的候选（评分字段缺失）。' })
   }
   items.push({ label: '预算适配', text: budgetFit.value.text, tone: budgetFit.value.tone })
+  items.push({
+    label: '数据覆盖',
+    text:
+      candidates.value.length === 0
+        ? '还没有候选返回，无法给出覆盖率；评分缺口会列在筛选控制台下方。'
+        : `${formatInt(candidates.value.length)} 名候选中，有 ${formatInt(lowCoverageCount.value)} 名评分覆盖率低于 60%（记为数据不足）；并列评分缺口 ${formatInt(dataGaps.value.length)} 项${
+            hidden.value ? `，另有 ${formatInt(hidden.value.rules.unavailable.length)} 条隐藏价值规则因缺字段无法评估` : ''
+          }。`,
+    tone: lowCoverageCount.value > 0 ? 'warning' : 'neutral',
+  })
   if (searched.value && candidates.value.length === 0) {
     items.push({
       label: '下一步',
@@ -443,6 +485,19 @@ onMounted(() => {
     />
 
     <StatStrip :items="statItems" dense />
+
+    <div v-if="gradeGroups.length > 0" class="recruit__grades" aria-label="推荐等级分布">
+      <span class="sm-text-2xs sm-text-faint">推荐等级分布</span>
+      <span
+        v-for="group in gradeGroups"
+        :key="group.grade"
+        class="recruit__grade"
+        :class="`recruit__grade--${group.grade}`"
+      >
+        {{ group.label }} · {{ group.count }}
+      </span>
+      <span class="sm-text-2xs sm-text-faint">覆盖率低于 60% 的候选记为「数据不足」，不会强行评级。</span>
+    </div>
 
     <section class="opps" aria-label="优先机会">
       <header class="opps__head">
@@ -1013,5 +1068,39 @@ onMounted(() => {
   .console {
     padding: var(--sm-space-3);
   }
+}
+
+.recruit__grades {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sm-space-2);
+  padding: var(--sm-space-2) var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-md);
+  background: var(--sm-surface);
+}
+
+.recruit__grade {
+  padding: 1px 8px;
+  border-radius: var(--sm-radius-sm);
+  border: 1px solid var(--sm-border);
+  background: var(--sm-surface-2);
+  color: var(--sm-text-2);
+  font-size: var(--sm-fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.recruit__grade--S,
+.recruit__grade--A {
+  border-color: rgba(22, 134, 91, 0.35);
+  background: var(--sm-success-weak);
+  color: var(--sm-success);
+}
+
+.recruit__grade--insufficient {
+  border-color: rgba(183, 121, 31, 0.35);
+  background: var(--sm-warn-weak);
+  color: var(--sm-warn);
 }
 </style>
