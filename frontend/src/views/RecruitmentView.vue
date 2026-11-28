@@ -501,9 +501,8 @@ onMounted(() => {
 
     <section class="opps" aria-label="优先机会">
       <header class="opps__head">
-        <span class="sm-section-label">优先机会</span>
         <h2 class="opps__title">优先机会</h2>
-        <p class="opps__hint">按后端评分排序的前 3 名候选，仅重排现有字段；完整能力维度见下方候选球员表。</p>
+        <p class="opps__hint">按后端评分排序的前 3 名，仅重排现有字段；完整维度见下方候选表。</p>
       </header>
       <div v-if="rankedCandidates.length > 0" class="opps__grid">
         <article v-for="(item, index) in rankedCandidates.slice(0, 3)" :key="item.player.instance_id" class="opp-card">

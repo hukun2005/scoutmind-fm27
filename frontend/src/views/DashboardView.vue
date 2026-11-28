@@ -494,10 +494,6 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
             <i aria-hidden="true" />
             {{ connection.text }}
           </span>
-          <span class="chip">当前存档 {{ displayText(session.activeSave?.name) }}</span>
-          <span class="chip">
-            最近导入 {{ formatDateTime(overview?.last_import?.finished_at ?? null) }}
-          </span>
         </div>
       </div>
       <div class="welcome__actions">
