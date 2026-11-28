@@ -382,6 +382,13 @@ async function loadAll(): Promise<void> {
   transfersLoading.value = true
   transfersError.value = null
 
+  // Opportunity lookup needs the weakest slot from the squad call; it starts as soon as the squad
+  // response lands instead of waiting for every other request to finish.
+  let markSquadReady: () => void = () => {}
+  const squadReady = new Promise<void>((resolve) => {
+    markSquadReady = resolve
+  })
+
   await Promise.all([
     (async () => {
       try {
@@ -423,6 +430,7 @@ async function loadAll(): Promise<void> {
         squad.value = null
       } finally {
         squadLoading.value = false
+        markSquadReady()
       }
     })(),
     (async () => {
@@ -452,25 +460,28 @@ async function loadAll(): Promise<void> {
         transfersLoading.value = false
       }
     })(),
+    (async () => {
+      await squadReady
+      oppLoading.value = true
+      opportunities.value = null
+      try {
+        opportunities.value = await getHiddenValue(squad.value?.weakness[0]?.slot, 3)
+      } catch {
+        // 引援引擎不可用时，简报会明确说明「暂无可用引援机会」。
+        opportunities.value = null
+      } finally {
+        oppLoading.value = false
+      }
+    })(),
+    (async () => {
+      try {
+        hub.value = await getDataHubStatus()
+      } catch {
+        // 数据中心接口不可用时只隐藏连接细节，不影响首页其它内容。
+        hub.value = null
+      }
+    })(),
   ])
-
-  try {
-    hub.value = await getDataHubStatus()
-  } catch {
-    // 数据中心接口不可用时只隐藏连接细节，不影响首页其它内容。
-    hub.value = null
-  }
-
-  oppLoading.value = true
-  opportunities.value = null
-  try {
-    opportunities.value = await getHiddenValue(squad.value?.weakness[0]?.slot, 3)
-  } catch {
-    // 引援引擎不可用时，简报会明确说明「暂无可用引援机会」。
-    opportunities.value = null
-  } finally {
-    oppLoading.value = false
-  }
 }
 
 function go(path: string): void {

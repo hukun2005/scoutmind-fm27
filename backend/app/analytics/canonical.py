@@ -43,11 +43,60 @@ def select_canonical_snapshots(
             )
         )
     )
+    return _assemble(rows, canonicals, legacy_if_missing)
+
+
+def select_canonical_snapshots_bulk(
+    session: Session,
+    save_id: int,
+    instance_ids: list[int],
+    *,
+    legacy_if_missing: bool = True,
+) -> dict[int, tuple[list[PlayerSnapshot], dict[str, Any]]]:
+    """Bulk variant of :func:`select_canonical_snapshots` for analytics boards.
+
+    Loads snapshots and canonical rows for all requested instances in two queries instead of
+    two queries per player. The per-instance selection rules are identical to the single-player
+    function, so board results keep the same canonical semantics.
+    """
+    if not instance_ids:
+        return {}
+    ordered_ids = sorted({int(value) for value in instance_ids})
+    rows_by_instance: dict[int, list[PlayerSnapshot]] = {instance_id: [] for instance_id in ordered_ids}
+    rows = session.scalars(
+        select(PlayerSnapshot)
+        .where(PlayerSnapshot.player_instance_id.in_(ordered_ids))
+        .order_by(PlayerSnapshot.player_instance_id, PlayerSnapshot.observed_at, PlayerSnapshot.id)
+    )
+    for row in rows:
+        rows_by_instance[row.player_instance_id].append(row)
+
+    canonicals_by_instance: dict[int, list[PlayerObservationCanonical]] = {instance_id: [] for instance_id in ordered_ids}
+    canonicals = session.scalars(
+        select(PlayerObservationCanonical).where(
+            PlayerObservationCanonical.fm_save_id == save_id,
+            PlayerObservationCanonical.player_instance_id.in_(ordered_ids),
+        )
+    )
+    for canonical in canonicals:
+        canonicals_by_instance[canonical.player_instance_id].append(canonical)
+
+    return {
+        instance_id: _assemble(rows_by_instance[instance_id], canonicals_by_instance[instance_id], legacy_if_missing)
+        for instance_id in ordered_ids
+    }
+
+
+def _assemble(
+    rows: list[PlayerSnapshot],
+    canonicals: list[PlayerObservationCanonical],
+    legacy_if_missing: bool,
+) -> tuple[list[PlayerSnapshot], dict[str, Any]]:
+    """Apply canonical selection to already-loaded rows for one player."""
     by_id = {row.id: row for row in rows}
     raw_dates = {row.game_date or row.observed_at.date() for row in rows}
     selected: list[PlayerSnapshot] = []
     excluded = 0
-    pending = 0
     covered = set()
     for canonical in canonicals:
         covered.add(canonical.game_date)

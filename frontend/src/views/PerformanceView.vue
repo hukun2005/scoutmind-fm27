@@ -210,8 +210,13 @@ const insights = computed<InsightItem[]>(() => {
   return items
 })
 
+/** Request guards: stale responses must not overwrite a newer board/profile. */
+let boardSeq = 0
+let profileSeq = 0
+
 /** Load the performance board. */
 async function loadBoard(): Promise<void> {
+  const seq = ++boardSeq
   boardLoading.value = true
   boardError.value = null
   try {
@@ -221,6 +226,7 @@ async function loadBoard(): Promise<void> {
       minMinutes.value,
       60,
     )
+    if (seq !== boardSeq) return
     board.value = result.items ?? []
     excluded.value = result.excluded_below_minutes ?? 0
     if (selectedId.value === null && board.value.length > 0) {
@@ -229,24 +235,29 @@ async function loadBoard(): Promise<void> {
       await loadProfile(selectedId.value)
     }
   } catch (caught) {
+    if (seq !== boardSeq) return
     // Keep the last successful ranking; the banner explains the failed refresh.
     boardError.value = asApiError(caught)
   } finally {
-    boardLoading.value = false
+    if (seq === boardSeq) boardLoading.value = false
   }
 }
 
 /** Load one player's performance profile. */
 async function loadProfile(instanceId: number): Promise<void> {
+  const seq = ++profileSeq
   profileLoading.value = true
   profileError.value = null
   try {
-    profile.value = await getPerformanceProfile(instanceId)
+    const result = await getPerformanceProfile(instanceId)
+    if (seq !== profileSeq) return
+    profile.value = result
   } catch (caught) {
+    if (seq !== profileSeq) return
     profileError.value = asApiError(caught)
     profile.value = null
   } finally {
-    profileLoading.value = false
+    if (seq === profileSeq) profileLoading.value = false
   }
 }
 
@@ -257,12 +268,18 @@ async function select(instanceId: number): Promise<void> {
 }
 
 onMounted(async () => {
-  try {
-    spec.value = await getPerformanceMetrics()
-  } catch {
-    spec.value = null
-  }
-  await loadBoard()
+  // The metric spec and the ranking are independent; fetch both at once so the table is not
+  // blocked by a slower metrics call.
+  await Promise.all([
+    getPerformanceMetrics()
+      .then((value) => {
+        spec.value = value
+      })
+      .catch(() => {
+        spec.value = null
+      }),
+    loadBoard(),
+  ])
 })
 </script>
 

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from ..ingestion.attributes import SLOT_NAMES_ZH, position_group, slot_of
 from ..models import Club, Player, PlayerAttribute, PlayerAttributeValue, PlayerInstance, PlayerSnapshot
-from .canonical import select_canonical_snapshots
+from .canonical import select_canonical_snapshots, select_canonical_snapshots_bulk
 from ..utils import iso
 from .recruitment import POSITION_TEMPLATES
 from .scoring import score_attributes
@@ -114,42 +114,82 @@ def growth_profile(session: Session, instance_id: int, context: dict[str, object
 def development_board(
     session: Session, save_id: int, limit: int = 50, min_age: int | None = 23
 ) -> dict[str, object]:
-    """All tracked players with at least two snapshots, ordered by growth rate."""
+    """All tracked players with at least two snapshots, ordered by growth rate.
+
+    Snapshot and canonical rows are loaded in bulk; the per-player growth math is pure. This keeps
+    the response identical to the earlier per-player implementation while avoiding an N+1 query
+    pattern on large saves (tens of thousands of players).
+    """
     from .squad import user_club
 
     club = user_club(session, save_id)
     context = _squad_context(session, club.id if club else None, save_id)
-    rows: list[dict[str, object]] = []
-    instances = session.execute(
-        select(PlayerSnapshot.player_instance_id, PlayerSnapshot.age, PlayerSnapshot.ca, PlayerSnapshot.pa)
+
+    raw = session.execute(
+        select(PlayerSnapshot.player_instance_id, PlayerSnapshot.age)
         .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
         .where(PlayerInstance.fm_save_id == save_id)
-        .order_by(PlayerSnapshot.observed_at.desc())
+        .order_by(PlayerSnapshot.player_instance_id, PlayerSnapshot.observed_at.desc())
     ).all()
-    seen: set[int] = set()
-    for instance_id, age, ca, pa in instances:
-        if instance_id in seen:
-            continue
-        seen.add(instance_id)
-        if min_age is not None and (age is None or age > min_age):
-            continue
-        profile = growth_profile(session, int(instance_id), context)
-        points = profile["points"]
-        if len(points) < 2:  # type: ignore[arg-type]
-            continue
-        rates = profile["rates"]
-        assert isinstance(rates, dict)
-        rows.append(
-            {
-                "player": profile["player"],
-                "overall_per_month": rates["overall_per_month"],
-                "recent_per_month": rates["recent_per_month"],
-                "classification": rates["classification"],
-                "ca_delta": _delta(points[0]["ca"], points[-1]["ca"]),  # type: ignore[index]
-                "outlook": profile["outlook"],
-                "advice_top": (profile["advice"] or [{}])[0],  # type: ignore[index]
-            }
+    latest_age: dict[int, int | None] = {}
+    snapshot_counts: dict[int, int] = {}
+    for instance_id, age in raw:
+        iid = int(instance_id)
+        snapshot_counts[iid] = snapshot_counts.get(iid, 0) + 1
+        if iid not in latest_age:
+            latest_age[iid] = age
+
+    candidates = [
+        iid
+        for iid, age in latest_age.items()
+        if snapshot_counts.get(iid, 0) >= 2 and (min_age is None or (age is not None and age <= min_age))
+    ]
+    rows: list[dict[str, object]] = []
+    if candidates:
+        canonical = select_canonical_snapshots_bulk(session, save_id, candidates)
+        instances = {
+            instance.id: instance
+            for instance in session.scalars(select(PlayerInstance).where(PlayerInstance.id.in_(candidates)))
+        }
+        player_ids = {instance.player_id for instance in instances.values()}
+        players = (
+            {player.id: player for player in session.scalars(select(Player).where(Player.id.in_(player_ids)))}
+            if player_ids
+            else {}
         )
+
+        for instance_id in candidates:
+            instance = instances.get(instance_id)
+            if instance is None:
+                continue
+            snapshots, _meta = canonical.get(instance_id, ([], {}))
+            if len(snapshots) < 2:
+                continue
+            points = _timeline(session, snapshots)
+            rates = _rates(points)
+            latest = snapshots[-1]
+            player_payload = _player_payload(instance, players.get(instance.player_id), None)
+            player_payload.update(
+                {
+                    "age": latest.age,
+                    "ca": latest.ca,
+                    "pa": latest.pa,
+                    "market_value": latest.market_value,
+                    "club_id": latest.club_id,
+                }
+            )
+            rows.append(
+                {
+                    "player": player_payload,
+                    "overall_per_month": rates["overall_per_month"],
+                    "recent_per_month": rates["recent_per_month"],
+                    "classification": rates["classification"],
+                    "ca_delta": _delta(points[0]["ca"], points[-1]["ca"]),  # type: ignore[index]
+                    "outlook": _outlook(points, rates, latest),
+                    "advice_top": (_advice(points, rates, latest, context) or [{}])[0],
+                }
+            )
+
     rows.sort(key=lambda row: -(float(row["overall_per_month"] or 0)))
     return {
         "items": rows[:limit],

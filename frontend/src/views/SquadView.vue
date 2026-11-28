@@ -473,8 +473,12 @@ const successionColumns: TableColumn<SuccessionRow>[] = [
   },
 ]
 
+/** Request guard: a slow earlier overview must not overwrite a newer one. */
+let loadSeq = 0
+
 /** Load the overview for the active save and profile. */
 async function load(): Promise<void> {
+  const seq = ++loadSeq
   loading.value = true
   error.value = null
   try {
@@ -482,13 +486,15 @@ async function load(): Promise<void> {
       save_id: session.activeSaveId ?? undefined,
       profile: selectedProfile.value || undefined,
     })
+    if (seq !== loadSeq) return
     overview.value = result
     weightDraft.value = { ...result.profile.weights }
   } catch (caught) {
+    if (seq !== loadSeq) return
     // Keep the last successful overview so a failed refresh does not blank the page.
     error.value = asApiError(caught)
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -562,9 +568,8 @@ function contractRows(entries: ContractEntry[]): ContractEntry[] {
 watch(() => session.activeSaveId, () => void load())
 
 onMounted(async () => {
-  await loadProfiles()
-  await loadUserClub()
-  await searchClubOptions('')
+  // Profiles, the saved club and the club picker are independent; only the overview waits on them.
+  await Promise.all([loadProfiles(), loadUserClub(), searchClubOptions('')])
   await load()
 })
 </script>

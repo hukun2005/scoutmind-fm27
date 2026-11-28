@@ -249,12 +249,18 @@ const emptyFacts = computed(() => [
   { label: '当前年龄上限', value: `≤ ${minAge.value} 岁` },
 ])
 
+/** Request guards: a stale response must not overwrite a newer board/profile. */
+let boardSeq = 0
+let profileSeq = 0
+
 /** Load the development board. */
 async function loadBoard(): Promise<void> {
+  const seq = ++boardSeq
   boardLoading.value = true
   boardError.value = null
   try {
     const result = await getDevelopmentBoard(session.activeSaveId ?? undefined, 30, minAge.value)
+    if (seq !== boardSeq) return
     board.value = result.items ?? []
     boardTotal.value = result.total ?? board.value.length
     algorithmVersion.value = result.algorithm_version ?? ''
@@ -264,24 +270,29 @@ async function loadBoard(): Promise<void> {
       await loadProfile(selectedId.value)
     }
   } catch (caught) {
+    if (seq !== boardSeq) return
     // Keep the last successful board on screen; the error banner explains the failed refresh.
     boardError.value = asApiError(caught)
   } finally {
-    boardLoading.value = false
+    if (seq === boardSeq) boardLoading.value = false
   }
 }
 
 /** Load one player's growth profile. */
 async function loadProfile(instanceId: number): Promise<void> {
+  const seq = ++profileSeq
   profileLoading.value = true
   profileError.value = null
   try {
-    profile.value = await getGrowthProfile(instanceId)
+    const result = await getGrowthProfile(instanceId)
+    if (seq !== profileSeq) return
+    profile.value = result
   } catch (caught) {
+    if (seq !== profileSeq) return
     profileError.value = asApiError(caught)
     profile.value = null
   } finally {
-    profileLoading.value = false
+    if (seq === profileSeq) profileLoading.value = false
   }
 }
 
