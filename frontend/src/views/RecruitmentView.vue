@@ -222,6 +222,29 @@ const statItems = computed<StatItem[]>(() => [
 /** Empty-state copy for the priority section. */
 const emptyOppsDescription = computed(() => `${emptyReason.value}放宽筛选条件，或先运行隐藏价值扫描。`)
 
+/** Facts behind the current empty result: filters, not invented coverage. */
+const emptyFacts = computed(() => [
+  { label: '位置', value: SLOT_OPTIONS.find((option) => option.value === form.slot)?.label ?? '全部' },
+  {
+    label: '年龄',
+    value: form.minAge === undefined && form.maxAge === undefined
+      ? '不限'
+      : `${form.minAge ?? '不限'} – ${form.maxAge ?? '不限'} 岁`,
+  },
+  { label: '预算上限', value: form.budgetWan === undefined ? '不限' : formatMoney(form.budgetWan * 10_000) },
+  { label: '最低评分', value: form.minScore === undefined ? '不限' : String(form.minScore) },
+  { label: '评分缺口', value: dataGaps.value.length > 0 ? `${dataGaps.value.length} 项` : '无' },
+])
+
+/** Clear the optional filters that most often reduce the result set, then search again. */
+function relaxAndSearch(): void {
+  form.minScore = undefined
+  form.budgetWan = undefined
+  form.minAge = undefined
+  form.maxAge = undefined
+  void search()
+}
+
 /** Radar axes: the six score dimensions, shared by every compared player. */
 const radarOption = computed(() => {
   if (selectedPlayers.value.length === 0) return null
@@ -287,9 +310,8 @@ async function search(): Promise<void> {
     dataGaps.value = result.data_gaps ?? []
     gradeRules.value = result.grade_rules ?? ''
   } catch (caught) {
+    // Keep the previous candidate set visible; the error banner below explains the failed search.
     error.value = asApiError(caught)
-    candidates.value = []
-    total.value = 0
   } finally {
     loading.value = false
   }
@@ -471,8 +493,25 @@ onMounted(() => {
           </footer>
         </article>
       </div>
-      <LoadingBlock v-else-if="loading" :rows="2" />
-      <EmptyState v-else-if="searched" title="暂无可推荐机会" :description="emptyOppsDescription" compact />
+      <LoadingBlock v-else-if="loading" :rows="2" label="正在按条件搜索候选…" />
+      <EmptyState
+        v-else-if="error"
+        variant="error"
+        title="搜索失败，暂无法列出机会"
+        description="接口返回错误；已成功返回的候选会保留在下方表格，重试只刷新搜索结果。"
+        compact
+      />
+      <EmptyState
+        v-else-if="searched"
+        variant="filtered"
+        title="没有符合当前条件的候选"
+        :description="emptyOppsDescription"
+        :facts="emptyFacts"
+        next-step="先降低最低评分或取消预算限制；如果仍未命中，说明当前存档在该位置的候选覆盖不足，而不是存档没有球员。"
+        compact
+      >
+        <el-button size="small" type="primary" @click="relaxAndSearch">放宽条件并重试</el-button>
+      </EmptyState>
       <EmptyState v-else title="尚未搜索" description="设置位置、预算后点击开始搜索" compact />
     </section>
 

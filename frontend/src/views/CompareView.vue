@@ -613,10 +613,18 @@ onBeforeUnmount(() => {
 
     <EmptyState
       v-else-if="compare.ids.length < 2"
+      variant="empty"
       title="至少选择 2 名球员"
-      description="在球员中心、搜索结果或本页选择器中添加球员；最多 4 名，重复添加会被忽略。"
+      description="在球员中心、搜索结果或本页选择器中添加球员；最多 4 名，重复添加会被忽略。对比只使用真实字段，缺失项会标为「—」。"
+      :facts="[{ label: '已选择', value: `${compare.ids.length} / 4 名` }, { label: '最少要求', value: '2 名' }]"
+      next-step="从球员探索中挑选球员后返回本页，或使用下方选择器直接添加。"
     >
       <router-link to="/players"><el-button size="small" type="primary">去球员中心选择</el-button></router-link>
+      <ol class="compare-preview" aria-label="对比结构预览（不含数据）">
+        <li><span>资料</span>位置、年龄、俱乐部、身价、合同</li>
+        <li><span>能力</span>属性类别均值与雷达结构</li>
+        <li><span>结论</span>基于真实字段的确定性摘要</li>
+      </ol>
     </EmptyState>
 
     <template v-else-if="selected.length >= 2">
@@ -881,6 +889,36 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sm-space-2);
+}
+
+/* 结构预览：只说明对比会展示哪些板块，不渲染任何虚构数据。 */
+.compare-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--sm-space-2);
+  width: 100%;
+  margin: var(--sm-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compare-preview li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sm-space-2) var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-surface);
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+  line-height: 1.5;
+}
+
+.compare-preview li span {
+  color: var(--sm-text);
+  font-size: var(--sm-fs-xs);
+  font-weight: var(--sm-fw-semibold);
 }
 
 @media (max-width: 900px) {

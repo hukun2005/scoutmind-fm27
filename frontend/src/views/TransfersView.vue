@@ -515,6 +515,25 @@ function resetFilters(): void {
   transfers.reset()
 }
 
+/** Whether the current filters narrow the completed-transfers default view. */
+const hasActiveFilters = computed(() => {
+  const filters = transfers.filters
+  return (
+    Object.keys(filters).some((key) => key !== 'status') ||
+    (filters.status !== undefined && filters.status !== 'completed')
+  )
+})
+
+/** Facts behind an empty transfer result; unknown counters stay as「—」. */
+const transferEmptyFacts = computed(() => [
+  { label: '统计样本', value: transfers.stats ? formatInt(transfers.stats.sample_size) : EMPTY },
+  { label: '当前可观测', value: transfers.error ? EMPTY : formatInt(transfers.total) },
+  {
+    label: '已排除非完成',
+    value: transfers.stats ? `${formatInt(transfers.stats.excluded?.non_completed ?? 0)} 笔` : EMPTY,
+  },
+])
+
 /** Run the comparable-transfer query. */
 async function runSimilar(): Promise<void> {
   if (similarForm.instanceId === undefined) return
@@ -755,10 +774,18 @@ if (activeTab.value === 'deals') void loadDealsOverview()
             </ol>
             <EmptyState
               v-else
-              title="暂无可观测交易"
-              description="当前筛选还没有成交记录。到「游戏数据」同步游戏数据或导入转会记录后再查看。"
+              :variant="hasActiveFilters ? 'filtered' : 'empty'"
+              :title="hasActiveFilters ? '当前筛选没有成交记录' : '还没有可观测的成交'"
+              :description="
+                hasActiveFilters
+                  ? '存档中存在交易数据，但当前日期、俱乐部、费用或位置条件没有匹配结果。未知金额不会被计入 0，也不会进入成交统计。'
+                  : '当前存档还没有已完成的交易记录；租借、自由转会与永久转会分开统计，金额未知的交易不会计入成交金额。'
+              "
+              :facts="transferEmptyFacts"
+              next-step="到「游戏数据」同步游戏数据或导入转会记录；如果筛选过严，可先重置筛选。"
               compact
             >
+              <el-button v-if="hasActiveFilters" size="small" type="primary" @click="resetFilters">重置筛选</el-button>
               <el-button size="small" @click="router.push('/data')">去游戏数据</el-button>
             </EmptyState>
           </section>

@@ -84,6 +84,19 @@ const editForm = reactive<{ tag: string; note: string; listId: number | null; st
 
 const refreshBusy = ref(false)
 
+/** Whether a list / keyword / status filter is narrowing the watchlist. */
+const hasActiveFilters = computed(
+  () => activeListId.value !== null || searchKeyword.value !== '' || statusFilter.value !== '',
+)
+
+/** Reset every watchlist filter so the user can get back to the full list. */
+function clearFilters(): void {
+  activeListId.value = null
+  searchText.value = ''
+  searchKeyword.value = ''
+  statusFilter.value = ''
+}
+
 const columns: TableColumn<WatchlistItem>[] = [
   { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => displayText(row.player?.name) },
   { prop: 'position', label: '位置', width: 116, formatter: (row) => positionLabel(row.player?.position ?? null) },
@@ -132,7 +145,6 @@ async function loadItems(): Promise<void> {
     session.markSources(items.value.map((item) => item.player?.source))
   } catch (caught) {
     error.value = asApiError(caught)
-    items.value = []
   } finally {
     loading.value = false
   }
@@ -398,10 +410,33 @@ watch(signature, () => void reload(), { immediate: true })
         :loading="loading"
         :error="error"
         row-key="id"
-        :empty-title="items.length === 0 ? '关注名单为空' : '暂无数据'"
-        empty-description="可以按球员实例 ID 添加，或在球员详情页打开「关注名单」开关；「按规则刷新」会依据 U21、PA 阈值等规则批量生成关注。"
         @retry="loadItems"
       >
+        <template #empty>
+          <EmptyState
+            v-if="hasActiveFilters"
+            variant="filtered"
+            title="没有符合当前筛选的关注球员"
+            description="关注名单里已有数据，但当前名单、搜索关键词或状态条件没有匹配结果。"
+            :facts="[
+              { label: '当前名单', value: activeListId === null ? '全部' : lists.find((group) => group.id === activeListId)?.name ?? '—' },
+              { label: '搜索关键词', value: searchKeyword || '—' },
+              { label: '状态筛选', value: statusFilter === '' ? '全部' : watchStatusLabel(statusFilter) },
+            ]"
+            next-step="清空筛选条件即可看到全部关注球员。"
+          >
+            <el-button size="small" type="primary" @click="clearFilters">清空筛选条件</el-button>
+          </EmptyState>
+          <EmptyState
+            v-else
+            title="关注名单为空"
+            description="关注名单用于持续跟踪球员的能力、身价与合同变化；可以按实例 ID 添加，或在球员详情页打开「关注名单」开关。"
+            next-step="前往球员探索挑选球员，或使用「按规则刷新」批量生成关注。"
+          >
+            <el-button size="small" type="primary" @click="router.push('/players')">去球员探索</el-button>
+            <el-button size="small" :loading="refreshBusy" @click="runRefresh">按规则刷新</el-button>
+          </EmptyState>
+        </template>
         <template #cell="{ row, column }">
           <template v-if="column.prop === 'player'">
             <button type="button" class="player-link" @click="openPlayer(row.instance_id)">

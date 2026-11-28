@@ -17,8 +17,10 @@ const props = withDefaults(
     compact?: boolean
     /** Show the retry button (disable for failures the user cannot retry). */
     showRetry?: boolean
+    /** A previous successful result is still on screen below this banner. */
+    retained?: boolean
   }>(),
-  { title: '加载失败', retryLabel: '重试', compact: false, showRetry: true },
+  { title: '加载失败', retryLabel: '重试', compact: false, showRetry: true, retained: false },
 )
 
 const emit = defineEmits<{ (event: 'retry'): void }>()
@@ -50,6 +52,7 @@ const codeText = computed(() => {
       <el-button v-if="showRetry" size="small" type="primary" @click="emit('retry')">{{ retryLabel }}</el-button>
       <span class="error-state__code sm-mono">{{ codeText }}</span>
     </EmptyState>
+    <p v-if="retained" class="error-state__retained">下方保留上一次成功加载的数据；重试只会刷新当前区块。</p>
   </div>
 </template>
 
@@ -63,5 +66,11 @@ const codeText = computed(() => {
 .error-state__code {
   align-self: center;
   color: var(--sm-danger);
+}
+
+.error-state__retained {
+  margin: 0;
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-xs);
 }
 </style>

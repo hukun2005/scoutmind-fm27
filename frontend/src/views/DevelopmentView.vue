@@ -133,6 +133,13 @@ const intervalItems = computed(() =>
   })),
 )
 
+/** Facts shown when the board has no analysable players; never fabricates a snapshot count. */
+const emptyFacts = computed(() => [
+  { label: '可分析球员', value: `${formatInt(board.value.length)} 名` },
+  { label: '快照要求', value: '同一球员至少 2 个时间点' },
+  { label: '当前年龄上限', value: `≤ ${minAge.value} 岁` },
+])
+
 /** Load the development board. */
 async function loadBoard(): Promise<void> {
   boardLoading.value = true
@@ -146,8 +153,8 @@ async function loadBoard(): Promise<void> {
       await loadProfile(selectedId.value)
     }
   } catch (caught) {
+    // Keep the last successful board on screen; the error banner explains the failed refresh.
     boardError.value = asApiError(caught)
-    board.value = []
   } finally {
     boardLoading.value = false
   }
@@ -194,19 +201,40 @@ onMounted(() => void loadBoard())
       </template>
     </PageHeader>
 
-    <ErrorState v-if="boardError" :error="boardError" title="成长数据加载失败" @retry="loadBoard" />
-    <SectionCard v-else title="成长排行" :subtitle="`只统计至少两个快照的球员，共 ${formatInt(board.length)} 人`">
-      <LoadingBlock v-if="boardLoading && board.length === 0" :rows="3" />
+    <ErrorState
+      v-if="boardError"
+      :error="boardError"
+      title="成长数据加载失败"
+      :retained="board.length > 0"
+      @retry="loadBoard"
+    />
+    <SectionCard
+      v-if="!boardError || board.length > 0"
+      title="成长排行"
+      :subtitle="`只统计至少两个快照的球员，共 ${formatInt(board.length)} 人`"
+    >
+      <LoadingBlock v-if="boardLoading && board.length === 0" :rows="3" label="正在计算成长速率…" />
       <DataTable
         v-else
         :columns="boardColumns"
         :rows="board"
         :row-key="(row) => String(row.player.instance_id)"
         clickable
-        empty-title="没有可分析的球员"
-        empty-description="需要至少两次扫描才能计算成长速率"
         @row-click="(row) => select(row.player.instance_id)"
-      />
+      >
+        <template #empty>
+          <EmptyState
+            variant="insufficient"
+            title="还没有可分析的成长样本"
+            description="成长速率需要同一球员在两个以上时间点的真实快照；只有一次扫描时不会生成成长结论，也不会用能力值推算。"
+            :facts="emptyFacts"
+            next-step="在「游戏数据」同步带时间点的扫描；已有快照但样本偏少时，可放宽上方年龄上限后重试。"
+          >
+            <router-link to="/data"><el-button size="small" type="primary">同步游戏数据</el-button></router-link>
+            <el-button size="small" @click="loadBoard">重新加载</el-button>
+          </EmptyState>
+        </template>
+      </DataTable>
     </SectionCard>
 
     <template v-if="profile">
@@ -281,7 +309,7 @@ onMounted(() => void loadBoard())
     </template>
 
     <EmptyState
-      v-else-if="!boardLoading"
+      v-else-if="!boardLoading && board.length > 0"
       title="选择一名球员"
       description="点击上方表格中的球员查看成长曲线、建议与潜力区间"
     />

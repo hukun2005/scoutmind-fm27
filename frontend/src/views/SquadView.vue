@@ -408,8 +408,8 @@ async function load(): Promise<void> {
     overview.value = result
     weightDraft.value = { ...result.profile.weights }
   } catch (caught) {
+    // Keep the last successful overview so a failed refresh does not blank the page.
     error.value = asApiError(caught)
-    overview.value = null
   } finally {
     loading.value = false
   }
@@ -506,17 +506,44 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
-    <ErrorState v-if="error" :error="error" title="阵容数据加载失败" @retry="load" />
-    <LoadingBlock v-else-if="loading && !overview" :rows="4" />
+    <ErrorState v-if="error" :error="error" title="阵容数据加载失败" :retained="overview !== null" @retry="load" />
+    <LoadingBlock v-if="loading && !overview" :rows="4" label="正在计算阵容评分与位置深度…" />
     <EmptyState
-      v-else-if="!overview"
+      v-if="!overview && !error && !loading"
       title="还没有阵容数据"
-      description="先在游戏数据中同步存档，并指定主执教俱乐部，这里才能计算位置深度与补强建议。"
+      description="阵容分析以「我的俱乐部」为基准计算位置深度与补强建议；当前存档尚未提供可用的阵容数据。"
+      :facts="[
+        { label: '当前存档', value: session.activeSave?.name ?? '—' },
+        { label: '本队状态', value: userClub ? userClub.name : '未指定主执教俱乐部' },
+      ]"
+      next-step="先同步游戏数据；如果存档已同步，请在下方直接选择你的主执教俱乐部。"
     >
-      <el-button size="small" type="primary" @click="router.push('/data')">同步游戏数据</el-button>
+      <router-link to="/data"><el-button size="small" type="primary">同步游戏数据</el-button></router-link>
+      <div v-if="session.activeSaveId" class="squad-empty__club">
+        <span class="sm-label">选择主执教俱乐部</span>
+        <el-select
+          filterable
+          remote
+          clearable
+          :remote-method="searchClubOptions"
+          :loading="clubSearching"
+          placeholder="搜索俱乐部名称"
+          size="small"
+          class="squad-empty__select"
+          aria-label="选择主执教俱乐部"
+          @change="(value: number) => value && applyUserClub(value)"
+        >
+          <el-option
+            v-for="item in clubOptions"
+            :key="item.id"
+            :value="item.id"
+            :label="`${item.name}（${item.players} 人）`"
+          />
+        </el-select>
+      </div>
     </EmptyState>
 
-    <template v-else>
+    <template v-if="overview">
       <!-- 第一层：球队概览 -->
       <section class="squad-hero" aria-label="阵容概览">
         <div class="squad-hero__glow" aria-hidden="true" />
@@ -1779,5 +1806,17 @@ onMounted(async () => {
   .weights__fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.squad-empty__club {
+  display: flex;
+  align-items: center;
+  gap: var(--sm-space-2);
+  flex-wrap: wrap;
+}
+
+.squad-empty__select {
+  width: 260px;
+  max-width: 100%;
 }
 </style>

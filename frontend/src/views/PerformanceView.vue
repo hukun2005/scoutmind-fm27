@@ -108,6 +108,14 @@ const metricStats = computed(() => {
   ]
 })
 
+/** Facts shown when no player clears the appearance threshold. */
+const emptyFacts = computed(() => [
+  { label: '参与排名', value: `${formatInt(board.value.length)} 名` },
+  { label: '出场门槛', value: `≥ ${formatInt(minMinutes.value)} 分钟` },
+  { label: '低于门槛', value: `${formatInt(excluded.value)} 人` },
+  { label: '位置筛选', value: slot.value === 'ALL' ? '全部位置' : positionLabel(slot.value) },
+])
+
 /** Load the performance board. */
 async function loadBoard(): Promise<void> {
   boardLoading.value = true
@@ -127,8 +135,8 @@ async function loadBoard(): Promise<void> {
       await loadProfile(selectedId.value)
     }
   } catch (caught) {
+    // Keep the last successful ranking; the banner explains the failed refresh.
     boardError.value = asApiError(caught)
-    board.value = []
   } finally {
     boardLoading.value = false
   }
@@ -180,24 +188,41 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
-    <ErrorState v-if="boardError" :error="boardError" title="表现数据加载失败" @retry="loadBoard" />
+    <ErrorState
+      v-if="boardError"
+      :error="boardError"
+      title="表现数据加载失败"
+      :retained="board.length > 0"
+      @retry="loadBoard"
+    />
 
     <SectionCard
-      v-else
+      v-if="!boardError || board.length > 0"
       title="表现排行"
       :subtitle="`${formatInt(board.length)} 名球员达到出场门槛${excluded > 0 ? `，另有 ${excluded} 人因出场时间不足未参与排名` : ''}`"
     >
-      <LoadingBlock v-if="boardLoading && board.length === 0" :rows="3" />
+      <LoadingBlock v-if="boardLoading && board.length === 0" :rows="3" label="正在计算每 90 分钟产出…" />
       <DataTable
         v-else
         :columns="boardColumns"
         :rows="board"
         :row-key="(row) => String(row.instance_id)"
         clickable
-        empty-title="没有可用的赛季统计"
-        empty-description="导入带有 statistics 块的扫描数据后即可分析"
         @row-click="(row) => select(row.instance_id)"
-      />
+      >
+        <template #empty>
+          <EmptyState
+            variant="insufficient"
+            title="还没有可分析的比赛统计"
+            description="表现分析只使用存档中的 statistics 赛季块；能力值不会被当作比赛表现，缺失字段也不会补零。"
+            :facts="emptyFacts"
+            next-step="同步包含 statistics 块的扫描数据，或降低出场分钟门槛后重试。"
+          >
+            <router-link to="/data"><el-button size="small" type="primary">同步游戏数据</el-button></router-link>
+            <el-button size="small" @click="loadBoard">重新加载</el-button>
+          </EmptyState>
+        </template>
+      </DataTable>
     </SectionCard>
 
     <template v-if="profile">
@@ -263,7 +288,7 @@ onMounted(async () => {
               </li>
             </ul>
           </template>
-          <EmptyState v-else title="趋势不可用" :description="profile.trend.reason" />
+          <EmptyState v-else variant="insufficient" title="趋势不可用" :description="profile.trend.reason" compact />
           <ul v-if="profile.trend.unavailable_windows" class="perf__gaps">
             <li v-for="(reason, key) in profile.trend.unavailable_windows" :key="key">{{ key }}：{{ reason }}</li>
           </ul>
@@ -294,7 +319,7 @@ onMounted(async () => {
     </template>
 
     <EmptyState
-      v-else-if="!boardLoading"
+      v-else-if="!boardLoading && board.length > 0"
       title="选择一名球员"
       description="点击表格中的球员查看分位置产出、趋势与能力对比"
     />
