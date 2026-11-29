@@ -7,11 +7,14 @@ the user to start a game that might actually be running.
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 GAME_EXECUTABLE = "fm.exe"
+STEAM_APP_ID = "4530370"
 _CACHE_TTL_SECONDS = 10.0
 _cache: tuple[float, "GameDetection"] | None = None
 
@@ -25,6 +28,7 @@ class GameDetection:
     pid: int | None = None
     exe_path: str | None = None
     version: str | None = None
+    build_id: str | None = None
     message: str | None = None
 
     def payload(self) -> dict[str, object]:
@@ -33,9 +37,32 @@ class GameDetection:
             "detected": self.detected,
             "pid": self.pid,
             "version": self.version,
+            "build_id": self.build_id,
             "exe_path": self.exe_path,
             "message": self.message,
         }
+
+
+def steam_build_id(exe_path: str | None) -> str | None:
+    """Steam 构建号（``appmanifest_<appid>.acf`` 的 ``buildid``）；读不到时返回 ``None``。
+
+    ``fm.exe`` 的文件版本（如 ``6000.3.18.x``）是引擎版本，不是构建号；兼容性判断必须用构建号。
+    """
+    if not exe_path:
+        return None
+    try:
+        for parent in Path(exe_path).resolve().parents:
+            if parent.name.lower() != "steamapps":
+                continue
+            manifest = parent / f"appmanifest_{STEAM_APP_ID}.acf"
+            if not manifest.is_file():
+                return None
+            text = manifest.read_text(encoding="utf-8", errors="ignore")
+            match = re.search(r'"buildid"\s*"(\d+)"', text)
+            return match.group(1) if match else None
+    except OSError:
+        return None
+    return None
 
 
 def _file_version(path: str) -> str | None:
@@ -194,6 +221,7 @@ def detect_game(*, force: bool = False) -> GameDetection:
             pid=pid,
             exe_path=path,
             version=_file_version(path) if path else None,
+            build_id=steam_build_id(path),
         )
     _cache = (now, result)
     return result

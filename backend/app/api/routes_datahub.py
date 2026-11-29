@@ -58,33 +58,27 @@ def _latest_identity(db: Session, save_id: int) -> SaveIdentity | None:
     )
 
 
-def _compatibility(db: Session, version: str | None) -> dict[str, Any]:
-    """Best-effort compatibility statement from the reader registry.
+def _compatibility(db: Session, build_id: str | None) -> dict[str, Any]:
+    """按 Steam 构建号对照读取器兼容表。
 
-    ``unknown`` is deliberate: an unverified build must not be presented as supported or unsupported.
+    ``fm.exe`` 的文件版本（如 ``6000.3.18.x``）是引擎版本，不是构建号，不能拿来比对插件版本。
+    没有构建号时只能回答 ``unknown``，不能回答 ``unsupported``：否则会把已验证的游戏误判为不支持。
     """
-    if not version:
-        return {"status": "unknown", "message": "未能读取游戏版本，导入前请先运行一次读取器 probe"}
-    major_minor = ".".join(version.split(".")[:2])
+    if not build_id:
+        return {"status": "unknown", "message": "未能确认游戏构建号（Steam 清单不可读），以读取器实际报告的构建号为准"}
     rows = list(db.scalars(select(ReaderCompatibility)))
     if not rows:
         return {"status": "unknown", "message": "本机没有兼容性记录"}
-    verified = [
-        row for row in rows
-        if row.status == "verified" and (row.plugin_version or "").startswith(major_minor)
-    ]
+    matched = [row for row in rows if (row.build_id or "") == build_id]
+    if not matched:
+        return {"status": "unsupported", "message": f"尚未登记构建 {build_id} 的兼容性，请等待兼容性更新"}
+    verified = [row for row in matched if row.status == "verified"]
     if verified:
         return {"status": "supported", "message": "", "plugin_version": verified[0].plugin_version}
-    candidates = [row for row in rows if (row.plugin_version or "").startswith(major_minor)]
-    if candidates:
-        return {
-            "status": "unknown",
-            "message": "当前版本只有候选兼容记录，导入前请先确认读取器版本",
-            "plugin_version": candidates[0].plugin_version,
-        }
     return {
-        "status": "unsupported",
-        "message": "当前 FM27 版本暂不支持同步，请等待兼容性更新",
+        "status": "unknown",
+        "message": f"构建 {build_id} 只有候选兼容记录，导入前请先确认读取器版本",
+        "plugin_version": matched[0].plugin_version,
     }
 
 
@@ -96,13 +90,10 @@ def data_hub_status(
 ) -> dict[str, Any]:
     """Everything the three data-center panels need, from real database queries only."""
     game_raw = detect_game()
-    version = game_raw.version
-    if version is None:
-        identity = _latest_identity(db, save.id)
-        version = None if identity is None else identity.game_build
-    compatibility = _compatibility(db, version)
-
     identity = _latest_identity(db, save.id)
+    build_id = game_raw.build_id or (identity.game_build if identity is not None else None)
+    compatibility = _compatibility(db, build_id)
+
     identity_status = identity.identity_status if identity is not None else "unknown"
     open_conflicts = _count(
         db,
