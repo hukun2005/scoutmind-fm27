@@ -58,6 +58,35 @@ def roi(
         raise HTTPException(status_code=422, detail={"code": "roi_unavailable", "message": str(exc)}) from exc
 
 
+@router.get("/market/knowledge", summary="历史市场知识（跨赛季价格分位）")
+def market_knowledge(
+    position_group: str | None = Query(default=None, max_length=8),
+    age_band: str | None = Query(default=None, max_length=16),
+    league: str | None = Query(default=None, max_length=64),
+    club_id: int | None = Query(default=None),
+    season: str | None = Query(default=None, max_length=16, pattern=r"^\d{4}/\d{2}$"),
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """当前赛季不足时按同存档历史/跨存档回退，并明确标注数据年份与「不是报价」。"""
+    from ..services.market_knowledge import market_baseline
+
+    target = save if save_id is None else owned_save_or_404(db, save_id, user)
+    return market_baseline(
+        db,
+        target.id,
+        {
+            "position_group": position_group,
+            "age_band": age_band,
+            "league": league,
+            "club_id": club_id,
+            "season": season,
+        },
+    )
+
+
 @router.get("/players/{instance_id}/investment", summary="一名球员的全部买入投资")
 def investment(
     instance_id: int,

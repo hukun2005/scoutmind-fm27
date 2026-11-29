@@ -12,8 +12,8 @@
 | --- | --- | --- | --- | --- |
 | Phase 0 | 仓库审计、重复实现检查、技术债 | PASS | Phase 0 文档提交 | 审计只读 |
 | Phase 1 | AI 足球总监：统一上下文、A→B→A、任务隔离、九段式输出 | PASS | - | 后端 7 新增 + 23 回归 |
-| Phase 2 | 转会智能：需求、候选、七维评分、雷达、买卖租续 | PENDING | - | - |
-| Phase 3 | 市场知识库：跨赛季、价格分位、俱乐部习惯、交易复盘 | PENDING | - | - |
+| Phase 2 | 转会智能：需求、候选、七维评分、雷达、买卖租续 | PASS | - | 新增 6 + 回归 |
+| Phase 3 | 市场知识库：跨赛季、价格分位、俱乐部习惯、交易复盘 | PASS | - | 新增 4 + 回归 6 |
 | Phase 4 | 阵容/角色/发展/合同与阵容风险中心 | PENDING | - | - |
 | Phase 5 | Premium Light UI/UX 与信息架构 | PENDING | - | - |
 | Phase 6 | 数据可信度 8 状态、质量检查、自动修复审计 | PENDING | - | - |
@@ -50,25 +50,28 @@
 
 ## Phase 2 — 转会智能
 
-- 开始：待记录
-- 完成：待记录
-- 修改文件：待记录
-- 新增功能：待记录
-- 修复问题：待记录
-- 测试结果：待记录
-- 未完成工作：待记录
-- 下一步：待记录
+- 开始：2026-11-30 01:40
+- 完成：2026-11-30 02:02
+- 修改文件：
+  - 新增 `backend/app/services/recruitment_needs.py`、`backend/app/services/transfer_fit.py`
+  - 修改 `backend/app/api/routes_recruitment.py`、`backend/app/services/director_brief.py`
+  - 新增测试 `backend/tests/test_v432_transfer_intelligence.py`
+- 新增功能：`GET /recruitment/needs`、`GET /transfer/fit/{instance_id}`、`GET /transfer/renewal/{instance_id}`；九段式「转会需求」改用真实需求服务。
+- 修复问题：阵容深度只取 top4 短板会导致非 top 位置无法参与 Squad Need → 改为使用完整 depth 表。
+- 测试结果：新增 6 条全过。
+- 未完成工作：真实预算/经纪人与真实转会窗口 BLOCKED。
+- 下一步：Phase 3。
 
 ## Phase 3 — 市场知识库
 
-- 开始：待记录
-- 完成：待记录
-- 修改文件：待记录
-- 新增功能：待记录
-- 修复问题：待记录
-- 测试结果：待记录
-- 未完成工作：待记录
-- 下一步：待记录
+- 开始：2026-11-30 02:02
+- 完成：2026-11-30 02:12
+- 修改文件：`backend/app/services/market_knowledge.py`、`backend/app/api/routes_transfer_intel.py`、新增 `backend/tests/test_v432_market_knowledge.py`
+- 新增功能：`season_label / is_current_season / historical_reference / knowledge_scope`；`GET /market/knowledge`。
+- 修复问题：历史样本不再可能被前端误读为当前赛季事实。
+- 测试结果：新增 4 条 + 既有市场测试共 10 条全过。
+- 未完成工作：真实 FM27 历史交易 BLOCKED；在线汇率不实现。
+- 下一步：Phase 4。
 
 ## Phase 4 — 阵容与发展
 
