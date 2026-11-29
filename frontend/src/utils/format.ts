@@ -83,6 +83,19 @@ export function formatPlayerName(name: string | null | undefined, alt?: string |
 }
 
 /**
+ * 球员姓名（表格用单行文本）：有官方中文名时中文在前、英文原名在后。
+ * 没有中文名时保持英文原名，不编造翻译。
+ */
+export function playerDisplayName(
+  player: { name?: string | null; name_zh?: string | null } | null | undefined,
+): string {
+  const zh = (player?.name_zh ?? '').trim()
+  const en = (player?.name ?? '').trim()
+  if (zh && en && zh !== en) return `${zh} · ${en}`
+  return displayText(zh || en)
+}
+
+/**
  * Compact Chinese number with 万 / 亿 units.
  * @param value Number in base units.
  * @returns For example `4200 万`, `12.4 亿`, `850`.

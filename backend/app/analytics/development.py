@@ -17,6 +17,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from ..ingestion.attributes import SLOT_NAMES_ZH, position_group, slot_of
+from ..localization import resolve_player_name_zh
 from ..models import (
     Club,
     Player,
@@ -701,9 +702,11 @@ def _positions(session: Session, instance_id: int) -> dict[str, object]:
 
 
 def _player_payload(instance: PlayerInstance, player: Player | None, positions: dict[str, object] | None) -> dict[str, object]:
+    name = player.full_name if player else f"#{instance.player_id}"
     return {
         "instance_id": instance.id,
-        "name": player.full_name if player else f"#{instance.player_id}",
+        "name": name,
+        "name_zh": resolve_player_name_zh(name) if player else None,
         "position": instance.position,
         "slot": slot_of(instance.position),
         "slot_name": SLOT_NAMES_ZH.get(slot_of(instance.position) or ""),

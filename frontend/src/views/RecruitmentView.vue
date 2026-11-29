@@ -38,7 +38,7 @@ import type {
 import type { TableColumn } from '../types/table'
 import type { InsightItem, InsightTone, StatItem } from '../types/ui'
 import { buildRadarChart, type RadarSeries } from '../utils/chart'
-import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent, formatPlayerName } from '../utils/format'
+import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent, playerDisplayName } from '../utils/format'
 import { positionLabel } from '../utils/labels'
 
 const session = useSessionStore()
@@ -300,7 +300,7 @@ const radarOption = computed(() => {
 })
 
 const columns: TableColumn<PlayerScore>[] = [
-  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => formatPlayerName(row.player.name) },
+  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'position', label: '位置', width: 92, formatter: (row) => positionLabel(row.player.position) },
   { prop: 'club', label: '俱乐部', width: 140, formatter: (row) => displayText(row.player.club) },
@@ -318,7 +318,7 @@ const columns: TableColumn<PlayerScore>[] = [
 
 const hiddenColumns: TableColumn<HiddenValueHit>[] = [
   { prop: 'rule', label: '规则', width: 168, formatter: (row) => row.rule_label },
-  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => formatPlayerName(row.player.name) },
+  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'club', label: '俱乐部', width: 150, formatter: (row) => displayText(row.player.club) },
   { prop: 'value', label: '身价', width: 110, align: 'right', formatter: (row) => formatMoney(row.player.market_value) },

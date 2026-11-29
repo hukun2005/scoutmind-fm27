@@ -21,13 +21,25 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..analytics.squad import squad_overview, user_club
-from ..models import PlayerInstance, PlayerSnapshot, SquadDiagnostic, Transfer
+from ..analytics.players import latest_snapshot_subquery
+from ..analytics.squad import ensure_profiles, squad_overview, user_club
+from ..models import PlayerInstance, PlayerSnapshot, SquadDiagnostic, TacticalProfile, Transfer
 from ..services import game_clock
-from ..services.manager_career import current_spell
+from ..services.manager_career import current_spell, resolve_manager_identity
 from ..utils import iso, utcnow
 
-ALGORITHM_VERSION = "squad-diagnostics-1"
+ALGORITHM_VERSION = "squad-diagnostics-2"
+
+#: 数据模块 → 受影响诊断章节。只有变化模块对应的章节需要重新解释。
+MODULE_SECTIONS: dict[str, tuple[str, ...]] = {
+    "squad": ("structure", "depth", "tactical_fit", "opportunities"),
+    "ability": ("ability", "depth", "opportunities"),
+    "contracts": ("contracts", "depth"),
+    "wages": ("wages",),
+    "availability": ("depth", "opportunities"),
+    "market": ("contracts", "opportunities"),
+    "tactics": ("tactical_fit",),
+}
 
 TRIGGER_TYPES = (
     "manual",
@@ -62,8 +74,84 @@ def _season_of(game_date: str | None) -> str | None:
     return f"{year}/{str(year + 1)[-2:]}" if month >= 7 else f"{year - 1}/{str(year)[-2:]}"
 
 
+def _iso(value: Any) -> str | None:
+    return value.isoformat() if hasattr(value, "isoformat") else value
+
+
+def _module_digests(session: Session, save_id: int, club: Any) -> dict[str, str]:
+    """按模块对真实阵容字段做内容指纹。
+
+    只比较「内容」而不比较快照条数：合同从 12 个月变 6 个月、工资变化、能力变化
+    都会改变指纹，即使球员数量没变。伤病字段当前 Reader 未提供，因此不参与指纹，
+    由 ``data_gaps`` 显式说明。
+    """
+    if club is None:
+        digests = {module: _fingerprint({"empty": True}) for module in MODULE_SECTIONS}
+        digests["tactics"] = _tactics_digest(session, save_id)
+        return digests
+    base = latest_snapshot_subquery()
+    rows = session.execute(
+        select(
+            base.c.instance_id,
+            base.c.position,
+            base.c.ca,
+            base.c.pa,
+            base.c.age,
+            base.c.wage,
+            base.c.contract_end,
+            base.c.market_value,
+            base.c.minutes_played,
+            base.c.appearances,
+        ).where(base.c.fm_save_id == save_id, base.c.club_id == club.id)
+    ).all()
+    squad_facts: list[tuple[Any, ...]] = []
+    ability_facts: list[tuple[Any, ...]] = []
+    contract_facts: list[tuple[Any, ...]] = []
+    wage_facts: list[tuple[Any, ...]] = []
+    availability_facts: list[tuple[Any, ...]] = []
+    market_facts: list[tuple[Any, ...]] = []
+    for row in rows:
+        squad_facts.append((row.instance_id, row.position))
+        ability_facts.append((row.instance_id, row.ca, row.pa, row.age))
+        contract_facts.append((row.instance_id, _iso(row.contract_end)))
+        wage_facts.append((row.instance_id, row.wage))
+        availability_facts.append((row.instance_id, row.minutes_played, row.appearances))
+        market_facts.append((row.instance_id, row.market_value))
+    return {
+        "squad": _fingerprint(sorted(squad_facts)),
+        "ability": _fingerprint(sorted(ability_facts)),
+        "contracts": _fingerprint(sorted(contract_facts)),
+        "wages": _fingerprint(sorted(wage_facts)),
+        "availability": _fingerprint(sorted(availability_facts)),
+        "market": _fingerprint(sorted(market_facts)),
+        "tactics": _tactics_digest(session, save_id),
+    }
+
+
+def _tactics_digest(session: Session, save_id: int) -> str:
+    """战术权重模板的内容摘要；模板变化会影响战术适配结论。"""
+    rows = session.execute(
+        select(
+            TacticalProfile.key,
+            TacticalProfile.weight_coverage,
+            TacticalProfile.weight_depth,
+            TacticalProfile.weight_age,
+            TacticalProfile.weight_fit,
+            TacticalProfile.weight_wage,
+            TacticalProfile.weight_potential,
+            TacticalProfile.is_default,
+        )
+        .where(TacticalProfile.fm_save_id == save_id)
+        .order_by(TacticalProfile.key)
+    ).all()
+    return _fingerprint([tuple(row) for row in rows])
+
+
 def _collect_inputs(session: Session, save_id: int) -> dict[str, Any]:
-    """影响阵容结论的最小信号集合；任何一项变化都需要重算。"""
+    """影响阵容结论的最小信号集合；任何一项内容变化都需要重算。"""
+    # 先确保默认权重模板存在，避免首次诊断时「计算指纹后 squad_overview 才建模板」
+    # 导致第二次采集误判为战术变化。
+    ensure_profiles(session, save_id)
     club = user_club(session, save_id)
     snapshot_query = (
         select(func.count())
@@ -76,12 +164,17 @@ def _collect_inputs(session: Session, save_id: int) -> dict[str, Any]:
     snapshot_count = session.scalar(snapshot_query)
     clock = game_clock.resolve(session, save_id)
     spell = current_spell(session, save_id)
+    modules = _module_digests(session, save_id, club)
     overview_inputs = {
         "club_id": club.id if club is not None else None,
         "career_spell_id": (spell or {}).get("id"),
         "game_date": None if clock.is_fallback else clock.game_date.isoformat(),
         "game_date_source": clock.source,
         "snapshot_count": int(snapshot_count or 0),
+        # 兼容旧报告：顶层保留阵容模块摘要；模块明细用于判定受影响章节。
+        "roster_digest": modules["squad"],
+        "module_digests": modules,
+        "unavailable_signals": ["injury", "suspension"],
     }
     return overview_inputs
 
@@ -129,6 +222,12 @@ def _build_payload(session: Session, save_id: int, inputs: dict[str, Any]) -> di
         "game_date_source": inputs.get("game_date_source"),
         "season": _season_of(game_date),
         "club": overview.get("club"),
+        "manager": resolve_manager_identity(session, save_id),
+        "career_spell_id": inputs.get("career_spell_id"),
+        "data_version": _fingerprint(inputs),
+        "diagnostic_version": ALGORITHM_VERSION,
+        "affected_modules": [],
+        "affected_sections": [],
         "confidence": _confidence(overview),
         "algorithm_version": str(overview.get("algorithm_version") or ALGORITHM_VERSION),
         "inputs": inputs,
@@ -166,11 +265,24 @@ def _diff(previous: dict[str, Any] | None, current: dict[str, Any]) -> dict[str,
             "initial": True,
             "recomputed_sections": sorted(current["sections"]),
             "changed_sections": [],
+            "changed_modules": sorted(MODULE_SECTIONS),
+            "affected_modules": sorted(MODULE_SECTIONS),
+            "affected_sections": sorted(current["sections"]),
             "new_risks": [item.get("slot_name") for item in current.get("risks") or []],
             "resolved_risks": [],
             "new_opportunities": [item.get("player", {}).get("name") for item in current.get("opportunities") or []],
             "summary": "建立阵容诊断基线",
         }
+    previous_modules = (previous.get("inputs") or {}).get("module_digests") or {}
+    current_modules = (current.get("inputs") or {}).get("module_digests") or {}
+    changed_modules = sorted(
+        module
+        for module, digest in current_modules.items()
+        if previous_modules.get(module) != digest
+    )
+    affected_sections = sorted(
+        {section for module in changed_modules for section in MODULE_SECTIONS.get(module, ())}
+    )
     changed: list[str] = []
     for key, value in current.get("sections", {}).items():
         if _canonical(value) != _canonical((previous.get("sections") or {}).get(key)):
@@ -188,12 +300,16 @@ def _diff(previous: dict[str, Any] | None, current: dict[str, Any]) -> dict[str,
     new_opportunities = sorted(current_opportunities - previous_opportunities)
     summary = (
         f"阵容 {current.get('squad_size')} 人，评分 {current.get('score')}；"
-        f"变化章节 {len(changed)} 个，新增风险 {len(new_risks)} 项，缓解 {len(resolved_risks)} 项"
+        f"变化模块 {len(changed_modules)} 个，变化章节 {len(changed)} 个，"
+        f"新增风险 {len(new_risks)} 项，缓解 {len(resolved_risks)} 项"
     )
     return {
         "initial": False,
         "recomputed_sections": changed,
         "changed_sections": changed,
+        "changed_modules": changed_modules,
+        "affected_modules": changed_modules,
+        "affected_sections": affected_sections,
         "new_risks": new_risks,
         "resolved_risks": resolved_risks,
         "new_opportunities": new_opportunities,
@@ -252,6 +368,8 @@ def capture_diagnostic(
     payload = _build_payload(session, save_id, inputs)
     previous_payload = json.loads(latest.payload_json) if latest is not None else None
     changes = _diff(previous_payload, payload)
+    payload["affected_modules"] = changes.get("affected_modules", [])
+    payload["affected_sections"] = changes.get("affected_sections", [])
     row = SquadDiagnostic(
         fm_save_id=save_id,
         trigger=trigger,
@@ -269,7 +387,12 @@ def capture_diagnostic(
     session.refresh(row)
     return {
         "created": True,
-        "changed": bool(changes.get("changed_sections") or changes.get("new_risks") or changes.get("resolved_risks")),
+        "changed": bool(
+            changes.get("changed_modules")
+            or changes.get("changed_sections")
+            or changes.get("new_risks")
+            or changes.get("resolved_risks")
+        ),
         "reason": changes.get("summary"),
         "snapshot": _serialize(row),
         "changes": changes,

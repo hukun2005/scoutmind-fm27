@@ -28,7 +28,7 @@ import type { TableColumn } from '../types/table'
 import type { TrustMetric } from '../types/trust'
 import type { InsightItem } from '../types/ui'
 import { CHART_COLORS } from '../utils/chart'
-import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPlayerName } from '../utils/format'
+import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, playerDisplayName } from '../utils/format'
 import { positionLabel } from '../utils/labels'
 
 const session = useSessionStore()
@@ -114,7 +114,7 @@ const growthOption = computed<EChartsOption | null>(() => {
 })
 
 const boardColumns: TableColumn<DevelopmentBoardRow>[] = [
-  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => formatPlayerName(row.player.name) },
+  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'position', label: '位置', width: 92, formatter: (row) => positionLabel(row.player.position) },
   {

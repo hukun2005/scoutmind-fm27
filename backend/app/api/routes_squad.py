@@ -22,7 +22,13 @@ from ..analytics.squad import (
 from ..db import get_db
 from ..models import FmSave, TacticalProfile
 from ..schemas import SquadWeights, TacticalProfileUpdate
-from ..services.manager_career import career_history, career_status, current_spell, sync_career
+from ..services.manager_career import (
+    career_history,
+    career_status,
+    current_spell,
+    manager_identity_state,
+    sync_career_with_context,
+)
 from ..services.squad_diagnostics import (
     capture_diagnostic,
     diagnosis_history,
@@ -135,6 +141,7 @@ def career(
     target = save_id or save.id
     return {
         "status": career_status(db, target),
+        "identity": manager_identity_state(db, target),
         "current": current_spell(db, target),
         "history": career_history(db, target, limit),
     }
@@ -148,9 +155,9 @@ def career_sync(
     db: Session = Depends(get_db),
     save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
-    """同步一次经理任期；同一俱乐部不会新增区间。"""
+    """同步一次经理任期；同一俱乐部不会新增区间。俱乐部变化时自动重建诊断。"""
     target = save_id or save.id
-    result = sync_career(db, target, trigger=trigger, manager_name=manager_name)
+    result = sync_career_with_context(db, target, trigger=trigger, manager_name=manager_name)
     db.commit()
     return result
 

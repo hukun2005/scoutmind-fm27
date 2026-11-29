@@ -747,7 +747,7 @@ void loadClubs()
               <div class="pw-cell pw-cell--player">
                 <span class="pw-avatar" aria-hidden="true">{{ (row.name || '?').slice(0, 2).toUpperCase() }}</span>
                 <div class="pw-cell__stack">
-                  <button type="button" class="pw-name" @click.stop="openDetail(row)"><PlayerName :name="row.name" density="inline" size="sm" /></button>
+                  <button type="button" class="pw-name" @click.stop="openDetail(row)"><PlayerName :name="row.name" :name-zh="row.name_zh" density="inline" size="sm" /></button>
                   <span class="pw-sub">{{ displayText(row.nationality) }}</span>
                 </div>
               </div>
@@ -811,7 +811,7 @@ void loadClubs()
             <header class="pw-card__head">
               <span class="pw-avatar" aria-hidden="true">{{ (row.name || '?').slice(0, 2).toUpperCase() }}</span>
               <div class="pw-cell__stack">
-                <button type="button" class="pw-name" @click="openDetail(row)"><PlayerName :name="row.name" density="inline" size="sm" /></button>
+                <button type="button" class="pw-name" @click="openDetail(row)"><PlayerName :name="row.name" :name-zh="row.name_zh" density="inline" size="sm" /></button>
                 <span class="pw-sub">
                   {{ row.age === null ? '年龄未知' : `${row.age} 岁` }} · {{ displayText(row.nationality) }}
                 </span>

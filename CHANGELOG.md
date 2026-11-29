@@ -2,6 +2,28 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.3.1] - 2026-11-29
+
+真实数据姓名、经理身份、俱乐部切换与持续诊断收口。
+
+### 新增
+
+- **游戏内官方中文名**：`backend/app/localization/` 离线词表（`lang_db.dat` + 比赛录制 + 存档渲染缓存），
+  球员列表/详情/阵容/发展/表现/转会/关注/AI 总监统一输出 `name_zh`、`name_original`、`name_source`、`name_verified`；
+  真实样本覆盖率 41.02%，缺失回退英文，不做 AI 翻译。
+- **经理身份状态机**：`VERIFIED / PENDING_CONFIRMATION / CHANGED / UNAVAILABLE / CONFLICT`，
+  `GET /api/v1/squad/career` 返回 `identity`。
+- **俱乐部切换编排**：`sync_career_with_context()`，切换后自动重建新俱乐部诊断；A→B→A 保留三段任期。
+- **持续诊断 v2**：`squad-diagnostics-2` 使用内容指纹（阵容/能力/合同/工资/可用性/身价/战术），
+  输出 `affected_modules` 与 `affected_sections`，内容未变不重复写入。
+- **AI 总监首屏**：当前经理、俱乐部、游戏日期、身份状态、最近诊断、Top 3 问题与切换提示。
+
+### 测试
+
+- 新增 `backend/tests/test_v431_identity_and_diagnostics.py` 13 项；相关回归 24 项通过。
+- 前端 `npm run build` 与 `vue-tsc --noEmit` 通过。
+- 真实 FM27 经理读取、真实 A/B/A、Playwright、真实界面中文名抽查：`BLOCKED` / `NOT_RUN`。
+
 ## [V4.0-02] - 2026-11-28
 
 核心业务页面 UI/UX 深度重设计（纯前端，不改后端 API / 数据库 / 存档隔离 / 自动修复 / Agent 工具）。

@@ -1672,6 +1672,202 @@ internal static class Program
                 return 0;
             }
 
+            case "nameprobe":
+            {
+                // 只读诊断：转储姓名对象的原始字节，用于定位官方中文名的变体键。
+                var status = await engine.GetStatusAsync(cancellation.Token).ConfigureAwait(false);
+                var layout = new LayoutResolver().Resolve(status.Build, GameVersionOf(status));
+                if (layout is null)
+                {
+                    Console.Error.WriteLine("未登记的构建");
+                    return 3;
+                }
+
+                var limit = Math.Max(1, IntFlag(args, "--count", 2000));
+                var match = FlagValue(args, "--match");
+                var compact = args.Contains("--compact", StringComparer.Ordinal);
+                using var memory = ScoutMind.FMReader.Engine.WinMemorySource.Open();
+                var locator = new ScoutMind.FMReader.Engine.HeapObjectLocator(memory);
+                var located = locator.FindPlayers(layout, limit, TimeSpan.FromSeconds(90));
+                var items = new List<object>();
+
+                object Slot(ulong person, string layoutKey, string? value)
+                {
+                    var offset = (ulong)layout[layoutKey];
+                    var outer = memory.Pointer(person + offset);
+                    var inner = outer != 0 ? memory.Pointer(outer) : 0;
+                    var outerBytes = new byte[96];
+                    var innerBytes = new byte[96];
+                    var outerOk = outer != 0 && memory.TryReadBlock(outer, outerBytes, outerBytes.Length);
+                    var innerOk = inner != 0 && memory.TryReadBlock(inner, innerBytes, innerBytes.Length);
+
+                    // 姓名对象外层是「本地化变体表」：每 0x18 字节一条，含字符串指针与语言标记。
+                    var variants = new List<object>();
+                    for (var step = 0; step < 6 && outer != 0; step++)
+                    {
+                        var entry = outer + (ulong)(step * 0x18);
+                        var textPtr = memory.Pointer(entry);
+                        if (textPtr == 0)
+                        {
+                            continue;
+                        }
+
+                        var payload = new byte[64];
+                        var payloadOk = memory.TryReadBlock(textPtr, payload, payload.Length);
+                        var length = payloadOk ? BitConverter.ToUInt32(payload, 0) : 0;
+                        string? text = null;
+                        if (payloadOk && length is > 0 and < 60)
+                        {
+                            text = System.Text.Encoding.UTF8.GetString(payload, 4, (int)length);
+                        }
+
+                        variants.Add(new
+                        {
+                            index = step,
+                            pointer = $"0x{textPtr:X}",
+                            id = memory.UInt32(entry + 8),
+                            tag = memory.UInt16(entry + 0xC),
+                            language = memory.UInt16(entry + 0xE),
+                            flags = memory.UInt32(entry + 0x10),
+                            text,
+                        });
+                    }
+
+                    return new
+                    {
+                        offset = $"0x{offset:X}",
+                        value,
+                        outer = $"0x{outer:X}",
+                        inner = $"0x{inner:X}",
+                        outer_ok = outerOk,
+                        inner_ok = innerOk,
+                        outer_hex = outerOk ? Convert.ToHexString(outerBytes) : null,
+                        inner_hex = innerOk ? Convert.ToHexString(innerBytes) : null,
+                        variants,
+                    };
+                }
+
+                foreach (var player in located)
+                {
+                    var first = memory.NestedString(player.Person + (ulong)layout["PERO_FIRST_NAME"]);
+                    var second = memory.NestedString(player.Person + (ulong)layout["PERO_SECOND_NAME"]);
+                    var common = memory.NestedString(player.Person + (ulong)layout["PERO_COMMON_NAME"]);
+                    var display = string.Join(" ", new[] { first, second }.Where(value => !string.IsNullOrWhiteSpace(value)));
+                    if (!string.IsNullOrWhiteSpace(match) &&
+                        !display.Contains(match, StringComparison.OrdinalIgnoreCase) &&
+                        !(common ?? string.Empty).Contains(match, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (compact)
+                    {
+                        ulong SlotPointer(string layoutKey) =>
+                            memory.Pointer(player.Person + (ulong)layout[layoutKey]);
+
+                        var firstSlot = SlotPointer("PERO_FIRST_NAME");
+                        var secondSlot = SlotPointer("PERO_SECOND_NAME");
+                        var firstLanguage = firstSlot != 0 ? memory.UInt16(firstSlot + 0xE) : (ushort)0;
+                        var secondLanguage = secondSlot != 0 ? memory.UInt16(secondSlot + 0xE) : (ushort)0;
+                        var firstId = firstSlot != 0 ? memory.UInt32(firstSlot + 8) : 0u;
+                        var secondId = secondSlot != 0 ? memory.UInt32(secondSlot + 8) : 0u;
+                        Console.WriteLine(string.Join('\t',
+                            first ?? string.Empty, second ?? string.Empty, common ?? string.Empty,
+                            firstLanguage, secondLanguage, firstId, secondId));
+                        continue;
+                    }
+
+                    items.Add(new
+                    {
+                        person = $"0x{player.Person:X}",
+                        first,
+                        second,
+                        common,
+                        first_slot = Slot(player.Person, "PERO_FIRST_NAME", first),
+                        second_slot = Slot(player.Person, "PERO_SECOND_NAME", second),
+                        common_slot = Slot(player.Person, "PERO_COMMON_NAME", common),
+                    });
+                }
+
+                if (compact)
+                {
+                    return 0;
+                }
+
+                Console.WriteLine(ToJson(new { mode = "nameprobe", located = located.Count, count = items.Count, items }));
+                return 0;
+            }
+
+            case "cjkprobe":
+            {
+                // 只读诊断：在球员对象可达的指针里寻找游戏缓存的中文名。
+                var status = await engine.GetStatusAsync(cancellation.Token).ConfigureAwait(false);
+                var layout = new LayoutResolver().Resolve(status.Build, GameVersionOf(status));
+                if (layout is null)
+                {
+                    Console.Error.WriteLine("未登记的构建");
+                    return 3;
+                }
+
+                var match = FlagValue(args, "--match");
+                using var memory = ScoutMind.FMReader.Engine.WinMemorySource.Open();
+                var locator = new ScoutMind.FMReader.Engine.HeapObjectLocator(memory);
+                var located = locator.FindPlayers(layout, Math.Max(1, IntFlag(args, "--count", 60000)), TimeSpan.FromSeconds(90));
+
+                static bool HasCjk(byte[] buffer, int length)
+                {
+                    var text = System.Text.Encoding.UTF8.GetString(buffer, 4, Math.Min(length, buffer.Length - 4));
+                    return text.Any(ch => ch >= '\u3400' && ch <= '\u9fff');
+                }
+
+                foreach (var player in located)
+                {
+                    var first = memory.NestedString(player.Person + (ulong)layout["PERO_FIRST_NAME"]);
+                    var second = memory.NestedString(player.Person + (ulong)layout["PERO_SECOND_NAME"]);
+                    var display = string.Join(" ", new[] { first, second }.Where(value => !string.IsNullOrWhiteSpace(value)));
+                    if (!string.IsNullOrWhiteSpace(match) && !display.Contains(match, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var found = new List<string>();
+                    var block = new byte[0x3C8];
+                    if (memory.TryReadBlock(player.Person, block, block.Length))
+                    {
+                        for (var offset = 0; offset + 8 <= block.Length; offset += 8)
+                        {
+                            var candidate = BitConverter.ToUInt64(block, offset);
+                            if (candidate < 0x10000 || (candidate & 0x7) != 0)
+                            {
+                                continue;
+                            }
+
+                            var payload = new byte[64];
+                            if (!memory.TryReadBlock(candidate, payload, payload.Length))
+                            {
+                                continue;
+                            }
+
+                            var length = BitConverter.ToUInt32(payload, 0);
+                            if (length is < 2 or > 60 || !HasCjk(payload, (int)length))
+                            {
+                                continue;
+                            }
+
+                            var text = System.Text.Encoding.UTF8.GetString(payload, 4, (int)length);
+                            found.Add($"0x{offset:X}:{text}");
+                        }
+                    }
+
+                    if (found.Count > 0)
+                    {
+                        Console.WriteLine($"{display}\t{string.Join("|", found)}");
+                    }
+                }
+
+                return 0;
+            }
+
             default:
                 Console.Error.WriteLine("用法：ScoutMind.FMReader.Diag [status|probe|scan|foot]");
                 return 64;

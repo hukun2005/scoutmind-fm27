@@ -579,7 +579,7 @@ onBeforeUnmount(() => {
         <div class="chips">
           <span v-for="(id, index) in compare.ids" :key="id" class="chip">
             <span class="chip__index">{{ index + 1 }}</span>
-            <span class="chip__name"><PlayerName :name="details[id]?.summary.name ?? '#' + id" density="inline" size="sm" /></span>
+            <span class="chip__name"><PlayerName :name="details[id]?.summary.name ?? '#' + id" :name-zh="details[id]?.summary.name_zh" density="inline" size="sm" /></span>
             <button type="button" class="chip__action" @click="replaceTarget = id">替换</button>
             <button type="button" class="chip__remove" aria-label="移除" @click="compare.remove(id)">×</button>
           </span>
@@ -636,7 +636,7 @@ onBeforeUnmount(() => {
             <span class="compare-cell compare-cell--label" role="columnheader">项目</span>
             <span v-for="detail in selected" :key="detail.summary.instance_id" class="compare-cell" role="columnheader">
               <router-link class="compare-name" :to="`/players/${detail.summary.instance_id}`">
-              <PlayerName :name="detail.summary.name" size="md" />
+              <PlayerName :name="detail.summary.name" :name-zh="detail.summary.name_zh" size="md" />
               </router-link>
               <span class="compare-club">{{ displayText(detail.summary.club) }}</span>
             </span>
@@ -689,7 +689,7 @@ onBeforeUnmount(() => {
           <router-link to="/players"><el-button size="small">返回球员中心</el-button></router-link>
           <router-link to="/compare"><el-button size="small" text>重新选择</el-button></router-link>
           <el-button v-for="detail in selected" :key="detail.summary.instance_id" size="small" text @click="router.push(`/players/${detail.summary.instance_id}`)">
-            <PlayerName :name="detail.summary.name" density="inline" size="sm" /> 详情 →
+            <PlayerName :name="detail.summary.name" :name-zh="detail.summary.name_zh" density="inline" size="sm" /> 详情 →
           </el-button>
         </div>
       </SectionCard>

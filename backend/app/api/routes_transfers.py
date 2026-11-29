@@ -32,6 +32,7 @@ from ..analytics.deals import (
 from ..analytics.valuation import estimate_value
 from ..clubs import ClubResolver
 from ..db import get_db
+from ..localization import resolve_player_name_zh
 from ..models import Club, FmSave, PlayerInstance, PlayerValuation, Transfer, TransferCandidate
 from ..schemas import DealRequest
 from ..utils import iso, utcnow
@@ -379,6 +380,7 @@ def _candidate_payload(db: Session, candidate: TransferCandidate) -> dict[str, A
         "player": {
             "instance_id": candidate.player_instance_id,
             "name": instance.player.full_name if instance and instance.player else None,
+            "name_zh": resolve_player_name_zh(instance.player.full_name) if instance and instance.player else None,
         },
         "from_club": _club_name(db, candidate.from_club_id),
         "to_club": _club_name(db, candidate.to_club_id),

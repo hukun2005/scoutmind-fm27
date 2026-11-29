@@ -13,9 +13,16 @@ import EmptyState from '../components/EmptyState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
+import PlayerName from '../components/PlayerName.vue'
 import StatStrip from '../components/StatStrip.vue'
 import { asApiError, type ApiError } from '../api/client'
 import { askDirector, getDirectorContext } from '../api/director'
+import {
+  getCareerContext,
+  getSquadDiagnostics,
+  type CareerResponse,
+  type SquadDiagnosticsResponse,
+} from '../api/squadDiagnostics'
 import { addWatchlistItem } from '../api/watchlist'
 import { useCompareStore } from '../stores/compare'
 import { useSessionStore } from '../stores/session'
@@ -69,6 +76,9 @@ const compare = useCompareStore()
 const context = ref<DirectorContext | null>(null)
 const contextLoading = ref(false)
 const contextError = ref<ApiError | null>(null)
+/** 经理/俱乐部身份状态与最近诊断；辅助信息加载失败不影响总监问答。 */
+const career = ref<CareerResponse | null>(null)
+const diagnosis = ref<SquadDiagnosticsResponse | null>(null)
 const question = ref('')
 const asking = ref(false)
 const error = ref<ApiError | null>(null)
@@ -90,6 +100,41 @@ const updatedAt = computed(() => {
   return value.replace('T', ' ').replace('Z', '').slice(0, 16)
 })
 
+const IDENTITY_LABELS: Record<string, string> = {
+  VERIFIED: '已验证',
+  PENDING_CONFIRMATION: '待确认',
+  CHANGED: '已变化',
+  UNAVAILABLE: '不可用',
+  CONFLICT: '证据冲突',
+}
+
+const identity = computed(() => career.value?.identity ?? null)
+const identityText = computed(() =>
+  identity.value ? IDENTITY_LABELS[identity.value.state] ?? identity.value.state : '未知',
+)
+const managerName = computed(() => identity.value?.manager.name ?? '未识别（Reader 未提供）')
+const gameDate = computed(() => identity.value?.game_date ?? diagnosis.value?.latest?.game_date ?? '未知')
+const lastAnalyzed = computed(() => {
+  const value = diagnosis.value?.status.last_analyzed_at
+  if (!value) return '尚未建立诊断基线'
+  return `${value.replace('T', ' ').replace('Z', '').slice(0, 16)}${diagnosis.value?.status.stale ? '（数据已变化）' : ''}`
+})
+const topIssues = computed(() =>
+  (diagnosis.value?.latest?.payload?.risks ?? [])
+    .slice(0, 3)
+    .map((item) => `${item.slot_name ?? '位置未知'}：${item.severity ?? '风险'}`),
+)
+/** 诊断仍是旧俱乐部或尚未重建时提示，不把未完成的分析显示成成功。 */
+const switching = computed(() => {
+  const current = identity.value
+  const latest = diagnosis.value?.latest
+  if (!current || current.transition !== 'CHANGED') return false
+  if (!latest) return true
+  if ((latest.inputs?.career_spell_id ?? null) !== (current.career_spell_id ?? null)) return true
+  const clubName = current.club?.club_name
+  return Boolean(clubName && latest.payload?.club?.name && latest.payload.club.name !== clubName)
+})
+
 const cards = computed(() => answer.value?.player_cards ?? [])
 
 /** 总监简报：只复述上下文接口返回的俱乐部、数据时间、完整度与缺口。 */
@@ -103,6 +148,16 @@ const briefItems = computed<InsightItem[]>(() => {
   const data = context.value
   if (!data) return []
   const items: InsightItem[] = [
+    { label: '当前经理', text: managerName.value, tone: identity.value?.manager.verified ? 'neutral' : 'warning' },
+    { label: '执教俱乐部', text: identity.value?.club?.club_name ?? data.club?.name ?? '未识别' },
+    { label: '游戏日期', text: gameDate.value },
+    { label: '身份状态', text: identityText.value, tone: identity.value?.state === 'VERIFIED' ? 'neutral' : 'warning' },
+    { label: '最近阵容诊断', text: lastAnalyzed.value, tone: diagnosis.value?.status.stale ? 'warning' : 'neutral' },
+    {
+      label: '当前最重要问题',
+      text: topIssues.value.length ? topIssues.value.join('；') : '暂无，或尚未建立诊断基线',
+      tone: topIssues.value.length ? 'warning' : 'neutral',
+    },
     { label: '存档数据', text: `${data.counts.players} 名球员 · ${data.counts.snapshots} 份快照` },
     { label: '数据更新时间', text: updatedAt.value },
     { label: '数据完整度', text: completeness.value, tone: data.data_completeness < 0.6 ? 'warning' : 'neutral' },
@@ -150,9 +205,19 @@ const nextSteps = computed<string[]>(() => {
   return steps
 })
 
+async function loadAux(): Promise<void> {
+  const [careerResult, diagnosisResult] = await Promise.allSettled([
+    getCareerContext(),
+    getSquadDiagnostics(),
+  ])
+  if (careerResult.status === 'fulfilled') career.value = careerResult.value
+  if (diagnosisResult.status === 'fulfilled') diagnosis.value = diagnosisResult.value
+}
+
 async function loadContext(): Promise<void> {
   contextLoading.value = true
   contextError.value = null
+  void loadAux()
   try {
     context.value = await getDirectorContext(session.activeSaveId)
   } catch (caught) {
@@ -261,6 +326,19 @@ onMounted(() => {
         <el-button v-if="answer" size="small" @click="reset">重新开始</el-button>
       </template>
     </PageHeader>
+
+    <div v-if="switching" class="director-switch">
+      <span>已检测到执教俱乐部变化，正在更新球队分析。</span>
+      <el-button size="small" :loading="contextLoading" @click="loadContext">刷新分析</el-button>
+    </div>
+    <div
+      v-else-if="identity && identity.state !== 'VERIFIED'"
+      class="director-switch director-switch--muted"
+    >
+      <span v-if="identity.state === 'CONFLICT'">检测到任职信息变化，但存在冲突证据，请确认后继续。</span>
+      <span v-else-if="identity.state === 'UNAVAILABLE'">Reader 尚未提供可靠的经理身份，涉及经理的结论会标注为数据缺失。</span>
+      <span v-else>检测到任职信息变化，但尚未获得可靠的俱乐部身份，请确认后继续。</span>
+    </div>
 
     <InsightPanel
       title="总监简报"
@@ -440,7 +518,7 @@ onMounted(() => {
         <div v-for="item in answer?.recommendations ?? []" :key="`${item.instance_id}-${item.reason}`" class="director-card">
           <div class="director-card__head">
             <button type="button" class="director-card__name" @click="item.instance_id && openTarget(`/players/${item.instance_id}`)">
-              {{ item.name ?? '未知球员' }}
+              <PlayerName :name="item.name ?? '未知球员'" :name-zh="item.name_zh" density="inline" size="sm" />
             </button>
             <span class="director-card__meta">{{ item.position || '位置未知' }} · {{ item.age ?? '—' }} 岁</span>
           </div>
@@ -898,4 +976,24 @@ onMounted(() => {
     max-height: none;
   }
 }
+.director-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--sm-warning, #d6a100);
+  background: var(--sm-warning-soft, rgba(214, 161, 0, 0.08));
+  color: var(--sm-text);
+  font-size: var(--sm-text-sm);
+}
+
+.director-switch--muted {
+  border-color: var(--sm-border);
+  background: var(--sm-surface-2, rgba(127, 127, 127, 0.06));
+  color: var(--sm-text-muted);
+}
+
 </style>

@@ -37,7 +37,7 @@ import type {
 import type { TableColumn } from '../types/table'
 import type { InsightItem, InsightTone } from '../types/ui'
 import { buildAgeDistribution, buildSquadRadar } from '../utils/chart'
-import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent, formatPlayerName } from '../utils/format'
+import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent, playerDisplayName } from '../utils/format'
 import PlayerName from '../components/PlayerName.vue'
 import { positionLabel } from '../utils/labels'
 import { getUserClub, searchClubs, setUserClub } from '../api/clubResolution'
@@ -452,7 +452,7 @@ const memberColumns: TableColumn<SquadMember>[] = [
 ]
 
 const successionColumns: TableColumn<SuccessionRow>[] = [
-  { prop: 'player', label: '主力', minWidth: 150, formatter: (row) => formatPlayerName(row.player.name) },
+  { prop: 'player', label: '主力', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'ca', label: 'CA', width: 60, align: 'right', formatter: (row) => displayText(row.player.ca) },
   { prop: 'verdict', label: '判断', width: 140 },
@@ -855,7 +855,7 @@ onMounted(async () => {
           <ul v-else class="player-list">
             <li v-for="player in corePlayers" :key="player.instance_id" class="player-row">
               <button type="button" class="player-row__main" @click="openPlayer(player.instance_id)">
-                <span class="player-row__name"><PlayerName :name="player.name" density="inline" size="sm" /></span>
+                <span class="player-row__name"><PlayerName :name="player.name" :name-zh="player.name_zh" density="inline" size="sm" /></span>
                 <span class="player-row__meta">
                   {{ positionLabel(player.position) }} · {{ player.age ?? EMPTY }} 岁
                 </span>
@@ -875,7 +875,7 @@ onMounted(async () => {
           <ul v-else class="player-list">
             <li v-for="player in prospectPlayers" :key="player.instance_id" class="player-row">
               <button type="button" class="player-row__main" @click="openPlayer(player.instance_id)">
-                <span class="player-row__name"><PlayerName :name="player.name" density="inline" size="sm" /></span>
+                <span class="player-row__name"><PlayerName :name="player.name" :name-zh="player.name_zh" density="inline" size="sm" /></span>
                 <span class="player-row__meta">
                   {{ positionLabel(player.position) }} · {{ player.age ?? EMPTY }} 岁
                 </span>
@@ -895,7 +895,7 @@ onMounted(async () => {
           <ul v-else class="player-list">
             <li v-for="player in expiringPlayers.slice(0, 4)" :key="player.instance_id" class="player-row">
               <button type="button" class="player-row__main" @click="openPlayer(player.instance_id)">
-                <span class="player-row__name"><PlayerName :name="player.name" density="inline" size="sm" /></span>
+                <span class="player-row__name"><PlayerName :name="player.name" :name-zh="player.name_zh" density="inline" size="sm" /></span>
                 <span class="player-row__meta">{{ player.contract_end ?? '到期日未知' }}</span>
               </button>
               <span class="player-row__stat">CA {{ player.ca ?? EMPTY }}</span>

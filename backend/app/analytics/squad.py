@@ -19,6 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..clubs import ClubResolver
+from ..localization import resolve_player_name_zh
 from ..ingestion.attributes import (
     SLOT_IMPORTANCE,
     SLOT_NAMES_ZH,
@@ -139,6 +140,7 @@ class RosterPlayer:
         return {
             "instance_id": self.instance_id,
             "name": self.name,
+            "name_zh": resolve_player_name_zh(self.name),
             "position": self.position,
             "slot": self.slot,
             "position_group": self.position_group,
@@ -602,6 +604,7 @@ def wage_structure(players: list[RosterPlayer]) -> dict[str, object]:
             {
                 "instance_id": player.instance_id,
                 "name": player.name,
+                "name_zh": resolve_player_name_zh(player.name),
                 "wage": player.wage,
                 "minutes_played": player.minutes_played,
                 "age": player.age,
@@ -627,6 +630,7 @@ def contract_monitoring(players: list[RosterPlayer], today: date) -> dict[str, o
         entry = {
             "instance_id": player.instance_id,
             "name": player.name,
+            "name_zh": resolve_player_name_zh(player.name),
             "contract_end": player.contract_end.isoformat() if player.contract_end else None,
             "age": player.age,
             "ca": player.ca,

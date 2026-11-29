@@ -45,6 +45,8 @@ export interface DirectorAction {
 export interface DirectorRecommendation {
   instance_id: number | null
   name: string | null
+  /** 游戏内官方中文名；缺失时为 null，界面保持英文原名。 */
+  name_zh?: string | null
   age: number | null
   position: string | null
   club: string | null
@@ -59,6 +61,7 @@ export interface DirectorRecommendation {
 export interface DirectorCard {
   instance_id: number
   name: string
+  name_zh?: string | null
   age: number | null
   position: string | null
   club: string | null

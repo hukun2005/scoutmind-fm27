@@ -24,7 +24,7 @@ import {
   displayText,
   formatDecimal,
   formatInt,
-  formatPlayerName,
+  playerDisplayName,
 } from '../utils/format'
 import { POSITION_GROUPS, attributeLabel, positionGroupLabel, positionLabel } from '../utils/labels'
 
@@ -95,7 +95,7 @@ const partialCoverageCount = computed(
 
 const columns: TableColumn<ScoutingCandidate>[] = [
   { prop: 'rank', label: '排名', width: 64, align: 'right' },
-  { prop: 'name', label: '球员', minWidth: 158, formatter: (row) => formatPlayerName(row.player.name) },
+  { prop: 'name', label: '球员', minWidth: 158, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'position', label: '位置', width: 116, formatter: (row) => positionLabel(row.player.position) },
   { prop: 'position_group', label: '位置组', width: 84, formatter: (row) => positionGroupLabel(row.player.position_group) },
   { prop: 'age', label: '年龄', width: 68, align: 'right' },

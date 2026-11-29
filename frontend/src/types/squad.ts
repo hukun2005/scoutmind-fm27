@@ -27,6 +27,7 @@ export interface SquadProfile {
 export interface SquadMember {
   instance_id: number
   name: string
+  name_zh?: string | null
   position: string | null
   slot: string | null
   position_group: string | null
@@ -96,6 +97,7 @@ export interface WageStructure {
 export interface ContractEntry {
   instance_id: number
   name: string
+  name_zh?: string | null
   contract_end: string | null
   age: number | null
   ca: number | null

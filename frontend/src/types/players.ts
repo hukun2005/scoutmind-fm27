@@ -9,6 +9,8 @@ export interface PlayerSummary {
   /** 存档内稳定 ID（阵容 CSV 等场景复用）。 */
   save_local_uid?: string
   name: string
+  /** 官方中文名（来自游戏 lang_db 与对局录制，可能为空）；不替代英文原名。 */
+  name_zh?: string | null
   age: number | null
   birth_date: string | null
   nationality: string | null

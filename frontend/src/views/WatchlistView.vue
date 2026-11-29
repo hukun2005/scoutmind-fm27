@@ -25,7 +25,7 @@ import AppTag from '../components/AppTag.vue'
 import type { Alert, WatchStatus, WatchlistGroup, WatchlistItem } from '../types/watchlist'
 import type { TableColumn } from '../types/table'
 import { useSessionStore } from '../stores/session'
-import { EMPTY, displayText, formatDateTime, formatInt } from '../utils/format'
+import { EMPTY, displayText, formatDateTime, formatInt, playerDisplayName } from '../utils/format'
 import {
   alertTypeLabel,
   positionLabel,
@@ -98,7 +98,7 @@ function clearFilters(): void {
 }
 
 const columns: TableColumn<WatchlistItem>[] = [
-  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => displayText(row.player?.name) },
+  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'position', label: '位置', width: 116, formatter: (row) => positionLabel(row.player?.position ?? null) },
   { prop: 'age', label: '年龄', width: 70, align: 'right' },
   { prop: 'ca', label: 'CA', width: 66, align: 'right' },
@@ -316,7 +316,7 @@ async function submitEdit(): Promise<void> {
 async function removeItem(item: WatchlistItem): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确认将「${displayText(item.player?.name)}」从关注名单中移除？`,
+      `确认将「${playerDisplayName(item.player)}」从关注名单中移除？`,
       '移除关注',
       { type: 'warning', confirmButtonText: '移除', cancelButtonText: '取消' },
     )
@@ -440,7 +440,7 @@ watch(signature, () => void reload(), { immediate: true })
         <template #cell="{ row, column }">
           <template v-if="column.prop === 'player'">
             <button type="button" class="player-link" @click="openPlayer(row.instance_id)">
-              {{ displayText(row.player?.name) }}
+              {{ playerDisplayName(row.player) }}
             </button>
           </template>
           <template v-else-if="column.prop === 'age'">
@@ -606,7 +606,7 @@ watch(signature, () => void reload(), { immediate: true })
       <div class="dialog-form">
         <label class="dialog-field">
           <span class="sm-label">球员</span>
-          <span class="sm-text-sm">{{ displayText(editTarget?.player?.name) }}</span>
+          <span class="sm-text-sm">{{ playerDisplayName(editTarget?.player) }}</span>
         </label>
         <label class="dialog-field">
           <span class="sm-label">名单</span>

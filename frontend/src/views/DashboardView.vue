@@ -618,7 +618,7 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
           <ul v-else class="value-list">
             <li v-for="player in topPlayers" :key="player.instance_id" class="value-row">
               <router-link class="value-row__main" :to="`/players/${player.instance_id}`">
-                <span class="value-row__name"><PlayerName :name="player.name" density="inline" size="sm" /></span>
+                <span class="value-row__name"><PlayerName :name="player.name" :name-zh="player.name_zh" density="inline" size="sm" /></span>
                 <span class="value-row__meta">
                   {{ displayText(player.position) }} · {{ player.age ?? EMPTY }} 岁 · 当前能力 {{ player.ca ?? EMPTY }}
                 </span>

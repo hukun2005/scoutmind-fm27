@@ -48,7 +48,7 @@ import {
   formatMoney,
   formatMonths,
   formatPercent,
-  formatPlayerName,
+  playerDisplayName,
 } from '../utils/format'
 import {
   FEE_COMPONENT_LABELS,
@@ -483,7 +483,7 @@ const reviewStats = computed(() => {
   ]
 })
 
-const reviewColumns: TableColumn<TransferReview['items'][number]>[] = [  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => formatPlayerName(row.player.name) },
+const reviewColumns: TableColumn<TransferReview['items'][number]>[] = [  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'direction', label: '方向', width: 72, align: 'center', formatter: (row) => (row.direction === 'in' ? '买入' : '卖出') },
   { prop: 'transfer_date', label: '日期', width: 104, formatter: (row) => formatDate(row.transfer_date) },
   { prop: 'fee', label: '成交价', width: 118, align: 'right', formatter: (row) => formatMoney(row.fee) },

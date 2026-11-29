@@ -10,22 +10,29 @@ import { displayText } from '../utils/format'
 const props = withDefaults(
   defineProps<{
     name: string | null | undefined
+    /** 官方中文名；存在时主显示中文、副显示英文原名。 */
+    nameZh?: string | null
     alt?: string | null
     size?: 'sm' | 'md' | 'lg'
     density?: 'inline' | 'stacked'
     as?: 'span' | 'div'
   }>(),
-  { alt: null, size: 'md', density: 'stacked', as: 'span' },
+  { nameZh: null, alt: null, size: 'md', density: 'stacked', as: 'span' },
 )
 
-const primary = computed(() => displayText(props.name))
+const localized = computed(() => (props.nameZh ?? '').trim())
+
+const primary = computed(() => (localized.value ? localized.value : displayText(props.name)))
 
 const secondary = computed(() => {
-  const value = (props.alt ?? '').trim()
+  const value = (localized.value ? props.name ?? '' : props.alt ?? '').trim()
   return value && value !== primary.value ? value : ''
 })
 
-const title = computed(() => (secondary.value ? `${primary.value} · ${secondary.value}` : primary.value))
+const title = computed(() => {
+  const base = secondary.value ? `${primary.value} · ${secondary.value}` : primary.value
+  return localized.value ? `${base}（游戏内官方中文名）` : base
+})
 </script>
 
 <template>

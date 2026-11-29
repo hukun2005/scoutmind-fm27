@@ -26,6 +26,13 @@ from ..utils import iso, utcnow
 MANAGER_KNOWN = "known"
 MANAGER_UNKNOWN = "unknown"
 
+#: 身份状态机（任务书 §4.4）。状态语义固定，名称与既有项目大小写保持一致。
+IDENTITY_VERIFIED = "VERIFIED"
+IDENTITY_PENDING = "PENDING_CONFIRMATION"
+IDENTITY_CHANGED = "CHANGED"
+IDENTITY_UNAVAILABLE = "UNAVAILABLE"
+IDENTITY_CONFLICT = "CONFLICT"
+
 SPELL_SOURCES = ("import", "manual", "payload", "reader", "unknown")
 
 #: 表示“调用方没有显式传入经理名”，与显式传入 ``None``（清除）区分。
@@ -295,6 +302,116 @@ def spell_is_current(session: Session, save_id: int, spell_id: int | None) -> bo
         return None
     row = session.get(ManagerCareerSpell, int(spell_id))
     return bool(row is not None and row.fm_save_id == save_id and row.is_current)
+
+
+def manager_identity_state(session: Session, save_id: int) -> dict[str, Any]:
+    """身份状态机：Reader 真实证据 + 已确认俱乐部才允许 ``VERIFIED``。
+
+    手动输入只能是 ``PENDING_CONFIRMATION``；Reader 断开或读不到经理时为
+    ``UNAVAILABLE``；区间记录与最新证据经理名不同为 ``CONFLICT``。
+    ``transition=CHANGED`` 表示当前区间由俱乐部切换开启，用于前端提示，不代替身份证据。
+    """
+    manager = resolve_manager_identity(session, save_id)
+    reader = resolve_manager_from_evidence(session, save_id)
+    spell = current_spell(session, save_id)
+    club = _club_snapshot(session, save_id)
+    clock = game_clock.resolve(session, save_id)
+    game_date = None if clock.is_fallback else clock.game_date.isoformat()
+    spell_count = int(
+        session.scalar(
+            select(func.count())
+            .select_from(ManagerCareerSpell)
+            .where(ManagerCareerSpell.fm_save_id == save_id)
+        )
+        or 0
+    )
+    evidence = (spell or {}).get("evidence") or {}
+    events = evidence.get("events") if isinstance(evidence, dict) else []
+    events = events if isinstance(events, list) else []
+    last_event = events[-1] if events else {}
+    transition = (
+        IDENTITY_CHANGED
+        if last_event.get("event") == "opened" and last_event.get("trigger") == "club_switch"
+        else "UNCHANGED"
+    )
+
+    source = str(manager.get("source") or (spell or {}).get("source") or "not_available")
+    manager_verified = (
+        manager["status"] == MANAGER_KNOWN
+        and reader["status"] == MANAGER_KNOWN
+        and bool(reader.get("name"))
+        and reader.get("name") == manager.get("name")
+    )
+    conflicts: list[str] = []
+    if (
+        spell is not None
+        and spell.get("manager_name")
+        and reader["status"] == MANAGER_KNOWN
+        and reader.get("name")
+        and reader["name"] != spell["manager_name"]
+    ):
+        conflicts.append("区间经理名与 Reader 最新证据不一致")
+
+    if manager["status"] != MANAGER_KNOWN:
+        state = IDENTITY_UNAVAILABLE
+    elif conflicts:
+        state = IDENTITY_CONFLICT
+    elif club is None or not manager_verified:
+        state = IDENTITY_PENDING
+    else:
+        state = IDENTITY_VERIFIED
+
+    return {
+        "save_id": save_id,
+        "state": state,
+        "transition": transition,
+        "manager": {
+            "name": manager.get("name"),
+            "status": manager["status"],
+            "source": manager.get("source"),
+            "confidence": manager.get("confidence"),
+            "verified": manager_verified,
+            "stable_id": None,
+        },
+        "club": club,
+        "game_date": game_date,
+        "game_date_source": clock.source,
+        "career_spell_id": (spell or {}).get("id"),
+        "spell_count": spell_count,
+        "observed_at": iso(utcnow()),
+        "evidence": {"source": source, "last_event": last_event},
+        "conflicts": conflicts,
+        "blocked_reasons": (
+            []
+            if state == IDENTITY_VERIFIED
+            else ["身份未达到 VERIFIED，不自动切换俱乐部，也不把结果当作自动识别"]
+        ),
+    }
+
+
+def sync_career_with_context(
+    session: Session,
+    save_id: int,
+    *,
+    trigger: str = "manual",
+    manager_name: Any = UNSET,
+    source: str | None = None,
+) -> dict[str, Any]:
+    """同步任期并在俱乐部变化时自动重建诊断上下文。
+
+    旧俱乐部诊断/建议通过 ``career_spell_id`` 隔离；这里只追加新快照，不覆盖历史。
+    """
+    result = sync_career(session, save_id, trigger=trigger, manager_name=manager_name, source=source)
+    if result["action"] in {"opened", "switched"}:
+        from .squad_diagnostics import capture_diagnostic
+
+        result["diagnostic"] = capture_diagnostic(
+            session,
+            save_id,
+            trigger="club_switch" if result["action"] == "switched" else "import",
+        )
+    result["identity"] = manager_identity_state(session, save_id)
+    return result
 
 
 def career_status(session: Session, save_id: int) -> dict[str, Any]:
