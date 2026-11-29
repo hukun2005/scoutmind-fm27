@@ -18,7 +18,7 @@ V4.3.1 的**可验证部分已完成**：真实游戏数据中文名接入、身
 | Phase 2 | 经理身份状态机 | PASS（自动化）/ BLOCKED（真实经理名） | 五状态机 + `/squad/career.identity` |
 | Phase 3 | 俱乐部切换与任期历史 | PASS（自动化）/ BLOCKED（真实 A/B/A） | A→B→A 三段区间、切换自动重建诊断 |
 | Phase 4 | 持续阵容诊断 | PASS（合同/工资/能力/位置/战术）/ PARTIAL（伤病） | `squad-diagnostics-2` 内容指纹 |
-| Phase 5 | AI 总监前端 | PASS（构建）/ NOT_RUN（浏览器） | `npm run build` + `vue-tsc --noEmit` 通过 |
+| Phase 5 | AI 总监前端 | PASS（构建 + Playwright 153） | `npm run build`、`vue-tsc --noEmit`、`npm run test:e2e` 均通过 |
 | Phase 6 | 回归、真实数据、文档 | PASS（自动化）/ PARTIAL（真实环境项） | 全量 973 项：970 passed、3 skipped、0 failed |
 
 ## 三、真实数据验收（原库只读，写操作仅在副本）
@@ -84,7 +84,7 @@ V4.3.1 的**可验证部分已完成**：真实游戏数据中文名接入、身
 | 全量 V4.3.1（状态机修复后） | **973 collected / 970 passed / 3 skipped / 0 failed**（退出码 0） |
 | 前端构建 | `npm run build` PASS |
 | 前端类型检查 | `vue-tsc --noEmit` PASS |
-| Playwright | NOT_RUN |
+| Playwright | PASS（本地 153 项全部通过） |
 
 > 说明：首次全量运行出现 1 项既有运行时 API 测试（`test_v333_runtime_api.py::test_create_task_runs_and_completes`）的顺序/负载相关偶发失败；该文件单独重跑 5/5 通过，随后全量重跑 0 失败。未通过修改产品代码掩盖该偶发问题。
 
@@ -98,7 +98,7 @@ V4.3.1 的**可验证部分已完成**：真实游戏数据中文名接入、身
 | 伤病/停赛变化诊断 | PARTIAL | Reader 不提供该字段，已显式列入 `unavailable_signals` |
 | 旧 Agent 任务结果发布级隔离 | PARTIAL | `agent_tasks` 无 `context_version` 列；诊断/决策按 `career_spell_id` 隔离 |
 | 游戏界面中文名逐人对照 | NOT_RUN | 需人工在游戏内核对 |
-| Playwright / 真实界面截图 | NOT_RUN | 本轮未执行浏览器验收 |
+| 真实 FM27 界面截图 | NOT_RUN | 本轮未执行真实游戏截图验收 |
 | 球员 CSV 导出中文名 | PARTIAL | 项目无球员 CSV 导出；治理导出为身份复核字段 |
 
 ## 七、回滚与安全

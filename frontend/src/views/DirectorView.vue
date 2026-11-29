@@ -115,9 +115,9 @@ const identityText = computed(() =>
 const managerName = computed(() => identity.value?.manager.name ?? '未识别（Reader 未提供）')
 const gameDate = computed(() => identity.value?.game_date ?? diagnosis.value?.latest?.game_date ?? '未知')
 const lastAnalyzed = computed(() => {
-  const value = diagnosis.value?.status.last_analyzed_at
+  const value = diagnosis.value?.status?.last_analyzed_at
   if (!value) return '尚未建立诊断基线'
-  return `${value.replace('T', ' ').replace('Z', '').slice(0, 16)}${diagnosis.value?.status.stale ? '（数据已变化）' : ''}`
+  return `${value.replace('T', ' ').replace('Z', '').slice(0, 16)}${diagnosis.value?.status?.stale ? '（数据已变化）' : ''}`
 })
 const topIssues = computed(() =>
   (diagnosis.value?.latest?.payload?.risks ?? [])
@@ -149,10 +149,9 @@ const briefItems = computed<InsightItem[]>(() => {
   if (!data) return []
   const items: InsightItem[] = [
     { label: '当前经理', text: managerName.value, tone: identity.value?.manager.verified ? 'neutral' : 'warning' },
-    { label: '执教俱乐部', text: identity.value?.club?.club_name ?? data.club?.name ?? '未识别' },
     { label: '游戏日期', text: gameDate.value },
     { label: '身份状态', text: identityText.value, tone: identity.value?.state === 'VERIFIED' ? 'neutral' : 'warning' },
-    { label: '最近阵容诊断', text: lastAnalyzed.value, tone: diagnosis.value?.status.stale ? 'warning' : 'neutral' },
+    { label: '最近阵容诊断', text: lastAnalyzed.value, tone: diagnosis.value?.status?.stale ? 'warning' : 'neutral' },
     {
       label: '当前最重要问题',
       text: topIssues.value.length ? topIssues.value.join('；') : '暂无，或尚未建立诊断基线',

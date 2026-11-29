@@ -12,7 +12,7 @@
 | 俱乐部切换提示 | PASS（逻辑/构建） |
 | 全局球员中文姓名统一 | PASS |
 | 前端类型检查与生产构建 | PASS |
-| Playwright 浏览器回归 | NOT_RUN |
+| Playwright 浏览器回归 | PASS（本地 153 项全部通过） |
 | 真实 FM27 截图验收 | NOT_RUN |
 
 ## 二、AI 总监工作台新增内容
@@ -74,7 +74,7 @@
 ## 四、构建与测试
 
 - `cd frontend; npm run build`：**PASS**（2026-11-29，Vite 构建成功，DirectorView/WatchlistView 正常打包）。
-- Playwright：**NOT_RUN**（本轮未启动浏览器回归）。
+- Playwright：**PASS**（本地 `npm run test:e2e` 153 项全部通过；CI 同名 job 另行验证）。
 - 真实 FM27 桌面截图：**NOT_RUN**。
 
 ## 五、结论
