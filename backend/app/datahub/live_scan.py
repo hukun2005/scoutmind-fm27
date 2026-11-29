@@ -21,8 +21,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
+
 from ..config import settings
 from ..db import SessionLocal
+from ..models import FmSave, SaveIdentity
+from ..schemas import SaveEvidenceIn, SaveIdentityRegisterIn, SaveIdentityVerifyIn
+from ..services import save_identity as identities
 from .engine import AutomaticDataImportEngine
 
 SCAN_TIMEOUT_SECONDS = 900
@@ -49,6 +54,9 @@ def _blank_state() -> dict[str, Any]:
         "status": None,
         "counts": None,
         "dump_path": None,
+        "save_file": None,
+        "identity_status": None,
+        "identity_fingerprint": None,
     }
 
 
@@ -95,12 +103,69 @@ def status() -> dict[str, Any]:
     return snapshot
 
 
+def save_directories() -> list[Path]:
+    """FM27 可能使用的存档目录（含 OneDrive 重定向与 2027 别名）。"""
+    home = Path.home()
+    names = ("Football Manager 27", "Football Manager 2027")
+    roots = (home / "Documents" / "Sports Interactive", home / "OneDrive" / "Documents" / "Sports Interactive")
+    found: list[Path] = []
+    for root in roots:
+        for name in names:
+            candidate = root / name / "games"
+            try:
+                if candidate.is_dir() and candidate.resolve() not in {item.resolve() for item in found}:
+                    found.append(candidate)
+            except OSError:
+                continue
+    return found
+
+
+def list_save_files() -> list[dict[str, Any]]:
+    """列出候选存档文件（按修改时间倒序），供用户确认当前存档。"""
+    items: list[dict[str, Any]] = []
+    for directory in save_directories():
+        try:
+            files = list(directory.glob("*.fm"))
+        except OSError:
+            continue
+        for path in files:
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            items.append(
+                {
+                    "name": path.name,
+                    "path": str(path),
+                    "size": stat.st_size,
+                    "modified_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+                }
+            )
+    items.sort(key=lambda item: item["modified_at"], reverse=True)
+    return items
+
+
+def resolve_save_file(chosen: str) -> Path:
+    """校验用户选择的存档文件确实位于 FM27 存档目录，且为 .fm 文件。"""
+    path = Path(chosen).expanduser()
+    if path.suffix.lower() != ".fm":
+        raise LiveScanError("请选择 .fm 存档文件")
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError as exc:
+        raise LiveScanError("选择的存档文件不存在") from exc
+    allowed = {directory.resolve() for directory in save_directories()}
+    if resolved.parent not in allowed:
+        raise LiveScanError("选择的文件不在 FM27 存档目录中")
+    return resolved
+
+
 def is_running() -> bool:
     with _lock:
         return _state["state"] in _ACTIVE_STATES
 
 
-def start(save_id: int) -> dict[str, Any]:
+def start(save_id: int, save_file: str | None = None) -> dict[str, Any]:
     """启动后台扫描；已有任务时返回运行中的任务而不重复启动。"""
     with _lock:
         if _state["state"] in _ACTIVE_STATES:
@@ -112,10 +177,11 @@ def start(save_id: int) -> dict[str, Any]:
                 "state": "starting",
                 "stage": "正在启动读取器",
                 "save_id": save_id,
+                "save_file": save_file,
                 "started_at": datetime.now(timezone.utc).isoformat(),
             }
         )
-    thread = threading.Thread(target=_run, args=(save_id,), daemon=True, name="scoutmind-live-scan")
+    thread = threading.Thread(target=_run, args=(save_id, save_file), daemon=True, name="scoutmind-live-scan")
     thread.start()
     return {"started": True, "job": status()}
 
@@ -189,11 +255,115 @@ def _find_dump(since: float) -> Path | None:
     return newest[1] if newest else None
 
 
-def _run(save_id: int) -> None:
+def _reader_identity(reader: Path, save_file: str | None) -> dict[str, Any] | None:
+    """读取器对“当前存档是谁”的判断与证据；读取器可能以退出码 3 表示只能到 candidate。"""
+    command = [str(reader), "save-identity", "--json"]
+    if save_file:
+        command.extend(["--save-file", save_file])
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            timeout=120,
+            creationflags=0x08000000 if os.name == "nt" else 0,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return _last_json(_decode(completed.stdout))
+
+
+def _ensure_identity(session, save: FmSave, reader: Path, save_file: str | None) -> int | None:
+    """已有 verified 身份则复用；用户在同步时显式选择存档文件则登记并人工确认。"""
+    verified = session.scalar(
+        select(SaveIdentity)
+        .where(SaveIdentity.fm_save_id == save.id, SaveIdentity.identity_status == "verified")
+        .order_by(SaveIdentity.id.desc())
+    )
+    if verified is not None:
+        return verified.id
+    if not save_file:
+        return None
+
+    payload = _reader_identity(reader, save_file)
+    if not payload:
+        raise LiveScanError("读取器没有返回存档身份信息")
+    info = payload.get("identity") or {}
+    fingerprint = str(info.get("fingerprint") or "")
+    if not fingerprint.startswith("si:v1:") or info.get("kind") == "unresolved":
+        raise LiveScanError("读取器无法为该存档建立身份，请确认文件确实属于当前 FM27 存档")
+    evidence = [
+        SaveEvidenceIn(
+            type=str(item.get("type") or "").lower(),
+            source=str(item.get("source") or "file"),
+            hash=str(item.get("hash") or ""),
+            version=str(item["version"]) if item.get("version") is not None else None,
+            confidence=str(item.get("confidence") or "none"),
+            detail=item.get("detail"),
+        )
+        for item in payload.get("evidence") or []
+        if str(item.get("type", "")).lower() in {"save_file_metadata", "save_file_hash", "save_file_header"}
+        and item.get("hash")
+    ]
+    if not evidence:
+        raise LiveScanError("读取器没有提供可登记的存档文件证据")
+    session_info = payload.get("session") or {}
+    request = SaveIdentityRegisterIn(
+        save_id=save.id,
+        fingerprint=fingerprint,
+        fingerprint_version=int(info.get("version") or 1),
+        identity_status=str(payload.get("status") or "candidate"),
+        confidence=str(info.get("confidence") or "low"),
+        kind=str(info.get("kind") or "save_file"),
+        game_build=session_info.get("game_build"),
+        plugin_version=session_info.get("plugin_version"),
+        ambiguous=bool(payload.get("ambiguous")),
+        evidence=evidence,
+        agent_id="desktop",
+        session_key=session_info.get("session_key"),
+    )
+    row = identities.register_identity(session, save, request, actor="desktop")
+    session.flush()
+    identities.verify_identity(
+        session,
+        save,
+        row.id,
+        SaveIdentityVerifyIn(
+            confirmed_fingerprint=row.identity_fingerprint,
+            basis=f"用户在同步时选择当前存档：{Path(save_file).name}",
+            actor="user",
+        ),
+    )
+    session.commit()
+    return row.id
+
+
+def _run(save_id: int, save_file: str | None = None) -> None:
     try:
         reader = reader_executable()
         if reader is None:
             raise LiveScanError("未找到本机读取器 ScoutMind.LiveReader.exe，请重新安装完整安装包")
+
+        identity_id: int | None = None
+        if save_file:
+            _set(stage="正在确认当前存档")
+            identity_session = SessionLocal()
+            try:
+                save = identity_session.get(FmSave, save_id)
+                if save is None:
+                    raise LiveScanError("当前存档不存在")
+                identity_id = _ensure_identity(identity_session, save, reader, save_file)
+                row = identity_session.get(SaveIdentity, identity_id) if identity_id else None
+                _set(
+                    identity_status=row.identity_status if row is not None else None,
+                    identity_fingerprint=row.identity_fingerprint if row is not None else None,
+                )
+            except LiveScanError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - 身份失败不应阻断扫描，但必须告知
+                _set(message=f"存档身份确认失败，本次按未验证存档写入：{exc}")
+            finally:
+                identity_session.close()
+
         _set(state="scanning", stage="正在扫描游戏内存")
         began = time.time()
         try:
@@ -217,7 +387,9 @@ def _run(save_id: int) -> None:
 
         session = SessionLocal()
         try:
-            report = AutomaticDataImportEngine(session).run(save_id, dump.read_bytes(), filename=dump.name)
+            report = AutomaticDataImportEngine(session).run(
+                save_id, dump.read_bytes(), filename=dump.name, identity_id=identity_id
+            )
         finally:
             session.close()
         body = report.payload()

@@ -10,6 +10,7 @@ import pytest
 
 from app.config import settings
 from app.datahub import live_scan
+from app.models import SaveIdentity
 
 
 @pytest.fixture(autouse=True)
@@ -101,3 +102,56 @@ def test_live_scan_maps_probe_failure_to_actionable_message(monkeypatch):
     job = live_scan.status()
     assert job["state"] == "failed"
     assert "尚未完全载入" in job["message"]
+
+
+def test_save_files_are_listed_and_validated(tmp_path, monkeypatch):
+    games = tmp_path / "games"
+    games.mkdir()
+    current = games / "我的存档.fm"
+    current.write_bytes(b"x")
+    other = tmp_path / "outside.fm"
+    other.write_bytes(b"x")
+    monkeypatch.setattr(live_scan, "save_directories", lambda: [games])
+
+    items = live_scan.list_save_files()
+    assert [item["name"] for item in items] == ["我的存档.fm"]
+    assert live_scan.resolve_save_file(str(current)) == current.resolve()
+    with pytest.raises(live_scan.LiveScanError):
+        live_scan.resolve_save_file(str(other))
+
+
+def test_choosing_save_file_registers_and_verifies_identity(db, save, monkeypatch):
+    payload = {
+        "status": "candidate",
+        "identity": {
+            "fingerprint": "si:v1:file:" + "a" * 64,
+            "kind": "save_file",
+            "version": 1,
+            "confidence": "medium",
+        },
+        "session": {"game_build": "26620374", "plugin_version": "27.1", "session_key": "125068:1:26620374"},
+        "evidence": [
+            {
+                "type": "SAVE_FILE_METADATA",
+                "source": "file",
+                "hash": "b" * 64,
+                "version": "171096560",
+                "confidence": "medium",
+                "detail": "存档文件稳定元数据",
+            }
+        ],
+        "ambiguous": False,
+    }
+    monkeypatch.setattr(live_scan, "_reader_identity", lambda reader, save_file: payload)
+
+    identity_id = live_scan._ensure_identity(db, save, Path("ScoutMind.LiveReader.exe"), "我的存档.fm")
+    assert identity_id is not None
+    identity = db.get(SaveIdentity, identity_id)
+    assert identity.identity_status == "verified"
+    assert identity.identity_kind == "save_file"
+
+    # 已确认后重复同步不再调用读取器身份步骤
+    monkeypatch.setattr(
+        live_scan, "_reader_identity", lambda reader, save_file: pytest.fail("不应重复确认身份")
+    )
+    assert live_scan._ensure_identity(db, save, Path("ScoutMind.LiveReader.exe"), None) == identity_id

@@ -5,7 +5,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import type { UploadRequestOptions } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
-import { getDataHubStatus, getLiveScanStatus, importDataFile, startLiveScan } from '../api/datahub'
+import { getDataHubStatus, getLiveScanStatus, getSaveFiles, importDataFile, startLiveScan } from '../api/datahub'
 import { getCompatibility, getOverview } from '../api/analytics'
 import { listImports, uploadScan } from '../api/imports'
 import { getFmscoutAdapter, importFmscoutDump, previewFmscoutDump } from '../api/fmscout'
@@ -34,7 +34,7 @@ import type {
   FmscoutSamplePlayer,
 } from '../types/fmscout'
 import type { ValidationResponse } from '../types/status'
-import type { DataHubImportResponse, DataHubStatus, LiveScanJob } from '../types/datahub'
+import type { DataHubImportResponse, DataHubStatus, LiveScanJob, SaveFileEntry } from '../types/datahub'
 import type { SaveSummary } from '../types/bootstrap'
 import type { TableColumn } from '../types/table'
 import type { InsightItem, StatItem } from '../types/ui'
@@ -42,6 +42,7 @@ import { useSessionStore } from '../stores/session'
 import {
   EMPTY,
   displayText,
+  formatBytes,
   formatDateTime,
   formatInt,
   formatMoney,
@@ -68,6 +69,11 @@ let hubStageTimer: ReturnType<typeof setInterval> | null = null
 const liveScan = ref<LiveScanJob | null>(null)
 const liveScanStarting = ref(false)
 let liveScanTimer: ReturnType<typeof setInterval> | null = null
+
+const saveFileDialog = ref(false)
+const saveFiles = ref<SaveFileEntry[]>([])
+const saveFilesLoading = ref(false)
+const selectedSaveFile = ref('')
 
 const liveScanning = computed<boolean>(
   () => liveScan.value !== null && ['starting', 'scanning', 'importing'].includes(liveScan.value.state),
@@ -192,7 +198,7 @@ async function runHubImport(file: File): Promise<void> {
   }
 }
 
-/** "同步游戏数据": 后端调用本机读取器扫描，成功后自动导入。 */
+/** "同步游戏数据": 未确认存档时先让用户选当前存档，再由后端调用读取器扫描并自动导入。 */
 async function runHubSync(): Promise<void> {
   const status = hub.value
   if (!status) {
@@ -213,10 +219,46 @@ async function runHubSync(): Promise<void> {
     return
   }
   if (liveScanning.value) return
+  if (!status.save.recognized) {
+    await openSaveFileDialog()
+    return
+  }
+  await launchLiveScan()
+}
+
+async function openSaveFileDialog(): Promise<void> {
+  saveFileDialog.value = true
+  saveFilesLoading.value = true
+  try {
+    const result = await getSaveFiles()
+    saveFiles.value = result.items
+    if (!selectedSaveFile.value && result.items.length > 0) {
+      selectedSaveFile.value = result.items[0].path
+    }
+  } catch (caught) {
+    const error = asApiError(caught)
+    ElMessage.error(error.message || '无法读取 FM27 存档列表')
+    saveFileDialog.value = false
+  } finally {
+    saveFilesLoading.value = false
+  }
+}
+
+async function confirmSaveFile(): Promise<void> {
+  if (!selectedSaveFile.value) {
+    ElMessage.warning('请选择当前正在玩的存档文件')
+    return
+  }
+  saveFileDialog.value = false
+  await launchLiveScan(selectedSaveFile.value)
+}
+
+async function launchLiveScan(saveFile?: string): Promise<void> {
+  if (liveScanning.value) return
   liveScanStarting.value = true
   try {
-    liveScan.value = await startLiveScan()
-    ElMessage.success('已启动扫描：读取器会先读取游戏内存，完成后自动导入')
+    liveScan.value = await startLiveScan(saveFile)
+    ElMessage.success(saveFile ? '已确认当前存档并启动扫描，完成后自动导入' : '已启动扫描：完成后自动导入')
     startLiveScanPolling()
   } catch (caught) {
     const error = asApiError(caught)
@@ -1617,10 +1659,60 @@ ScoutMind.LiveReader.exe scan --out D:\scans\scan.json</pre>
     </p>
       </el-collapse-item>
     </el-collapse>
+    <el-dialog v-model="saveFileDialog" title="确认当前存档" width="600px" :close-on-click-modal="false">
+      <p class="sm-text-xs sm-text-faint">
+        读取器在存档目录中找到多个文件，无法自动判断当前载入的是哪一个。请选择你正在玩的存档；
+        本次选择会记为人工确认，之后同步不再询问。
+      </p>
+      <div v-loading="saveFilesLoading" class="save-file-list">
+        <el-radio-group v-model="selectedSaveFile">
+          <el-radio v-for="file in saveFiles" :key="file.path" :value="file.path">
+            <span class="save-file-name">{{ file.name }}</span>
+            <span class="sm-text-2xs sm-text-faint">
+              {{ formatBytes(file.size) }} · {{ formatDateTime(file.modified_at) }}
+            </span>
+          </el-radio>
+        </el-radio-group>
+        <p v-if="!saveFilesLoading && saveFiles.length === 0" class="sm-text-xs sm-text-faint">
+          没有找到 .fm 存档文件，请确认 FM27 存档目录可读。
+        </p>
+      </div>
+      <template #footer>
+        <el-button @click="saveFileDialog = false">取消</el-button>
+        <el-button type="primary" :disabled="!selectedSaveFile" :loading="liveScanStarting" @click="confirmSaveFile">
+          确认并同步
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped>
+.save-file-list {
+  margin-top: var(--sm-space-3);
+  min-height: 80px;
+}
+
+.save-file-list :deep(.el-radio-group) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sm-space-2);
+}
+
+.save-file-list :deep(.el-radio) {
+  height: auto;
+  padding: var(--sm-space-2);
+  margin-right: 0;
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+}
+
+.save-file-name {
+  display: block;
+  font-weight: 600;
+}
+
 .fmscout {
   display: flex;
   flex-direction: column;

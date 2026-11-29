@@ -159,6 +159,14 @@ export interface DataHubCapabilities {
   repair_levels: number[]
 }
 
+/** FM27 存档文件候选（`GET /data-hub/save-files`）。 */
+export interface SaveFileEntry {
+  name: string
+  path: string
+  size: number
+  modified_at: string
+}
+
 /** 一键扫描任务状态（`GET/POST /data-hub/live-scan`）。 */
 export interface LiveScanJob {
   /** `idle` | `starting` | `scanning` | `importing` | `done` | `failed` */

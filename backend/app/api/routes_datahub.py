@@ -226,15 +226,34 @@ def data_hub_capabilities() -> dict[str, Any]:
     }
 
 
+@router.get("/data-hub/save-files", summary="列出 FM27 存档文件（用于确认当前存档）")
+def data_hub_save_files() -> dict[str, Any]:
+    return {"items": live_scan.list_save_files()}
+
+
 @router.post("/data-hub/live-scan", status_code=202, summary="一键扫描：调用本机读取器并自动导入")
-def start_live_scan(save: FmSave = Depends(get_active_save)) -> dict[str, Any]:
-    """桌面端「同步游戏数据」：后台运行读取器，扫描成功后自动导入当前存档。"""
+def start_live_scan(
+    save_file: str | None = Query(default=None, max_length=1024),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """桌面端「同步游戏数据」：后台运行读取器，扫描成功后自动导入当前存档。
+
+    ``save_file``：用户确认的当前存档文件；提供时先登记存档身份并人工确认，再扫描导入。
+    """
     if live_scan.reader_executable() is None:
         raise HTTPException(
             status_code=503,
             detail={"code": "reader_not_found", "message": "未找到本机读取器，请重新安装完整安装包"},
         )
-    outcome = live_scan.start(save.id)
+    if save_file:
+        try:
+            save_file = str(live_scan.resolve_save_file(save_file))
+        except live_scan.LiveScanError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_save_file", "message": str(exc)},
+            ) from exc
+    outcome = live_scan.start(save.id, save_file)
     if not outcome["started"]:
         raise HTTPException(
             status_code=409,
