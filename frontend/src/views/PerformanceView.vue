@@ -287,7 +287,7 @@ onMounted(async () => {
   <div class="sm-page">
     <PageHeader
       title="表现分析"
-      description="按位置比较每 90 分钟产出与同位置水平，把表现和能力放在一起看。缺失的统计字段会明确标注。"
+      description="分析球员比赛表现，比较不同位置的竞技水平。"
     >
       <template #actions>
         <el-select v-model="slot" size="small" class="perf__slot" aria-label="位置" @change="loadBoard">

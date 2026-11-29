@@ -48,6 +48,7 @@ import {
   formatMoney,
   formatMonths,
   formatPercent,
+  formatPlayerName,
 } from '../utils/format'
 import {
   FEE_COMPONENT_LABELS,
@@ -482,7 +483,7 @@ const reviewStats = computed(() => {
   ]
 })
 
-const reviewColumns: TableColumn<TransferReview['items'][number]>[] = [  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => row.player.name },
+const reviewColumns: TableColumn<TransferReview['items'][number]>[] = [  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => formatPlayerName(row.player.name) },
   { prop: 'direction', label: '方向', width: 72, align: 'center', formatter: (row) => (row.direction === 'in' ? '买入' : '卖出') },
   { prop: 'transfer_date', label: '日期', width: 104, formatter: (row) => formatDate(row.transfer_date) },
   { prop: 'fee', label: '成交价', width: 118, align: 'right', formatter: (row) => formatMoney(row.fee) },
@@ -776,7 +777,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
   <div class="sm-page">
     <PageHeader
       title="转会情报"
-      description="清楚查看每笔交易的状态、类型与费用。只有已完成且有金额来源的交易进入统计，缺失字段不填默认值。"
+      description="查看历史交易、转会费用和市场变化。"
     >
       <template #meta>
         <span class="sm-text-xs sm-text-faint">

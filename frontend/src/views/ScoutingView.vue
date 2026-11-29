@@ -24,6 +24,7 @@ import {
   displayText,
   formatDecimal,
   formatInt,
+  formatPlayerName,
 } from '../utils/format'
 import { POSITION_GROUPS, attributeLabel, positionGroupLabel, positionLabel } from '../utils/labels'
 
@@ -94,7 +95,7 @@ const partialCoverageCount = computed(
 
 const columns: TableColumn<ScoutingCandidate>[] = [
   { prop: 'rank', label: '排名', width: 64, align: 'right' },
-  { prop: 'name', label: '球员', minWidth: 158, formatter: (row) => displayText(row.player.name) },
+  { prop: 'name', label: '球员', minWidth: 158, formatter: (row) => formatPlayerName(row.player.name) },
   { prop: 'position', label: '位置', width: 116, formatter: (row) => positionLabel(row.player.position) },
   { prop: 'position_group', label: '位置组', width: 84, formatter: (row) => positionGroupLabel(row.player.position_group) },
   { prop: 'age', label: '年龄', width: 68, align: 'right' },
@@ -252,7 +253,7 @@ void loadClubs()
   <div class="sm-page">
     <PageHeader
       title="角色球探"
-      description="按战术角色的属性权重给球员打分并排序。评分是规则计算结果，样本不足时请谨慎比较。"
+      description="按战术角色筛选和比较球员，辅助引援与用人决策。"
     >
       <template #meta>
         <span class="sm-text-xs sm-text-faint">

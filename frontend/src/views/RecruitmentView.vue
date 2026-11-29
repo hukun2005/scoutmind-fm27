@@ -38,7 +38,7 @@ import type {
 import type { TableColumn } from '../types/table'
 import type { InsightItem, InsightTone, StatItem } from '../types/ui'
 import { buildRadarChart, type RadarSeries } from '../utils/chart'
-import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent } from '../utils/format'
+import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent, formatPlayerName } from '../utils/format'
 import { positionLabel } from '../utils/labels'
 
 const session = useSessionStore()
@@ -300,7 +300,7 @@ const radarOption = computed(() => {
 })
 
 const columns: TableColumn<PlayerScore>[] = [
-  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => row.player.name },
+  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => formatPlayerName(row.player.name) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'position', label: '位置', width: 92, formatter: (row) => positionLabel(row.player.position) },
   { prop: 'club', label: '俱乐部', width: 140, formatter: (row) => displayText(row.player.club) },
@@ -318,7 +318,7 @@ const columns: TableColumn<PlayerScore>[] = [
 
 const hiddenColumns: TableColumn<HiddenValueHit>[] = [
   { prop: 'rule', label: '规则', width: 168, formatter: (row) => row.rule_label },
-  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => row.player.name },
+  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => formatPlayerName(row.player.name) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'club', label: '俱乐部', width: 150, formatter: (row) => displayText(row.player.club) },
   { prop: 'value', label: '身价', width: 110, align: 'right', formatter: (row) => formatMoney(row.player.market_value) },
@@ -472,7 +472,7 @@ onMounted(() => {
   <div class="sm-page">
     <PageHeader
       title="引援机会"
-      description="寻找最适合当前阵容、预算与发展计划的球员，而不是能力最高的人。推荐理由、适配位置与主要风险会一起给出。"
+      description="寻找符合球队阵容、预算和发展计划的引援目标。"
     />
 
     <InsightPanel

@@ -993,7 +993,7 @@ function directionLabel(direction: string): string {
       <div>
         <p class="eyebrow">AI TRANSFER DIRECTOR</p>
         <h1>AI 转会总监</h1>
-        <p class="subtitle">合同、条款、买卖报价与真实谈判记录，全部以当前存档为准。</p>
+        <p class="subtitle">获取 AI 转会建议，评估引援与出售方案。</p>
       </div>
       <div class="head-stats" v-if="overview">
         <div class="stat">

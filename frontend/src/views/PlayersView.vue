@@ -21,6 +21,7 @@ import { useSessionStore } from '../stores/session'
 import type { Club } from '../types/clubs'
 import type { PlayerFacets, PlayerFoot, PlayerSummary } from '../types/players'
 import { displayText, formatInt, formatMoney, formatPercent } from '../utils/format'
+import PlayerName from '../components/PlayerName.vue'
 import { POSITION_GROUPS, POSITION_LABELS, POSITION_OPTIONS, coverageLabel } from '../utils/labels'
 
 const route = useRoute()
@@ -511,7 +512,7 @@ void loadClubs()
       <div class="pw-head__text">
         <h1 class="pw-title">球员探索</h1>
         <p class="pw-desc">
-          在{{ session.activeSave?.name ?? '当前存档' }}中搜索、筛选并评估球员；列表由服务端分页，所有数值来自真实存档。
+          搜索和筛选球员，发现适合球队的引援目标。
         </p>
       </div>
       <div class="pw-head__actions">
@@ -746,7 +747,7 @@ void loadClubs()
               <div class="pw-cell pw-cell--player">
                 <span class="pw-avatar" aria-hidden="true">{{ (row.name || '?').slice(0, 2).toUpperCase() }}</span>
                 <div class="pw-cell__stack">
-                  <button type="button" class="pw-name" @click.stop="openDetail(row)">{{ displayText(row.name) }}</button>
+                  <button type="button" class="pw-name" @click.stop="openDetail(row)"><PlayerName :name="row.name" density="inline" size="sm" /></button>
                   <span class="pw-sub">{{ displayText(row.nationality) }}</span>
                 </div>
               </div>
@@ -810,7 +811,7 @@ void loadClubs()
             <header class="pw-card__head">
               <span class="pw-avatar" aria-hidden="true">{{ (row.name || '?').slice(0, 2).toUpperCase() }}</span>
               <div class="pw-cell__stack">
-                <button type="button" class="pw-name" @click="openDetail(row)">{{ displayText(row.name) }}</button>
+                <button type="button" class="pw-name" @click="openDetail(row)"><PlayerName :name="row.name" density="inline" size="sm" /></button>
                 <span class="pw-sub">
                   {{ row.age === null ? '年龄未知' : `${row.age} 岁` }} · {{ displayText(row.nationality) }}
                 </span>

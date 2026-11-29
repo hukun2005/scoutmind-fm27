@@ -1,0 +1,15 @@
+{
+  "base_currency": "EUR",
+  "rates": {
+    "EUR": 1,
+    "GBP": 0.835361,
+    "USD": 1.094528,
+    "CNY": 7.302547,
+    "JPY": 174.587691
+  },
+  "source": "open.er-api.com",
+  "fetched_at": "2026-11-29T00:02:31Z",
+  "effective_at": "2026-11-29T00:02:31Z",
+  "rate_version": 1,
+  "note": "打包时附带的真实汇率快照，仅用于金额显示，不代表 FM27 游戏内成交价。"
+}

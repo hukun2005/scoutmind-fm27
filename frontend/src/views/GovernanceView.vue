@@ -2,7 +2,7 @@
   <section class="governance">
     <PageHeader
       title="数据治理中心"
-      description="同日冲突、canonical 审核与成长时间轴；原始快照永不删除，人工决策全部留痕"
+      description="查看数据冲突与审核记录，确保统计口径一致。"
     >
       <template #actions>
         <el-button size="small" :loading="loading" @click="reloadAll">刷新</el-button>

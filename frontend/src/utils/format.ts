@@ -7,6 +7,8 @@
 
 import dayjs from 'dayjs'
 
+import { formatDisplayMoney, formatDisplayMoneyExact } from './currency'
+
 /** Placeholder used for every absent value. */
 export const EMPTY = '—'
 
@@ -71,6 +73,16 @@ export function displayText(value: string | number | null | undefined): string {
 }
 
 /**
+ * 球员姓名文本：主名称 + 可选辅助名称（单行）。
+ * 只有一种语言时返回该名称；不编造翻译。
+ */
+export function formatPlayerName(name: string | null | undefined, alt?: string | null): string {
+  const primary = displayText(name)
+  const secondary = (alt ?? '').trim()
+  return secondary && secondary !== primary ? `${primary} · ${secondary}` : primary
+}
+
+/**
  * Compact Chinese number with 万 / 亿 units.
  * @param value Number in base units.
  * @returns For example `4200 万`, `12.4 亿`, `850`.
@@ -105,40 +117,21 @@ export function formatDecimal(value: NumericInput, digits = 2): string {
 }
 
 /**
- * Compact Chinese money value without a currency symbol (currency belongs in the
- * column header or tooltip): 亿 with up to two decimals, 万 rounded to an integer
- * above 100 万 and to one decimal below.
- * @param value Amount in the record's currency.
- * @returns For example `6516 万`, `1.2 亿`, `2.1 万`, `850`.
+ * 用户选择币种后的紧凑金额，含货币符号；原始金额不修改。
+ * @param value 以 EUR 记录的金额。
+ * @returns 例如 `€6516 万`；未知显示 `—`，无汇率显示 `无法转换`。
  */
 export function formatMoney(value: NumericInput): string {
-  const numeric = toFiniteNumber(value)
-  if (numeric === null) return EMPTY
-  return compactMoney(numeric)
-}
-
-/** Shared 万/亿 compaction used by money formatters (no thousands separators). */
-function compactMoney(value: number): string {
-  const abs = Math.abs(value)
-  if (abs >= 100_000_000) return `${trimZeros((value / 100_000_000).toFixed(2))} 亿`
-  if (abs >= 10_000) {
-    const wan = value / 10_000
-    if (Math.abs(wan) >= 100) return `${Math.round(wan)} 万`
-    return `${trimZeros(wan.toFixed(1))} 万`
-  }
-  return String(Math.round(value))
+  return formatDisplayMoney(value)
 }
 
 /**
- * Exact money with separators and currency, used in tooltips (`title`) next to
- * compact cell text.
- * @param value Amount in the record's currency.
- * @param currency ISO code.
+ * 精确金额（千分位 + 显示币种符号），用于提示与详情。
+ * @param value 以 EUR 记录的金额。
+ * @param currency 记录原始币种；非 EUR 时无法换算。
  */
 export function formatMoneyExact(value: NumericInput, currency?: string | null): string {
-  const numeric = toFiniteNumber(value)
-  if (numeric === null) return EMPTY
-  return `${groupThousands(numeric)} ${currencySymbol(currency)}`
+  return formatDisplayMoneyExact(value, currency)
 }
 
 /**
@@ -148,8 +141,9 @@ export function formatMoneyExact(value: NumericInput, currency?: string | null):
 export function formatSignedMoney(value: NumericInput): string {
   const numeric = toFiniteNumber(value)
   if (numeric === null) return EMPTY
-  const prefix = numeric > 0 ? '+' : ''
-  return `${prefix}${compactMoney(numeric)}`
+  const text = formatDisplayMoney(numeric)
+  if (text === EMPTY || text === '无法转换') return text
+  return numeric > 0 ? `+${text}` : text
 }
 
 /**

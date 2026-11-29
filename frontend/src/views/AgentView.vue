@@ -297,7 +297,7 @@ onMounted(() => {
   <div class="sm-page agent-page">
     <PageHeader
       title="AI 球探助手"
-      description="用一句话提问，助手只基于本存档的真实数据回答；结论、依据、数据缺口与球员卡片都可核对。"
+      description="通过自然语言查询球员和球探情报。"
     >
       <template #meta>
         <AppTag

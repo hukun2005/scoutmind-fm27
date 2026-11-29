@@ -18,8 +18,21 @@ import SectionCard from '../components/SectionCard.vue'
 import AppLogo from '../components/AppLogo.vue'
 import { useSessionStore } from '../stores/session'
 import { useOnboardingStore } from '../stores/onboarding'
-import { displayText, formatInt } from '../utils/format'
+import { displayText, formatDateTime, formatInt } from '../utils/format'
 import { getMotionPreference, setMotionPreference, type MotionPreference } from '../utils/preferences'
+import {
+  CURRENCY_CODES,
+  CURRENCY_LABELS,
+  CURRENCY_SYMBOLS,
+  getCurrencySettings,
+  getRatesSnapshot,
+  ratesStatus,
+  refreshRates,
+  setDisplayCurrency,
+  setManualRates,
+  updateCurrencySettings,
+  type CurrencyCode,
+} from '../utils/currency'
 
 const session = useSessionStore()
 const onboarding = useOnboardingStore()
@@ -35,6 +48,71 @@ const desktopUnavailable = ref(false)
 
 const tokenDraft = ref(session.token)
 const motion = ref<MotionPreference>(getMotionPreference())
+
+const initialCurrency = getCurrencySettings()
+const currency = ref<CurrencyCode>(initialCurrency.code)
+const autoRefreshRates = ref(initialCurrency.autoRefresh)
+const showRateTime = ref(initialCurrency.showRateTime)
+const rateInfo = ref(ratesStatus())
+const refreshingRates = ref(false)
+const manualRateCodes = ['GBP', 'USD', 'CNY', 'JPY'] as const
+const manualRates = ref<Record<'GBP' | 'USD' | 'CNY' | 'JPY', number>>({
+  GBP: getRatesSnapshot()?.rates.GBP ?? 0,
+  USD: getRatesSnapshot()?.rates.USD ?? 0,
+  CNY: getRatesSnapshot()?.rates.CNY ?? 0,
+  JPY: getRatesSnapshot()?.rates.JPY ?? 0,
+})
+
+/** 汇率来源说明；无缓存时明确告知。 */
+const rateText = computed(() => {
+  const info = rateInfo.value
+  if (!info.available) return '暂无可用汇率，金额会显示“无法转换”'
+  const age = info.ageDays === null ? '' : ` · ${info.ageDays < 1 ? '今天' : `${Math.floor(info.ageDays)} 天前`}`
+  const stale = info.stale ? ' · 已过期，建议更新' : ''
+  return `来源 ${info.source} · 更新于 ${formatDateTime(info.fetchedAt)}${age}${stale}`
+})
+
+/** 切换显示货币，所有页面金额立即重算。 */
+function onCurrencyChange(value: CurrencyCode): void {
+  setDisplayCurrency(value)
+  ElMessage.success(`金额已切换为 ${CURRENCY_LABELS[value]}（${CURRENCY_SYMBOLS[value]}）`)
+}
+
+/** 保存自动更新与显示偏好。 */
+function onCurrencyPrefChange(): void {
+  updateCurrencySettings({ autoRefresh: autoRefreshRates.value, showRateTime: showRateTime.value })
+}
+
+/** 在线更新汇率；失败时保留缓存并提示。 */
+async function refreshRatesNow(): Promise<void> {
+  refreshingRates.value = true
+  try {
+    await refreshRates()
+    rateInfo.value = ratesStatus()
+    ElMessage.success('汇率已更新')
+  } catch (caught) {
+    rateInfo.value = ratesStatus()
+    ElMessage.warning(caught instanceof Error ? caught.message : '汇率更新失败')
+  } finally {
+    refreshingRates.value = false
+  }
+}
+
+/** 保存手动汇率（以 EUR 为基准）。 */
+function saveManualRates(): void {
+  const values = manualRates.value
+  if (Object.values(values).some((value) => !Number.isFinite(value) || value <= 0)) {
+    ElMessage.warning('汇率必须是大于 0 的数字')
+    return
+  }
+  try {
+    setManualRates(values)
+    rateInfo.value = ratesStatus()
+    ElMessage.success('已使用手动汇率')
+  } catch (caught) {
+    ElMessage.error(caught instanceof Error ? caught.message : '手动汇率无效')
+  }
+}
 
 /** 游戏连接文案。 */
 const gameText = computed(() => {
@@ -144,12 +222,21 @@ function clearToken(): void {
 onMounted(() => {
   void load()
   void loadDesktop()
+  if (autoRefreshRates.value) {
+    refreshRates()
+      .then(() => {
+        rateInfo.value = ratesStatus()
+      })
+      .catch(() => {
+        // 离线时继续使用缓存汇率。
+      })
+  }
 })
 </script>
 
 <template>
   <div class="sm-page">
-    <PageHeader title="系统设置" description="查看版本、游戏连接与数据位置，调整界面外观。">
+    <PageHeader title="系统设置" description="查看版本与游戏连接，调整金额显示和界面外观。">
       <template #actions>
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
       </template>
@@ -218,6 +305,55 @@ onMounted(() => {
           </div>
         </dl>
         <p class="sm-text-2xs sm-text-faint">关闭后仍保留全部功能，只停止过渡与微光动画。</p>
+      </SectionCard>
+
+      <SectionCard title="货币与汇率" subtitle="统一决定所有页面的金额显示，原始金额不会被修改">
+        <dl class="kv">
+          <div>
+            <dt>显示货币</dt>
+            <dd>
+              <el-select v-model="currency" size="small" style="width: 220px" data-testid="currency-select" @change="onCurrencyChange">
+                <el-option
+                  v-for="code in CURRENCY_CODES"
+                  :key="code"
+                  :value="code"
+                  :label="`${code} ${CURRENCY_SYMBOLS[code]} — ${CURRENCY_LABELS[code]}`"
+                />
+              </el-select>
+            </dd>
+          </div>
+          <div>
+            <dt>自动更新</dt>
+            <dd>
+              <el-switch v-model="autoRefreshRates" @change="onCurrencyPrefChange" />
+              <span class="sm-text-2xs sm-text-faint">启动时尝试获取最新汇率</span>
+            </dd>
+          </div>
+          <div>
+            <dt>汇率信息</dt>
+            <dd>
+              <span class="sm-text-xs">{{ rateText }}</span>
+              <el-switch v-model="showRateTime" size="small" active-text="在提示中显示来源与时间" @change="onCurrencyPrefChange" />
+            </dd>
+          </div>
+        </dl>
+        <div class="row">
+          <el-button size="small" :loading="refreshingRates" @click="refreshRatesNow">更新汇率</el-button>
+        </div>
+        <p class="sm-text-2xs sm-text-faint">
+          汇率只用于界面金额换算，不会改变游戏数据、转会记录或 AI 的财务判断。
+        </p>
+        <el-collapse class="rate-manual">
+          <el-collapse-item title="手动设置汇率（EUR 为基准）" name="manual">
+            <div class="rate-grid">
+              <label v-for="code in manualRateCodes" :key="code" class="rate-item">
+                <span>{{ code }}</span>
+                <el-input-number v-model="manualRates[code]" :min="0.0001" :step="0.01" :precision="4" size="small" controls-position="right" />
+              </label>
+            </div>
+            <el-button size="small" type="primary" @click="saveManualRates">使用手动汇率</el-button>
+          </el-collapse-item>
+        </el-collapse>
       </SectionCard>
 
       <SectionCard title="更新信息" subtitle="通过安装包更新">
@@ -294,6 +430,25 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.rate-manual {
+  margin-top: var(--sm-space-3);
+}
+
+.rate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--sm-space-2);
+  margin-bottom: var(--sm-space-2);
+}
+
+.rate-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--sm-text-xs);
+  color: var(--sm-text-muted);
+}
+
 .about-brand {
   display: flex;
   align-items: center;

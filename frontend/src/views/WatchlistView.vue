@@ -356,7 +356,7 @@ watch(signature, () => void reload(), { immediate: true })
   <div class="sm-page">
     <PageHeader
       title="关注名单"
-      description="集中查看关注的球员与规则提醒。提醒由后端规则生成，前端不推断。"
+      description="集中管理关注球员，跟踪他们的状态和重要变化。"
     >
       <template #meta>
         <span class="sm-text-xs sm-text-faint">

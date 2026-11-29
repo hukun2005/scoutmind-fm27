@@ -13,12 +13,12 @@ import { getPlayerStatus } from '../api/status'
 import { getValuation } from '../api/transfers'
 import AppIcon from './AppIcon.vue'
 import AppTag from './AppTag.vue'
+import PlayerName from './PlayerName.vue'
 import type { PlayerAttribute, PlayerDetail, Valuation } from '../types/players'
 import type { PlayerStatus } from '../types/status'
 import { visibleTags } from '../utils/tags'
 import {
   EMPTY,
-  displayText,
   formatDate,
   formatDateTime,
   formatDecimal,
@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
             <section class="pd-identity">
               <div class="pd-avatar" aria-hidden="true">{{ initials }}</div>
               <div class="pd-identity__text">
-                <h2 class="pd-name">{{ displayText(summary.name) }}</h2>
+                <h2 class="pd-name"><PlayerName :name="summary.name" size="lg" /></h2>
                 <p class="pd-sub">{{ identityLine }}</p>
                 <p class="pd-sub pd-sub--faint">{{ bioLine }}</p>
               </div>

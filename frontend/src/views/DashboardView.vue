@@ -53,6 +53,7 @@ import {
   formatMoney,
   formatPercent,
 } from '../utils/format'
+import PlayerName from '../components/PlayerName.vue'
 import {
   coverageLabel,
   importStatusLabel,
@@ -524,7 +525,7 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
     <EmptyState
       v-else-if="!overviewLoading && !hasPlayers"
       title="还没有球队数据"
-      description="同步 FM27 游戏数据后，这里会显示球队规模、平均年龄、阵容短板和需要注意的合同。"
+      description="查看球队当前状况、重要情报和需要优先处理的事项。"
     >
       <el-button size="small" type="primary" @click="go('/data')">同步游戏数据</el-button>
       <el-button size="small" @click="go('/players')">先看看球员探索</el-button>
@@ -617,7 +618,7 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
           <ul v-else class="value-list">
             <li v-for="player in topPlayers" :key="player.instance_id" class="value-row">
               <router-link class="value-row__main" :to="`/players/${player.instance_id}`">
-                <span class="value-row__name">{{ player.name }}</span>
+                <span class="value-row__name"><PlayerName :name="player.name" density="inline" size="sm" /></span>
                 <span class="value-row__meta">
                   {{ displayText(player.position) }} · {{ player.age ?? EMPTY }} 岁 · 当前能力 {{ player.ca ?? EMPTY }}
                 </span>

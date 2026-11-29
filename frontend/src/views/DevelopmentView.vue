@@ -28,7 +28,7 @@ import type { TableColumn } from '../types/table'
 import type { TrustMetric } from '../types/trust'
 import type { InsightItem } from '../types/ui'
 import { CHART_COLORS } from '../utils/chart'
-import { EMPTY, displayText, formatDecimal, formatInt, formatMoney } from '../utils/format'
+import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPlayerName } from '../utils/format'
 import { positionLabel } from '../utils/labels'
 
 const session = useSessionStore()
@@ -114,7 +114,7 @@ const growthOption = computed<EChartsOption | null>(() => {
 })
 
 const boardColumns: TableColumn<DevelopmentBoardRow>[] = [
-  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => row.player.name },
+  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => formatPlayerName(row.player.name) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'position', label: '位置', width: 92, formatter: (row) => positionLabel(row.player.position) },
   {
@@ -344,7 +344,7 @@ onMounted(() => {
   <div class="sm-page">
     <PageHeader
       title="球员发展"
-      description="用真实快照查看能力与身价变化，并给出发展建议；没有历史快照时不会绘制成长曲线。"
+      description="跟踪球员成长变化，发现培养机会和发展风险。"
     >
       <template #actions>
         <el-input-number v-model="minAge" :min="14" :max="45" size="small" controls-position="right" />

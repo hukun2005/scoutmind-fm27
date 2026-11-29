@@ -255,7 +255,7 @@ onMounted(() => {
   <div class="director-view">
     <PageHeader
       title="AI 足球总监"
-      description="基于当前存档的阵容、引援、关注与成长数据回答；结论可回到球员或模块核查。"
+      description="分析球队问题，获取可执行的管理建议。"
     >
       <template #actions>
         <el-button v-if="answer" size="small" @click="reset">重新开始</el-button>
