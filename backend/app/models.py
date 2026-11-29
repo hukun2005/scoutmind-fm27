@@ -360,6 +360,7 @@ class Transfer(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("fm_save_id", "source_record_id", name="uq_transfer_save_record"),
         Index("ix_transfer_save_date", "fm_save_id", "transfer_date"),
+        Index("ix_transfer_save_season_status", "fm_save_id", "season", "status"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -899,6 +900,7 @@ class AgentTask(TimestampMixin, Base):
         Index("ix_agent_tasks_save_created", "fm_save_id", "created_at"),
         Index("ix_agent_tasks_status", "status"),
         Index("ix_agent_tasks_context", "fm_save_id", "context_version"),
+        Index("ix_agent_tasks_save_status", "fm_save_id", "status"),
         UniqueConstraint("thread_id", name="uq_agent_tasks_thread"),
     )
 
@@ -2190,5 +2192,30 @@ class DecisionRecord(TimestampMixin, Base):
     outcome_at: Mapped[datetime | None] = mapped_column(DateTime)
     source: Mapped[str] = mapped_column(String(24), default="agent", nullable=False)
     dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class DataRepairRecord(TimestampMixin, Base):
+    """V4.3.2 Phase 6：自动/半自动数据修复审计。
+
+    只记录可确定、可回滚的格式类修复（如首尾空白、空字符串归一）。身份冲突、金额未知、
+    俱乐部不确定等无法确定真值的问题不允许自动修复，因此不会出现在本表中。
+    """
+
+    __tablename__ = "data_repair_records"
+    __table_args__ = (Index("ix_data_repairs_save_created", "fm_save_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    target_table: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    field: Mapped[str] = mapped_column(String(64), nullable=False)
+    old_value: Mapped[str | None] = mapped_column(Text)
+    new_value: Mapped[str | None] = mapped_column(Text)
+    rule_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="applied", nullable=False)
+    actor: Mapped[str | None] = mapped_column(String(64))
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime)
+
 
 
