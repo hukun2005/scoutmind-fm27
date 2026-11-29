@@ -156,20 +156,23 @@ def _actions(
     return _section("actions", "最优先的三个行动", actions[:3], confidence="medium", gaps=gaps)
 
 
-def _recruitment(overview: dict[str, Any]) -> dict[str, Any]:
-    """Phase 1 的简化需求；Phase 2 会由 Recruitment Needs 服务替换为完整结构。"""
-    weakness = [row for row in (overview.get("weakness") or []) if row.get("status") in {"空缺", "危险", "一般"}]
+def _recruitment(session: Session, save_id: int) -> dict[str, Any]:
+    from . import recruitment_needs
+
+    data = recruitment_needs.build(session, save_id)
     items = [
         _item(
-            f"{row.get('slot_name')}：{row.get('status')}",
-            str(row.get("suggestion") or ""),
-            evidence=list(row.get("evidence") or []),
-            confidence="medium",
+            f"{need.get('position_name') or '未知位置'}：{need.get('need_label')}",
+            f"{need.get('reason')}（优先级 {need.get('priority')}）",
+            evidence=list(need.get("source") or []),
+            confidence=str(need.get("confidence") or "low"),
         )
-        for row in weakness[:3]
+        for need in (data.get("items") or [])[:5]
     ]
-    gaps: list[str] = []
-    if not items:
+    gaps = list(data.get("gaps") or [])
+    if not data.get("available"):
+        gaps.append(str(data.get("reason") or "无法生成引援需求"))
+    if not items and data.get("available"):
         gaps.append("没有识别出引援需求")
     gaps.append("预算与工资空间未提供时，不给出具体报价")
     return _section("recruitment", "转会需求", items, confidence="medium" if items else "low", gaps=gaps)
@@ -284,7 +287,7 @@ def build(session: Session, save_id: int) -> dict[str, Any]:
         _situation(ctx, overview, diagnosis),
         problems,
         _actions(overview, dict(overview.get("contracts") or {}), problems),
-        _recruitment(overview),
+        _recruitment(session, save_id),
         _contract_finance(overview, ctx),
         _development(session, save_id),
         _market(session, save_id),
