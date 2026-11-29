@@ -369,6 +369,7 @@ def _development_board_uncached(
         if instance is None:
             continue
         snapshots, _meta = canonical.get(instance_id, ([], {}))
+        snapshots = _dedupe_by_date(snapshots)
         if len(snapshots) < 2:
             continue
         points = _timeline(session, snapshots)
@@ -420,6 +421,14 @@ def _empty_board(session: Session, save_id: int, min_age: int | None) -> dict[st
         "empty_reason": {"code": diagnosis["code"], "message": diagnosis["message"]},
         "pipeline": diagnosis["layers"],
     }
+
+
+def _dedupe_by_date(snapshots: list[PlayerSnapshot]) -> list[PlayerSnapshot]:
+    """同一游戏日只保留最后一次观测：同日重复扫描是同一观测点，不构成成长区间。"""
+    last: dict[str, PlayerSnapshot] = {}
+    for snapshot in snapshots:
+        last[_date_text(snapshot.game_date or snapshot.observed_at.date())] = snapshot
+    return [last[key] for key in sorted(last)]
 
 
 def _timeline(session: Session, snapshots: list[PlayerSnapshot]) -> list[dict[str, object]]:
