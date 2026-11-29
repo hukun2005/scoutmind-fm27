@@ -93,6 +93,8 @@ class Settings(BaseSettings):
             "agent_event_buffer": self.agent_event_buffer,
             "agent_approval_ttl_seconds": self.agent_approval_ttl_seconds,
             "agent_checkpoint_retention_days": self.agent_checkpoint_retention_days,
+            "agent_max_tool_retries": self.agent_max_tool_retries,
+            "agent_max_evidence_attempts": self.agent_max_evidence_attempts,
         }
         for name, value in positive.items():
             if int(value) <= 0:
@@ -129,6 +131,9 @@ class Settings(BaseSettings):
     agent_event_buffer: int = 200
     agent_approval_ttl_seconds: int = 600
     agent_checkpoint_retention_days: int = 7
+    # V4.3：单个工具步骤的可恢复失败重试次数，以及证据不足时的补充分析轮数。
+    agent_max_tool_retries: int = 2
+    agent_max_evidence_attempts: int = 1
     # Checkpoint 与业务库分离：独立 SQLite 文件，避免主库锁竞争。
     agent_checkpoint_path: str | None = None
 

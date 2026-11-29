@@ -38,7 +38,7 @@ from .tool_adapter import ToolAdapter
 
 log = logging.getLogger("scoutmind.agent.runtime")
 
-RUNTIME_VERSION = "v3.3.3-01"
+RUNTIME_VERSION = "v4.3.0"
 
 
 class AgentRuntime:

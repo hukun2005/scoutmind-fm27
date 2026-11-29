@@ -65,7 +65,8 @@ def apply_state(session: Session, task: AgentTask, state: AgentTaskState) -> Age
     """把最终 State 的关键字段写回任务行（状态、进度、计数、报告、错误）。"""
     status = str(state.get("execution_status") or task.status)
     task.status = status
-    task.progress = progress_of(state)
+    # 已完成任务进度固定 100：补充分析轮会把计划重置为空，不能用「当前计划完成率」回退进度。
+    task.progress = 100 if status == "completed" else progress_of(state)
     task.step_count = int(state.get("step_count") or 0)
     task.tool_call_count = int(state.get("tool_call_count") or 0)
     task.current_step = str(state.get("current_step") or "")[:64] or None

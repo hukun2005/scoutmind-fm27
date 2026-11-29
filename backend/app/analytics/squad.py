@@ -394,7 +394,7 @@ def _squad_overview(
         "contracts": contract_monitoring(players, _reference_date(session, save_id)),
         "weakness": squad_weakness(depth_rows),
         "succession": succession_plan(players),
-        "composition": squad_composition(session, save_id, club),
+        "composition": squad_composition(session, save_id, club, roster_ids={player.instance_id for player in players}),
         "algorithm_version": ALGORITHM_VERSION,
         "data_gaps": gaps,
         "computed_at": iso(utcnow()),
@@ -404,7 +404,13 @@ def _squad_overview(
 # -- composition ------------------------------------------------------------------------------------------------
 
 
-def squad_composition(session: Session, save_id: int, club: Club | None) -> dict[str, object]:
+def squad_composition(
+    session: Session,
+    save_id: int,
+    club: Club | None,
+    *,
+    roster_ids: set[int] | None = None,
+) -> dict[str, object]:
     """Squad composition from imported assignments: senior / reserve / youth / loaned out / loaned in / unknown.
 
     The source of truth is ``squad_assignments`` (CSV or manual). When nothing was imported the answer is
@@ -471,15 +477,22 @@ def squad_composition(session: Session, save_id: int, club: Club | None) -> dict
     gaps: list[str] = []
     if counts["unknown"]:
         gaps.append(f"{counts['unknown']} 名球员的阵容类别无法确认（显示为未知，不按自由球员处理）")
-    unassigned = session.scalar(
-        select(func.count())
-        .select_from(PlayerSnapshot)
-        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
-        .where(PlayerInstance.fm_save_id == save_id, PlayerSnapshot.club_id == club.id)
+    unassigned = (
+        len(roster_ids)
+        if roster_ids is not None
+        else int(
+            session.scalar(
+                select(func.count(func.distinct(PlayerInstance.id)))
+                .select_from(PlayerSnapshot)
+                .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
+                .where(PlayerInstance.fm_save_id == save_id, PlayerSnapshot.club_id == club.id)
+            )
+            or 0
+        )
     )
     assigned_ids = set(latest)
     covered = sum(1 for item in buckets.values() for entry in item if entry["instance_id"] in assigned_ids)
-    missing_on_squad = max(0, int(unassigned or 0) - covered)
+    missing_on_squad = max(0, unassigned - covered)
     if missing_on_squad:
         gaps.append(f"本队 {missing_on_squad} 名球员不在阵容名单里，梯队归属未知")
     return {

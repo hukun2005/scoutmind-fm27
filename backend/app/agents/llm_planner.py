@@ -71,6 +71,21 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
         },
         "execute": lambda session, save_id, args: tools.get_transfer_price_stats(session, save_id, criteria=args),
     },
+    "market_baseline": {
+        "description": "跨赛季/跨存档历史市场基准（中位数/P25/P75/样本量/覆盖率/置信度），仅作参考，不是当前报价",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "season": {"type": "string", "minLength": 4, "maxLength": 16},
+                "position_group": {"type": "string", "enum": ["GK", "DF", "MF", "FW"]},
+                "age_band": {"type": "string", "enum": ["u21", "21-24", "25-28", "29+"]},
+                "league": {"type": "string", "minLength": 1, "maxLength": 64},
+                "club_id": {"type": "integer", "minimum": 1},
+            },
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.get_market_baseline(session, save_id, criteria=args),
+    },
     "transfer_targets": {
         "description": "按位置/预算筛选引援目标",
         "parameters": {

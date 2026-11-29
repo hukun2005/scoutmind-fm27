@@ -24,6 +24,68 @@ STATUS_CANCELLED = "cancelled"
 ACTIVE_STATUSES = frozenset({STATUS_QUEUED, STATUS_RUNNING, STATUS_WAITING_APPROVAL, STATUS_PAUSED})
 TERMINAL_STATUSES = frozenset({STATUS_COMPLETED, STATUS_FAILED, STATUS_CANCELLED})
 
+#: 证据充分性（V4.3）：由 ``assess_evidence`` 节点写入，驱动「补充数据或重新分析」条件边。
+EVIDENCE_PENDING = "pending"
+EVIDENCE_SUFFICIENT = "sufficient"
+EVIDENCE_INSUFFICIENT = "insufficient"
+
+#: 置信度等级；数字仅用于比较，不对外当作概率展示。
+CONFIDENCE_NONE = "none"
+CONFIDENCE_LOW = "low"
+CONFIDENCE_MEDIUM = "medium"
+CONFIDENCE_HIGH = "high"
+CONFIDENCE_RANK = {CONFIDENCE_NONE: 0, CONFIDENCE_LOW: 1, CONFIDENCE_MEDIUM: 2, CONFIDENCE_HIGH: 3}
+
+
+def min_confidence(*levels: str | None) -> str:
+    """取最低置信度：任一环节证据不足，整体结论都不得高于该环节。"""
+    known = [level for level in levels if level in CONFIDENCE_RANK]
+    if not known:
+        return CONFIDENCE_NONE
+    return min(known, key=lambda level: CONFIDENCE_RANK[level])
+
+
+#: 专业 Agent 角色（Phase 1 只做计划归属与展示，Phase 2 再实现子图）。
+AGENT_ROLES = ("squad", "transfer", "scout", "tactical", "financial", "development", "reviewer")
+
+#: 工具 → 负责的专业 Agent；未列出的工具归入 general，由导演节点直接处理。
+TOOL_AGENT_MAP = {
+    "squad_overview": "squad",
+    "position_depth": "squad",
+    "player_evaluation": "squad",
+    "recruitment_recommend": "transfer",
+    "transfer_targets": "scout",
+    "transfer_opportunities": "transfer",
+    "transfer_price_stats": "transfer",
+    "market_baseline": "transfer",
+    "transfer_valuation": "transfer",
+    "simulate_transfer": "transfer",
+    "purchase_offers": "transfer",
+    "sale_offers": "transfer",
+    "loan_offers": "transfer",
+    "club_transfer_history": "transfer",
+    "club_transfer_intelligence": "transfer",
+    "transfer_strategy_cases": "transfer",
+    "transfer_roi": "transfer",
+    "search_players": "scout",
+    "player_profile": "scout",
+    "player_transfer_history": "scout",
+    "career_timeline": "scout",
+    "player_growth": "development",
+    "player_forecast": "development",
+    "transfer_contract": "financial",
+    "transfer_clauses": "financial",
+    "club_financial_context": "financial",
+    "record_negotiation": "financial",
+    "negotiation_review": "financial",
+}
+
+
+def agent_for_tool(tool: str) -> str:
+    """工具归属的专业 Agent；未知工具返回 ``general``。"""
+    return TOOL_AGENT_MAP.get(str(tool), "general")
+
+
 #: 任务类型：规则分类器的输出之一，前端只用于展示分组。
 TASK_TYPES = frozenset(
     {
@@ -53,16 +115,38 @@ class AgentTaskState(TypedDict, total=False):
     user_id: int
     save_id: int
     save_generation: int | None
+    # V4.3 上下文：由 ``load_context`` 从当前存档解析，绝不跨存档/跨俱乐部复用
+    manager_identity: dict[str, Any]
+    career_spell: dict[str, Any]
+    club_identity: dict[str, Any]
+    game_date: str | None
+    game_date_source: str | None
+    context_warnings: list[str]
     # 任务
     task_type: str
     user_goal: str
     intent: dict[str, Any]
+    analysis_plan: list[dict[str, Any]]
+    selected_agents: list[str]
     execution_plan: list[dict[str, Any]]
     current_step: str
     completed_steps: list[str]
     pending_steps: list[str]
     tool_results: list[dict[str, Any]]
     analysis_results: dict[str, Any]
+    # V4.3 证据与结论：每条结论都能追溯到工具调用与上下文
+    evidence: list[dict[str, Any]]
+    warnings: list[str]
+    confidence: float | None
+    confidence_level: str
+    evidence_status: str
+    evidence_attempts: int
+    supplement_requested: bool
+    cross_validation: dict[str, Any]
+    specialist_reports: list[dict[str, Any]]
+    decision_review: dict[str, Any]
+    final_recommendation: dict[str, Any] | None
+    approval_required: bool
     approval_requests: list[dict[str, Any]]
     approved_actions: list[dict[str, Any]]
     execution_status: str
@@ -71,6 +155,7 @@ class AgentTaskState(TypedDict, total=False):
     # 控制
     step_count: int
     tool_call_count: int
+    retry_counts: dict[str, int]
     deadline_epoch: float | None
     created_at: str
     updated_at: str
@@ -88,6 +173,8 @@ class Limits:
     max_concurrent_tasks: int = 2
     event_buffer: int = 200
     approval_ttl_seconds: int = 600
+    max_tool_retries: int = 2
+    max_evidence_attempts: int = 1
 
     @classmethod
     def from_settings(cls) -> Limits:
@@ -100,6 +187,8 @@ class Limits:
             max_concurrent_tasks=settings.agent_max_concurrent_tasks,
             event_buffer=settings.agent_event_buffer,
             approval_ttl_seconds=settings.agent_approval_ttl_seconds,
+            max_tool_retries=settings.agent_max_tool_retries,
+            max_evidence_attempts=settings.agent_max_evidence_attempts,
         )
 
 
@@ -126,15 +215,35 @@ def new_state(
         user_id=user_id,
         save_id=save_id,
         save_generation=save_generation,
+        manager_identity={},
+        career_spell={},
+        club_identity={},
+        game_date=None,
+        game_date_source=None,
+        context_warnings=[],
         task_type=task_type,
         user_goal=user_goal,
         intent={},
+        analysis_plan=[],
+        selected_agents=[],
         execution_plan=[],
         current_step="",
         completed_steps=[],
         pending_steps=[],
         tool_results=[],
         analysis_results={},
+        evidence=[],
+        warnings=[],
+        confidence=None,
+        confidence_level=CONFIDENCE_NONE,
+        evidence_status=EVIDENCE_PENDING,
+        evidence_attempts=0,
+        supplement_requested=False,
+        cross_validation={},
+        specialist_reports=[],
+        decision_review={},
+        final_recommendation=None,
+        approval_required=False,
         approval_requests=[],
         approved_actions=[],
         execution_status=STATUS_QUEUED,
@@ -142,6 +251,7 @@ def new_state(
         final_report=None,
         step_count=0,
         tool_call_count=0,
+        retry_counts={},
         deadline_epoch=None,
         created_at=stamp,
         updated_at=stamp,

@@ -39,7 +39,9 @@ def test_agent_runtime_tables_upgrade_downgrade_upgrade(monkeypatch, tmp_path) -
     assert NEW_TABLES <= tables
     assert "alembic_version" in tables
 
-    command.downgrade(config, "-1")
+    # V3.3.3-02 性能索引迁移位于 agent runtime 之后；降级到 b8e4d1c7f2a9 的前一版，
+    # 才真正撤销本迁移新增的三张表（不依赖“head 恰好是本迁移”的假设）。
+    command.downgrade(config, "c7d2f8a41b60")
     tables = _tables(url)
     assert not (NEW_TABLES & tables)
     # 历史表必须保留：降级只能撤销本次新增。

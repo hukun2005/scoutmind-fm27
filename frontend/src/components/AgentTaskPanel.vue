@@ -16,6 +16,7 @@ import {
 } from '../api/agentTasks'
 import { useSessionStore } from '../stores/session'
 import type { AgentApproval, AgentTask, AgentTaskEvent } from '../types/agentTask'
+import { getSquadDiagnostics, type SquadDiagnosisStatus } from '../api/squadDiagnostics'
 import { displayText, formatTime } from '../utils/format'
 
 const session = useSessionStore()
@@ -26,9 +27,34 @@ const selectedId = ref<string | null>(null)
 const task = ref<AgentTask | null>(null)
 const approvals = ref<AgentApproval[]>([])
 const events = ref<AgentTaskEvent[]>([])
+const diagnosis = ref<SquadDiagnosisStatus | null>(null)
 const creating = ref(false)
 const busy = ref(false)
 const error = ref<ApiError | null>(null)
+
+const LEVEL_LABELS: Record<string, string> = {
+  none: '无',
+  low: '低',
+  medium: '中',
+  high: '高',
+}
+const EVIDENCE_LABELS: Record<string, string> = {
+  pending: '待评估',
+  sufficient: '充分',
+  insufficient: '不足',
+}
+const AGENT_STATUS_LABELS: Record<string, string> = {
+  ok: '完成',
+  partial: '部分数据',
+  unavailable: '无数据',
+  blocked: '已阻断',
+}
+const REVIEW_LABELS: Record<string, string> = {
+  ok: '通过',
+  pass: '通过',
+  warn: '需注意',
+  blocked: '已阻断',
+}
 
 const ACTIVE = new Set(['queued', 'running', 'waiting_approval', 'paused'])
 const STATUS_LABELS: Record<string, string> = {
@@ -79,6 +105,56 @@ const timeline = computed(() =>
     .map((item) => ({ seq: item.seq, text: describe(item), created_at: item.created_at })),
 )
 const citations = computed(() => task.value?.report?.citations ?? [])
+const orchestrator = computed(() => task.value?.report?.orchestrator ?? null)
+const specialists = computed(() => orchestrator.value?.specialists ?? [])
+const decisionReview = computed(() => orchestrator.value?.decision_review ?? null)
+const orchestratorWarnings = computed(() => orchestrator.value?.warnings ?? [])
+const clubLabel = computed(() => orchestrator.value?.club_identity?.name ?? '未确认')
+const spellLabel = computed(() => {
+  const spell = orchestrator.value?.career_spell
+  if (!spell) return '经理任期：未建立'
+  const manager = spell.manager_status === 'known' ? displayText(spell.manager_name) : '经理未知'
+  const state = spell.is_current ? '' : '（已结束）'
+  return `${displayText(spell.club_name)} · ${manager}${state}`
+})
+
+function levelLabel(level: string | null | undefined): string {
+  return LEVEL_LABELS[level ?? ''] ?? displayText(level)
+}
+
+function evidenceLabel(status: string | null | undefined): string {
+  return EVIDENCE_LABELS[status ?? ''] ?? displayText(status)
+}
+
+function agentStatusLabel(status: string | null | undefined): string {
+  return AGENT_STATUS_LABELS[status ?? ''] ?? displayText(status)
+}
+
+function agentTagType(status: string | null | undefined): 'success' | 'warning' | 'info' | 'danger' {
+  if (status === 'ok') return 'success'
+  if (status === 'partial') return 'warning'
+  if (status === 'blocked') return 'danger'
+  return 'info'
+}
+
+function reviewLabel(status: string | null | undefined): string {
+  return REVIEW_LABELS[status ?? ''] ?? displayText(status)
+}
+
+function diagnosisLabel(): string {
+  const current = diagnosis.value
+  if (!current) return ''
+  if (!current.has_baseline) return '阵容诊断：尚未建立基线'
+  return `阵容诊断：上次分析 ${formatTime(current.last_analyzed_at)} · ${current.reason}`
+}
+
+async function loadDiagnosis(): Promise<void> {
+  try {
+    diagnosis.value = (await getSquadDiagnostics()).status
+  } catch {
+    diagnosis.value = null
+  }
+}
 
 function statusLabel(status: string | null | undefined): string {
   if (!status) return '未知'
@@ -235,6 +311,7 @@ watch(
     approvals.value = []
     tasks.value = []
     void loadTasks()
+    void loadDiagnosis()
   },
 )
 
@@ -242,6 +319,7 @@ let timer: number | null = null
 
 onMounted(() => {
   void loadTasks()
+  void loadDiagnosis()
   timer = window.setInterval(() => {
     if (isActive.value) void refreshAll()
   }, 2500)
@@ -308,6 +386,9 @@ onUnmounted(() => {
         data-testid="agent-task-progress"
       />
       <p v-if="task.current_step" class="sm-text-2xs sm-text-faint">当前步骤：{{ task.current_step }}</p>
+      <p v-if="diagnosis" class="sm-text-2xs sm-text-faint" data-testid="agent-task-diagnosis">
+        {{ diagnosisLabel() }}
+      </p>
 
       <ol v-if="timeline.length > 0" class="task-timeline">
         <li v-for="item in timeline" :key="item.seq" class="task-timeline__item">
@@ -376,6 +457,34 @@ onUnmounted(() => {
               <span class="sm-mono">{{ toolLabel(citation.tool) }}</span>
               <span class="sm-text-2xs sm-text-faint">{{ citation.summary }}</span>
             </li>
+          </ul>
+        </div>
+        <div v-if="orchestrator" class="task-director" data-testid="agent-task-orchestrator">
+          <span class="sm-label">导演视图</span>
+          <div class="task-director__meta">
+            <el-tag size="small" effect="plain">置信度 {{ levelLabel(orchestrator.confidence_level) }}</el-tag>
+            <el-tag size="small" effect="plain">证据 {{ evidenceLabel(orchestrator.evidence_status) }}</el-tag>
+            <span class="sm-text-2xs sm-text-faint">俱乐部：{{ clubLabel }}</span>
+            <span class="sm-text-2xs sm-text-faint">{{ spellLabel }}</span>
+          </div>
+          <ul v-if="specialists.length > 0" class="task-director__agents">
+            <li v-for="agent in specialists" :key="agent.agent">
+              <span class="sm-mono">{{ agent.label || agent.agent }}</span>
+              <el-tag size="small" :type="agentTagType(agent.status)">{{ agentStatusLabel(agent.status) }}</el-tag>
+              <span v-if="agent.gaps && agent.gaps.length > 0" class="sm-text-2xs sm-text-faint">
+                {{ agent.gaps[0] }}
+              </span>
+            </li>
+          </ul>
+          <p v-if="decisionReview" class="sm-text-2xs sm-text-faint">
+            决策复盘：{{ reviewLabel(decisionReview.status) }}
+            <span v-if="decisionReview.conflicts && decisionReview.conflicts.length > 0">
+              · 冲突 {{ decisionReview.conflicts.length }} 项
+            </span>
+            <span v-if="decisionReview.confidence_cap"> · 置信度上限 {{ levelLabel(decisionReview.confidence_cap) }}</span>
+          </p>
+          <ul v-if="orchestratorWarnings.length > 0" class="task-director__warnings">
+            <li v-for="(warning, index) in orchestratorWarnings" :key="index" class="sm-text-2xs">{{ warning }}</li>
           </ul>
         </div>
         <el-collapse class="task-report__diag">
@@ -541,6 +650,48 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: var(--sm-space-2);
   align-items: baseline;
+}
+
+.task-director {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-2);
+  padding: var(--sm-space-2) var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-md);
+  background: rgba(34, 211, 238, 0.04);
+}
+
+.task-director__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sm-space-2);
+  align-items: center;
+}
+
+.task-director__agents {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-director__agents li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sm-space-2);
+  align-items: baseline;
+}
+
+.task-director__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-left: var(--sm-space-4);
+  color: var(--sm-warn);
 }
 
 .task-diag {

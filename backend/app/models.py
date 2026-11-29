@@ -2085,3 +2085,102 @@ class TransferLearningActivity(TimestampMixin, Base):
     event_id: Mapped[int | None] = mapped_column(ForeignKey("transfer_learning_events.id"))
     club_id: Mapped[int | None] = mapped_column(ForeignKey("clubs.id"))
 
+
+class SquadDiagnostic(TimestampMixin, Base):
+    """V4.3 Phase 4：阵容诊断快照。
+
+    每次导入/日期推进等触发只写入一条快照；``inputs_json`` 记录本次参与计算的信号指纹，
+    ``payload_json`` 是完整诊断，``changes_json`` 是与上一条快照的差异（首次为 ``None``）。
+    同一存档同一指纹重复触发不会写新行，避免「每次全量重算」。
+    """
+
+    __tablename__ = "squad_diagnostics"
+    __table_args__ = (
+        Index("ix_squad_diagnostics_save_time", "fm_save_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    trigger: Mapped[str] = mapped_column(String(32), nullable=False)
+    season: Mapped[str | None] = mapped_column(String(16))
+    game_date: Mapped[date | None] = mapped_column(Date)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    confidence: Mapped[str] = mapped_column(String(16), nullable=False)
+    algorithm_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    inputs_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    changes_json: Mapped[str | None] = mapped_column(Text)
+
+
+class ManagerCareerSpell(TimestampMixin, Base):
+    """V4.3 Phase 5：经理任期（一次「执教某俱乐部」的连续区间）。
+
+    同一存档可出现多段：A→B→A 是三个区间，旧区间只关闭、绝不被新俱乐部覆盖。
+    ``manager_name`` 为空表示 Reader 没有提供经理身份，``manager_status='unknown'``：
+    依赖经理身份的归因结论必须标记 BLOCKED，绝不按俱乐部名称或存档名推断姓名。
+    """
+
+    __tablename__ = "manager_career_spells"
+    __table_args__ = (
+        Index("ix_manager_spells_save_time", "fm_save_id", "start_observed_at"),
+        Index("ix_manager_spells_save_current", "fm_save_id", "is_current"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    # 故意不加外键：与 fm_saves.user_club_id 相同，历史区间允许俱乐部行缺失时保留原始标识。
+    club_id: Mapped[int | None] = mapped_column(Integer)
+    club_uid: Mapped[str | None] = mapped_column(String(64))
+    club_name: Mapped[str | None] = mapped_column(String(128))
+    manager_name: Mapped[str | None] = mapped_column(String(128))
+    manager_status: Mapped[str] = mapped_column(String(16), default="unknown", nullable=False)
+    season: Mapped[str | None] = mapped_column(String(16))
+    start_game_date: Mapped[date | None] = mapped_column(Date)
+    end_game_date: Mapped[date | None] = mapped_column(Date)
+    start_observed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    end_observed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    source: Mapped[str] = mapped_column(String(24), default="import", nullable=False)
+    confidence: Mapped[str] = mapped_column(String(16), default="none", nullable=False)
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class DecisionRecord(TimestampMixin, Base):
+    """V4.3 Phase 6：AI 建议 → 用户采纳 → 真实结果 的追踪记录。
+
+    一条记录只描述一次建议及其后续真实结果；同一任务/主体/动作由 ``dedupe_key`` 保证幂等。
+    ``outcome`` 只写用户确认的真实结果，缺失保持 NULL；成交金额未知时绝不补 0。
+    结论可回溯到当时的经理区间（``career_spell_id``），旧俱乐部任期内的建议不能被当作当前建议采纳。
+    """
+
+    __tablename__ = "decision_records"
+    __table_args__ = (
+        UniqueConstraint("dedupe_key", name="uq_decision_records_dedupe"),
+        Index("ix_decision_records_save_created", "fm_save_id", "created_at"),
+        Index("ix_decision_records_save_status", "fm_save_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    task_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    conversation_id: Mapped[int | None] = mapped_column(Integer)
+    career_spell_id: Mapped[int | None] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(32), default="general", nullable=False)
+    subject_type: Mapped[str] = mapped_column(String(16), default="general", nullable=False)
+    subject_id: Mapped[int | None] = mapped_column(Integer)
+    subject_name: Mapped[str | None] = mapped_column(String(128))
+    direction: Mapped[str | None] = mapped_column(String(8))
+    action: Mapped[str | None] = mapped_column(String(32))
+    confidence: Mapped[str | None] = mapped_column(String(16))
+    recommendation_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="proposed", nullable=False)
+    outcome: Mapped[str | None] = mapped_column(String(16))
+    outcome_amount: Mapped[float | None] = mapped_column(Float)
+    feedback_id: Mapped[int | None] = mapped_column(ForeignKey("transfer_feedback.id"))
+    note: Mapped[str | None] = mapped_column(String(256))
+    adopted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    outcome_at: Mapped[datetime | None] = mapped_column(DateTime)
+    source: Mapped[str] = mapped_column(String(24), default="agent", nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+

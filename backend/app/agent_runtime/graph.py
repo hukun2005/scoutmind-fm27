@@ -23,11 +23,15 @@ def build_graph(nodes: AgentNodes, checkpointer: Any = None):
 
     builder = StateGraph(AgentTaskState)
     builder.add_node("validate_scope", nodes.validate_scope)
+    builder.add_node("load_context", nodes.load_context)
     builder.add_node("classify", nodes.classify)
     builder.add_node("plan", nodes.plan)
     builder.add_node("validate_plan", nodes.validate_plan)
     builder.add_node("execute_step", nodes.execute_step)
     builder.add_node("review_results", nodes.review_results)
+    builder.add_node("assess_evidence", nodes.assess_evidence)
+    builder.add_node("cross_validate", nodes.cross_validate)
+    builder.add_node("specialist_analysis", nodes.specialist_analysis)
     builder.add_node("request_approval", nodes.request_approval)
     builder.add_node("apply_approved", nodes.apply_approved)
     builder.add_node("finalize_report", nodes.finalize_report)
@@ -35,12 +39,15 @@ def build_graph(nodes: AgentNodes, checkpointer: Any = None):
 
     builder.add_edge(START, "validate_scope")
     builder.add_conditional_edges(
-        "validate_scope", nodes.route_after_scope, {"classify": "classify", "fail": "fail"}
+        "validate_scope", nodes.route_after_scope, {"load_context": "load_context", "fail": "fail"}
     )
+    builder.add_edge("load_context", "classify")
     builder.add_edge("classify", "plan")
     builder.add_conditional_edges("plan", nodes.route_after_plan, {"validate_plan": "validate_plan", "fail": "fail"})
     builder.add_conditional_edges(
-        "validate_plan", nodes.route_after_validate_plan, {"review_results": "review_results", "fail": "fail"}
+        "validate_plan",
+        nodes.route_after_validate_plan,
+        {"review_results": "review_results", "cross_validate": "cross_validate", "fail": "fail"},
     )
     builder.add_edge("execute_step", "review_results")
     builder.add_conditional_edges(
@@ -49,11 +56,22 @@ def build_graph(nodes: AgentNodes, checkpointer: Any = None):
         {
             "continue": "execute_step",
             "approval_required": "request_approval",
-            "report_ready": "finalize_report",
+            "assess": "assess_evidence",
             "fail": "fail",
             "cancelled": END,
         },
     )
+    builder.add_conditional_edges(
+        "assess_evidence",
+        nodes.route_after_assess,
+        {"supplement": "plan", "cross_validate": "cross_validate", "fail": "fail"},
+    )
+    builder.add_conditional_edges(
+        "cross_validate",
+        nodes.route_after_cross,
+        {"specialist_analysis": "specialist_analysis", "fail": "fail"},
+    )
+    builder.add_edge("specialist_analysis", "finalize_report")
     builder.add_conditional_edges(
         "request_approval",
         nodes.route_after_approval,

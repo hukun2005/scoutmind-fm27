@@ -18,7 +18,7 @@ NEW_REVISION = "b1f4d7e82c90"
 # c7d2f8a41b60 (V3.3.2-08 在线学习) -> b8e4d1c7f2a9 (V3.3.3-01 Agent Runtime)
 # -> c4d5e6f7a8b9 (V3.3.3-02 性能索引)，故 ``upgrade head`` 落在这里。
 # 该常量与 alembic 实际 head 的一致性由 ``test_v421_migration_head_sync.py`` 守卫。
-HEAD_REVISION = "c4d5e6f7a8b9"
+HEAD_REVISION = "f7a8b9c0d1e2"
 
 
 def _alembic(database_url: str, *args: str) -> None:

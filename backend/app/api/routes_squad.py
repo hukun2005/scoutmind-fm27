@@ -22,6 +22,13 @@ from ..analytics.squad import (
 from ..db import get_db
 from ..models import FmSave, TacticalProfile
 from ..schemas import SquadWeights, TacticalProfileUpdate
+from ..services.manager_career import career_history, career_status, current_spell, sync_career
+from ..services.squad_diagnostics import (
+    capture_diagnostic,
+    diagnosis_history,
+    diagnosis_status,
+    latest_diagnostic,
+)
 from ..utils import iso, utcnow
 from .deps import get_active_save
 
@@ -77,6 +84,75 @@ def depth(
         "squad_size": len(players),
         "missing_position": sum(int(row["count"]) for row in rows if row["slot"] == "UNKNOWN"),
     }
+
+
+@router.get("/squad/diagnostics")
+def diagnostics(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """最新诊断快照 + 是否过期 + 变化摘要（用户可见的「上次分析」信息）。"""
+    target = save_id or save.id
+    return {"status": diagnosis_status(db, target), "latest": latest_diagnostic(db, target)}
+
+
+@router.post("/squad/diagnostics/capture")
+def diagnostics_capture(
+    trigger: str = Query(default="manual", description="manual/import/game_date_change/tactic_change/..."),
+    force: bool = Query(default=False),
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """捕获一次诊断；输入未变化时不会写新快照。"""
+    target = save_id or save.id
+    result = capture_diagnostic(db, target, trigger=trigger, force=force)
+    db.commit()
+    return result
+
+
+@router.get("/squad/diagnostics/history")
+def diagnostics_history(
+    save_id: int | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    target = save_id or save.id
+    items = diagnosis_history(db, target, limit)
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/squad/career")
+def career(
+    save_id: int | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """经理任期区间、当前俱乐部与身份是否可归因（UNKNOWN → blocked）。"""
+    target = save_id or save.id
+    return {
+        "status": career_status(db, target),
+        "current": current_spell(db, target),
+        "history": career_history(db, target, limit),
+    }
+
+
+@router.post("/squad/career/sync")
+def career_sync(
+    trigger: str = Query(default="manual", description="manual/import/club_switch/..."),
+    manager_name: str | None = Query(default=None, description="用户显式提供的经理名；留空则沿用真实证据"),
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """同步一次经理任期；同一俱乐部不会新增区间。"""
+    target = save_id or save.id
+    result = sync_career(db, target, trigger=trigger, manager_name=manager_name)
+    db.commit()
+    return result
 
 
 @router.get("/squad/contracts")

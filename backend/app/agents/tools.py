@@ -21,6 +21,7 @@ from ..analytics.transfers import (
     transfer_price_stats,
 )
 from ..analytics.valuation import estimate_value
+from ..services.market_knowledge import market_baseline
 
 
 @dataclass
@@ -137,6 +138,26 @@ def get_transfer_price_stats(session: Session, save_id: int, criteria: dict[str,
         stats,
         str(summary),
         warnings=list(stats.get("warnings", [])),
+    )
+
+
+def get_market_baseline(session: Session, save_id: int, criteria: dict[str, object] | None = None) -> ToolCall:
+    """``get_market_baseline`` — 跨赛季/跨存档市场基准（只读历史成交，不是当前报价）。"""
+    data = criteria or {}
+    market = market_baseline(session, save_id, data)
+    if market["sample_size"]:
+        summary = (
+            f"{market['sample_size']} 笔{market['baseline_label']}成交，中位数 {_money(market['median'])}"
+            "（参考，不是报价）"
+        )
+    else:
+        summary = "历史市场没有可用成交样本"
+    return ToolCall(
+        "get_market_baseline",
+        {**data},
+        market,
+        str(summary),
+        warnings=list(market.get("warnings", [])),
     )
 
 

@@ -20,10 +20,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import (
+    FmSave,
     PlayerInstance,
     PlayerObservationCanonical,
     PlayerObservationCanonicalAction,
     PlayerSnapshot,
+    SquadAssignment,
     TacticalProfile,
     Transfer,
 )
@@ -47,7 +49,10 @@ def data_revision(session: Session, save_id: int) -> tuple[Any, ...]:
     transfer_id = session.scalar(select(func.max(Transfer.id)))
     canonical_id = session.scalar(select(func.max(PlayerObservationCanonical.id)))
     canonical_action_id = session.scalar(select(func.max(PlayerObservationCanonicalAction.id)))
+    assignment_id = session.scalar(select(func.max(SquadAssignment.id)))
     profile_updated = session.scalar(select(func.max(TacticalProfile.updated_at)))
+    # 执教俱乐部与阵容名单也参与版本：切换俱乐部/导入 CSV 名单后，阵容缓存必须立即失效。
+    user_club_id = session.scalar(select(FmSave.user_club_id).where(FmSave.id == save_id))
     return (
         save_id,
         int(snapshot_id or 0),
@@ -55,6 +60,8 @@ def data_revision(session: Session, save_id: int) -> tuple[Any, ...]:
         int(transfer_id or 0),
         int(canonical_id or 0),
         int(canonical_action_id or 0),
+        int(assignment_id or 0),
+        int(user_club_id or 0),
         iso(profile_updated) if profile_updated is not None else "",
     )
 
