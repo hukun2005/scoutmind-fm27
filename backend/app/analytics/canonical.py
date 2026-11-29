@@ -115,8 +115,12 @@ def _assemble(
     pending = len(raw_dates - covered)
     legacy = False
     if not canonicals and legacy_if_missing:
-        # Explicit legacy mode: hand the raw rows to the caller's existing de-duplication logic.
-        selected = rows
+        # Explicit legacy mode: hand the caller the raw rows, but keep one observation per game
+        # date (last wins). Same-day rescans are duplicates, not growth points.
+        last_by_date: dict[date, PlayerSnapshot] = {}
+        for row in rows:
+            last_by_date[row.game_date or row.observed_at.date()] = row
+        selected = [last_by_date[key] for key in sorted(last_by_date)]
         legacy = True
         pending = len(raw_dates)
     return selected, {

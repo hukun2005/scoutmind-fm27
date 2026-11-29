@@ -623,7 +623,9 @@ def _target_profile(session: Session, instance: PlayerInstance) -> dict[str, obj
         if snapshot is not None:
             reference_date = snapshot.game_date or snapshot.observed_at.date()
         else:
-            reference_date = date.today()
+            from ..services import game_clock
+
+            reference_date = game_clock.reference_date(session, instance.fm_save_id)
         age = reference_date.year - instance.player.birth_date.year
     return {
         "instance_id": instance.id,

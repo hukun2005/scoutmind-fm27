@@ -1447,12 +1447,17 @@ def _completeness(record: PlayerRecord) -> float:
 
 
 def _age(record: PlayerRecord, game_date: object) -> int | None:
-    """Reported age wins over a derived one: a source that knows the age is not second-guessed from a birth year."""
+    """Reported age wins over a derived one: a source that knows the age is not second-guessed from a birth year.
+
+    没有游戏日期时不做推导：用电脑系统日期算年龄会把现实时间混进游戏数据，未知年龄保持 NULL。
+    """
     if record.age is not None:
         return record.age
     if record.birth_date is None:
         return None
-    reference = game_date if hasattr(game_date, "year") else utcnow().date()
+    reference = game_date if isinstance(game_date, date) else None
+    if reference is None:
+        return None
     years = reference.year - record.birth_date.year
     if (reference.month, reference.day) < (record.birth_date.month, record.birth_date.day):
         years -= 1

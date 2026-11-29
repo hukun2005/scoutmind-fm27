@@ -210,9 +210,14 @@ def _has_canonical_rows(session: Session, save_id: int) -> bool:
 
 
 def _legacy_snapshot_counts(session: Session, save_id: int, has_canonical: bool) -> dict[int, int]:
-    """Players with at least two raw snapshots and no canonical rows (legacy fallback)."""
+    """Players with at least two distinct game dates and no canonical rows (legacy fallback).
+
+    Same-day rescans are one observation, so the count is over distinct dates rather than rows;
+    otherwise two scans on the same game day would look like a growth timeline.
+    """
+    snapshot_date = _snapshot_date_expr()
     stmt = (
-        select(PlayerSnapshot.player_instance_id, func.count())
+        select(PlayerSnapshot.player_instance_id, func.count(func.distinct(snapshot_date)))
         .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
         .where(PlayerInstance.fm_save_id == save_id)
     )
@@ -225,7 +230,9 @@ def _legacy_snapshot_counts(session: Session, save_id: int, has_canonical: bool)
                 )
             )
         )
-    stmt = stmt.group_by(PlayerSnapshot.player_instance_id).having(func.count() >= 2)
+    stmt = stmt.group_by(PlayerSnapshot.player_instance_id).having(
+        func.count(func.distinct(snapshot_date)) >= 2
+    )
     return {int(instance_id): int(count) for instance_id, count in session.execute(stmt)}
 
 
@@ -297,11 +304,15 @@ def _board_overall_rates(
             .where(PlayerInstance.fm_save_id == save_id)
             .order_by(PlayerSnapshot.player_instance_id, PlayerSnapshot.observed_at, PlayerSnapshot.id)
         )
+        # 同一游戏日只保留最后一次观测：重复扫描是同一观测点，不是成长点。
+        legacy_series: dict[int, dict[str, object]] = {}
         for instance_id, observed, ca in rows:
             iid = int(instance_id)
             if iid not in legacy_ids:
                 continue
-            series.setdefault(iid, []).append((_date_text(observed), ca))
+            legacy_series.setdefault(iid, {})[_date_text(observed)] = ca
+        for iid, points in legacy_series.items():
+            series[iid] = sorted(points.items())
 
     return {iid: _overall_rate(series.get(iid, [])) for iid in candidates}
 
@@ -317,7 +328,7 @@ def _development_board_uncached(
     eligible = set(canonical_counts) | set(legacy_counts)
 
     if not eligible:
-        return _empty_board(min_age)
+        return _empty_board(session, save_id, min_age)
 
     if min_age is not None:
         latest_age = _latest_raw_ages(session, save_id, eligible)
@@ -330,7 +341,7 @@ def _development_board_uncached(
         candidates = sorted(eligible)
 
     if not candidates:
-        return _empty_board(min_age)
+        return _empty_board(session, save_id, min_age)
 
     canonical_ids = {iid for iid in candidates if iid in canonical_counts}
     legacy_ids = {iid for iid in candidates if iid in legacy_counts and iid not in canonical_counts}
@@ -395,13 +406,19 @@ def _development_board_uncached(
     }
 
 
-def _empty_board(min_age: int | None) -> dict[str, object]:
+def _empty_board(session: Session, save_id: int, min_age: int | None) -> dict[str, object]:
+    """空榜单必须说明原因：区分“没有快照”“只有一个游戏日期”“canonical 冲突”等。"""
+    from .history_pipeline import diagnose_empty
+
+    diagnosis = diagnose_empty(session, save_id)
     return {
         "items": [],
         "total": 0,
         "min_age": min_age,
         "algorithm_version": ALGORITHM_VERSION,
         "note": _BOARD_NOTE,
+        "empty_reason": {"code": diagnosis["code"], "message": diagnosis["message"]},
+        "pipeline": diagnosis["layers"],
     }
 
 

@@ -106,4 +106,6 @@ export interface DevelopmentBoard {
   min_age: number | null
   algorithm_version: string
   note: string
+  /** Present when the board is empty: why no player has a usable growth timeline. */
+  empty_reason?: { code: string; message: string } | null
 }

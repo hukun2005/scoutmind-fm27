@@ -14,8 +14,6 @@ instalment plan, an add-on clause, an unfinished deal and a cancelled deal are n
 
 from __future__ import annotations
 
-from datetime import date
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -785,8 +783,3 @@ def position_group_of_transfer(session: Session, transfer: Transfer) -> str | No
         return None
     instance = session.get(PlayerInstance, transfer.player_instance_id)
     return position_group(instance.position) if instance else None
-
-
-def today() -> date:
-    """Reference date helper kept here so callers do not each import ``date``."""
-    return date.today()

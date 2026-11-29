@@ -27,7 +27,7 @@ from ..models import (
     TransferOpportunity,
 )
 from ..utils import iso, utcnow
-from . import club_linkage, query_cache
+from . import club_linkage, game_clock, query_cache
 
 ACTIVE_TASK_STATUSES = ("PENDING", "RUNNING", "CANCELLING")
 SCAN_TYPES = ("FULL_SCAN", "INCREMENTAL_SCAN", "RECOVERY_SCAN")
@@ -293,11 +293,13 @@ def data_health(db: Session, save: FmSave) -> dict[str, Any]:
         else:
             level, label = "ok", "正常"
 
+    clock = game_clock.resolve(db, save.id)
     return {
         "save": {
             "id": save.id,
             "name": save.name,
-            "game_date": None,
+            "game_date": clock.game_date.isoformat() if clock.game_date else None,
+            "game_clock": clock.payload(),
         },
         "players": {
             "count": player_count,

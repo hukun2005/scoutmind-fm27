@@ -37,6 +37,7 @@ from ..models import (
     RecruitmentShortlistItem,
     Transfer,
 )
+from ..services import game_clock
 from ..utils import iso, utcnow
 from .players import latest_snapshot_subquery
 from .scoring import score_attributes
@@ -316,14 +317,18 @@ def player_score(
     target = next((item for item in pool if item.instance_id == instance_id), None)
     if target is None:
         raise ValueError("player instance not found in this save")
-    return _score_candidate(session, target, pool, build_score_context(session, pool))
+    reference = game_clock.reference_date(session, save_id)
+    return _score_candidate(session, target, pool, build_score_context(session, pool), reference)
 
 
 def compare_players(session: Session, save_id: int, instance_ids: list[int]) -> dict[str, object]:
     """Score several players with the same weights so the comparison is apples to apples."""
     pool = candidate_pool(session, save_id)
     context = build_score_context(session, pool)
-    items = [_score_candidate(session, item, pool, context) for item in pool if item.instance_id in set(instance_ids)]
+    reference = game_clock.reference_date(session, save_id)
+    items = [
+        _score_candidate(session, item, pool, context, reference) for item in pool if item.instance_id in set(instance_ids)
+    ]
     items.sort(key=lambda row: -(row["score"] or 0))
     shared = _shared_dimensions(items)
     return {
@@ -363,6 +368,7 @@ def search_recruitment(
         positions=slot_codes,
     )
     context = build_score_context(session, pool)
+    reference = game_clock.reference_date(session, save_id)
     own_club = _own_club_id(session, save_id)
     scored: list[dict[str, object]] = []
     for item in pool:
@@ -378,7 +384,7 @@ def search_recruitment(
             continue
         if max_wage is not None and (item.wage is None or item.wage > max_wage):
             continue
-        result = _score_candidate(session, item, pool, context)
+        result = _score_candidate(session, item, pool, context, reference)
         if min_score is not None and (result["score"] is None or float(result["score"]) < min_score):
             continue
         scored.append(result)
@@ -426,6 +432,7 @@ def hidden_value(
     user_league_rank = _league_rank(_own_league(session, save_id))
     peers_value = _value_percentiles(pool)
     has_attributes = _attributes_present(session, save_id)
+    reference = game_clock.reference_date(session, save_id)
     if has_attributes:
         _attach_fit_attributes(session, pool, peers_value, slot=slot)
     hits: list[dict[str, object]] = []
@@ -454,7 +461,7 @@ def hidden_value(
                 continue
             if own_club is not None and item.club_id == own_club:
                 continue
-            hit = _apply_rule(key, item, squad_ca, user_league_rank, peers_value)
+            hit = _apply_rule(key, item, squad_ca, user_league_rank, peers_value, reference)
             if hit is not None:
                 hits.append(hit)
 
@@ -632,6 +639,7 @@ def _score_candidate(
     target: Candidate,
     pool: list[Candidate],
     context: ScoreContext | None = None,
+    reference: date | None = None,
 ) -> dict[str, object]:
     group = target.position_group or "MF"
     weights = DIMENSION_WEIGHTS.get(group, DIMENSION_WEIGHTS["MF"])
@@ -676,7 +684,7 @@ def _score_candidate(
             "coverage": attribute_result["coverage"] if attribute_result else None,
         },
         "strengths": strengths,
-        "risks": _risks(target, score),
+        "risks": _risks(target, score, reference),
         "cost_estimate": {
             "market_value": target.market_value,
             "wage": target.wage,
@@ -940,11 +948,12 @@ def _apply_rule(
     squad_ca: float,
     user_league_rank: int,
     value_percentiles: dict[int, float],
+    reference: date | None = None,
 ) -> dict[str, object] | None:
     if key == "contract_expiring":
         if item.contract_end is None:
             return None
-        months = _months_until(item.contract_end)
+        months = _months_until(item.contract_end, reference)
         if months is None or months > 12:
             return None
         # 真实存档的合同日期可能早于今天：这时不能写成「-2 个月后到期」，要明确说已到期。
@@ -1089,10 +1098,10 @@ def _grade(score: float | None, available_weight: float) -> tuple[str, str]:
     return "D", "不建议"
 
 
-def _risks(target: Candidate, score: float | None) -> list[str]:
+def _risks(target: Candidate, score: float | None, reference: date | None = None) -> list[str]:
     risks: list[str] = []
     if target.contract_end is not None:
-        months = _months_until(target.contract_end)
+        months = _months_until(target.contract_end, reference)
         if months is not None and months <= 6:
             risks.append(f"合同仅剩 {months} 个月，续约与转会费都存在不确定性")
     if target.age is None:
@@ -1228,9 +1237,14 @@ def _league_rank(league: str | None) -> int | None:
     return LEAGUE_RANK.get(league or "")
 
 
-def _months_until(target: date) -> int | None:
-    today = date.today()
-    return (target.year - today.year) * 12 + (target.month - today.month)
+def _months_until(target: date, reference: date | None = None) -> int | None:
+    """合同剩余月数。``reference`` 必须是存档游戏日期；没有可信游戏日期时返回 None（未知）。
+
+    调用方（评分/引援规则）会传入 ``save_game_clock`` 解析出的游戏日期；这里不再读取电脑系统日期。
+    """
+    if reference is None:
+        return None
+    return (target.year - reference.year) * 12 + (target.month - reference.month)
 
 
 def _percentile(sorted_values: list[float], value: float) -> float:

@@ -940,13 +940,10 @@ def _median(values: list[float]) -> float:
 
 
 def _reference_date(session: Session, save_id: int) -> date:
-    """Reference date for contract buckets: the newest game date of the save, else today."""
-    newest = session.scalar(
-        select(func.max(PlayerSnapshot.game_date))
-        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
-        .where(PlayerInstance.fm_save_id == save_id, PlayerSnapshot.game_date.is_not(None))
-    )
-    return newest or date.today()
+    """Reference date for contract buckets: the save's game date (see ``services.game_clock``)."""
+    from ..services import game_clock
+
+    return game_clock.reference_date(session, save_id)
 
 
 def _attributes_by_snapshot(session: Session, snapshot_ids: list[int]) -> dict[int, dict[str, float]]:

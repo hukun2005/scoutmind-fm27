@@ -3,14 +3,14 @@
  */
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import type { EChartsOption } from 'echarts'
 import { asApiError, type ApiError } from '../api/client'
 import { getDevelopmentBoard, getGrowthProfile } from '../api/development'
 import { getDataTrust } from '../api/trust'
 import ChartCard from '../components/ChartCard.vue'
 import DataTable from '../components/DataTable.vue'
-import EChart from '../components/EChart.vue'
+const EChart = defineAsyncComponent(() => import('../components/EChart.vue'))
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
@@ -203,7 +203,7 @@ const sampleWindow = computed(() => {
 
 /** Compact counters above the table. Counts are marked as the loaded page, not the whole save. */
 const summaryStats = computed(() => [
-  { label: '可分析球员', value: `${formatInt(boardTotal.value)} 名`, hint: `至少 2 个快照 · 年龄 ≤ ${minAge.value}` },
+  { label: '可分析球员', value: `${formatInt(boardTotal.value)} 名`, hint: `至少 2 个游戏日期 · 年龄 ≤ ${minAge.value}` },
   { label: '成长中', value: `${formatInt(growingRows.value.length)} 名`, hint: '当前展示行内' },
   { label: '停滞 / 下滑', value: `${formatInt(stalledRows.value.length)} 名`, hint: '当前展示行内' },
   { label: '21 岁以下重点', value: `${formatInt(focusRows.value.length)} 名`, hint: '潜力判断为达标或接近' },
@@ -218,7 +218,7 @@ const insights = computed<InsightItem[]>(() => {
   const items: InsightItem[] = []
   items.push({
     label: '覆盖与规模',
-    text: `共 ${formatInt(boardTotal.value)} 名球员至少有 2 个快照（年龄 ≤ ${minAge.value} 岁），当前展示成长最快的前 ${formatInt(board.value.length)} 名；样本时间窗 ${sampleWindow.value}（选中球员）。`,
+    text: `共 ${formatInt(boardTotal.value)} 名球员在两个以上游戏日期有观测（年龄 ≤ ${minAge.value} 岁），当前展示成长最快的前 ${formatInt(board.value.length)} 名；样本时间窗 ${sampleWindow.value}（选中球员）。`,
   })
   items.push({
     label: '成长最快',
@@ -263,9 +263,17 @@ const insights = computed<InsightItem[]>(() => {
 /** Facts shown when the board has no analysable players; never fabricates a snapshot count. */
 const emptyFacts = computed(() => [
   { label: '可分析球员', value: `${formatInt(boardTotal.value)} 名` },
-  { label: '快照要求', value: '同一球员至少 2 个时间点' },
+  { label: '快照要求', value: '同一球员至少 2 个游戏日期' },
   { label: '当前年龄上限', value: `≤ ${minAge.value} 岁` },
 ])
+
+/** Backend-provided reason when the board is empty (single game date, no snapshots, …). */
+const boardReason = ref<{ code: string; message: string } | null>(null)
+const emptyDescription = computed(
+  () =>
+    boardReason.value?.message ??
+    '成长速率需要同一球员在两个以上游戏日期的真实快照；同一游戏日的重复扫描只算一个观测点，不会生成成长结论。',
+)
 
 /** Request guards: a stale response must not overwrite a newer board/profile. */
 let boardSeq = 0
@@ -281,6 +289,7 @@ async function loadBoard(): Promise<void> {
     if (seq !== boardSeq) return
     board.value = result.items ?? []
     boardTotal.value = result.total ?? board.value.length
+    boardReason.value = result.empty_reason ?? null
     algorithmVersion.value = result.algorithm_version ?? ''
     if (selectedId.value === null && board.value.length > 0) {
       await select(board.value[0].player.instance_id)
@@ -388,7 +397,7 @@ onMounted(() => {
           <EmptyState
             variant="insufficient"
             title="还没有可分析的成长样本"
-            description="成长速率需要同一球员在两个以上时间点的真实快照；只有一次扫描时不会生成成长结论，也不会用能力值推算。"
+            :description="emptyDescription"
             :facts="emptyFacts"
             next-step="在「游戏数据」同步带时间点的扫描；已有快照但样本偏少时，可放宽上方年龄上限后重试。"
           >
