@@ -20,9 +20,13 @@ STATUS_PAUSED = "paused"
 STATUS_COMPLETED = "completed"
 STATUS_FAILED = "failed"
 STATUS_CANCELLED = "cancelled"
+#: V4.3.2：任务绑定的俱乐部上下文已失效（切换俱乐部/任期/存档代次），结果保留为历史但不作为当前结论。
+STATUS_STALE_CONTEXT = "stale_context"
 
 ACTIVE_STATUSES = frozenset({STATUS_QUEUED, STATUS_RUNNING, STATUS_WAITING_APPROVAL, STATUS_PAUSED})
-TERMINAL_STATUSES = frozenset({STATUS_COMPLETED, STATUS_FAILED, STATUS_CANCELLED})
+TERMINAL_STATUSES = frozenset({STATUS_COMPLETED, STATUS_FAILED, STATUS_CANCELLED, STATUS_STALE_CONTEXT})
+#: 需要结束图的失败类状态；``stale_context`` 与 ``failed`` 一样跳转到 fail 节点。
+FAILURE_STATUSES = frozenset({STATUS_FAILED, STATUS_STALE_CONTEXT})
 
 #: 证据充分性（V4.3）：由 ``assess_evidence`` 节点写入，驱动「补充数据或重新分析」条件边。
 EVIDENCE_PENDING = "pending"

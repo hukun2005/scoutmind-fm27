@@ -10,8 +10,8 @@
 
 | 阶段 | 主题 | 状态 | 提交 | 测试 |
 | --- | --- | --- | --- | --- |
-| Phase 0 | 仓库审计、重复实现检查、技术债 | IN_PROGRESS | - | - |
-| Phase 1 | AI 足球总监：统一上下文、A→B→A、任务隔离、九段式输出 | PENDING | - | - |
+| Phase 0 | 仓库审计、重复实现检查、技术债 | PASS | Phase 0 文档提交 | 审计只读 |
+| Phase 1 | AI 足球总监：统一上下文、A→B→A、任务隔离、九段式输出 | PASS | - | 后端 7 新增 + 23 回归 |
 | Phase 2 | 转会智能：需求、候选、七维评分、雷达、买卖租续 | PENDING | - | - |
 | Phase 3 | 市场知识库：跨赛季、价格分位、俱乐部习惯、交易复盘 | PENDING | - | - |
 | Phase 4 | 阵容/角色/发展/合同与阵容风险中心 | PENDING | - | - |
@@ -23,29 +23,30 @@
 ## Phase 0 — 仓库审计
 
 - 开始：2026-11-30 01:09
-- 完成：进行中
+- 完成：2026-11-30 01:16
 - 修改文件：`docs/v4.3.2/V432_ARCHITECTURE_AUDIT.md`、`V432_TECH_DEBT_REGISTER.md`、`V432_EXECUTION_PLAN.md`
-- 结论摘要：
-  - Agent 运行时已有 LangGraph 上下文加载与置信度链，但 `agent_tasks` 没有 `context_version/career_spell_id/club_id`；俱乐部切换只在报告里加 warning，没有 stale_context 状态与发布前拦截。→ Critical
-  - 缺少统一的 Current Club Context 服务/端点；各页面/Agent 各自解析俱乐部。
-  - 缺少九段式 AI 足球总监输出与 `/director/brief`。
-  - 转会引擎已有六维评分、候选池、雷达、买卖租报价、市场基准回退链；缺少「阵容自动需求」、七维适配评分（Squad Need/Financial Fit/Availability/Data Confidence）与续约方案。
-  - 阵容已有深度/合同/工资/接班；缺少角色分层（主力核心…可出售）与整合风险中心。
-  - 可信度词表为 7 状态（verified/computed/rule/missing/insufficient/anomaly/unavailable），与任务书 8 状态不一致；没有自动修复审计表。
-  - 前端已有 Premium Light tokens、PageHeader、PlayerName、GlobalSearch、货币工具；缺 AI 九段式工作台、需求/风险中心信息架构与部分空态一致性。
-- 测试：本阶段未跑（审计只读）。
+- 测试：审计只读，未跑测试。
 - 下一步：Phase 1。
 
 ## Phase 1 — AI 足球总监
 
-- 开始：待记录
-- 完成：待记录
-- 修改文件：待记录
-- 新增功能：待记录
-- 修复问题：待记录
-- 测试结果：待记录
-- 未完成工作：待记录
-- 下一步：待记录
+- 开始：2026-11-30 01:16
+- 完成：2026-11-30 01:38
+- 修改文件：
+  - 新增 `backend/app/services/club_context.py`、`backend/app/services/director_brief.py`
+  - 新增 `backend/app/api/routes_context.py`、`backend/app/api/routes_brief.py`
+  - 新增迁移 `backend/alembic/versions/a8b9c0d1e2f3_v432_agent_task_context.py`
+  - 修改 `backend/app/models.py`、`agent_runtime/{state,runtime,nodes,persistence,events}.py`、`services/squad_diagnostics.py`、`main.py`
+  - 新增测试 `backend/tests/test_v432_context_and_fencing.py`
+- 新增功能：
+  - `GET /api/v1/context/current` 统一上下文（存档/经理/俱乐部/联赛/赛季/游戏日期/数据版本/最近诊断/最近同步/待处理建议）。
+  - AgentTask 绑定 `club_id/career_spell_id/context_version/data_version`；执行前、恢复前、发布前三处校验。
+  - 新增 `stale_context` 终态；旧报告保留在 `final_result_json`，不写当前 AiReport/AgentMessage。
+  - `GET /api/v1/director/brief` 九段式结论，含证据、置信度与缺失说明。
+- 修复问题：俱乐部切换后旧任务仍可能以 completed 写入当前报告；`task_stale_context` 事件类型补齐。
+- 测试结果：新增 7 条全过；V4.3 编排/经理/诊断/专业 Agent 回归 23 条全过。
+- 未完成工作：前端九段式展示与上下文条在 Phase 5 接入；真实 FM27 A→B→A 仍 BLOCKED（无真实环境）。
+- 下一步：Phase 2。
 
 ## Phase 2 — 转会智能
 

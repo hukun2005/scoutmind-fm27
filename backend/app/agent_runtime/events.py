@@ -34,6 +34,7 @@ EVENT_TYPES = frozenset(
         "task_completed",
         "task_failed",
         "task_cancelled",
+        "task_stale_context",
     }
 )
 
