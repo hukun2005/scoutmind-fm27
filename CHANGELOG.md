@@ -2,6 +2,44 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.3.2] - 2026-11-30
+
+统一当前俱乐部上下文、Agent 任务隔离、九段式 AI 总监、转会需求与七维适配、阵容角色/风险中心、
+数据可信度 8 状态与可回滚修复。
+
+### 新增
+
+- **统一上下文**：`GET /api/v1/context/current`，聚合存档、经理身份、俱乐部、联赛、赛季、游戏日期、
+  阵容/财务/战术数据版本、最近诊断、最近同步与当前任期未采纳建议。
+- **Agent 任务隔离**：`agent_tasks` 新增 `club_id / career_spell_id / context_version / data_version /
+  manager_identity_status`；执行前、恢复前、发布前三处校验；新增 `stale_context` 终态。
+  旧俱乐部报告保留在任务历史，不写入当前 `AiReport` / `AgentMessage`。
+- **九段式总监**：`GET /api/v1/director/brief` + 前端九段式工作台（证据折叠、置信度、缺失说明）。
+- **转会智能**：`GET /recruitment/needs`（阵容自动需求）、`GET /transfer/fit/{id}`（七维适配）、
+  `GET /transfer/renewal/{id}`（续约 vs 出售）。
+- **阵容与发展**：`GET /squad/roles`、`GET /squad/risk-center`、`GET /development/plan`。
+- **市场知识**：`GET /market/knowledge`；新增 `season_label / is_current_season / historical_reference /
+  knowledge_scope`。
+- **数据可信**：`GET /data-quality/trust-v2`（8 状态）；修复预览/应用/历史/回滚；新表 `data_repair_records`。
+- **索引**：`ix_transfer_save_season_status`、`ix_agent_tasks_save_status`。
+
+### 修复
+
+- 俱乐部切换后旧任务可能以 `completed` 覆盖新俱乐部结论 → 改为 `stale_context` 且不写当前报告。
+- 历史市场样本可能被误读为当前赛季事实 → 显式年份与 `historical_reference` 标注。
+- 风险中心不再把伤病/预算未知隐式当作健康。
+- 迁移首次尝试重复创建 `ix_instance_save_club`（b8f3 已存在）→ 移除重复创建。
+- Playwright mock 返回空简报导致前端 `warnings.length` 渲染异常 → 可选链与默认值。
+
+### 测试
+
+- 后端：**1012 collected / 1008 passed / 4 skipped / 0 failed**（新增 39 项）。
+- 前端：`npm run build`、`npx vue-tsc --noEmit`、Playwright **154 passed**（新增 1 条九段式用例）。
+- .NET：`dotnet build ScoutMind.sln -c Release` 通过。
+- SQLite：`upgrade head → downgrade f7a8b9c0d1e2 → upgrade head` 通过，head 为 `c0d1e2f3a4b5`。
+- 十个真实业务场景：`backend/tests/test_v432_release_scenarios.py` 全过。
+- 真实 FM27 A→B→A、真实转会写入：`BLOCKED`；PostgreSQL 16 与三档分辨率人工走查：`NOT_RUN`。
+
 ## [V4.3.1] - 2026-11-29
 
 真实数据姓名、经理身份、俱乐部切换与持续诊断收口。

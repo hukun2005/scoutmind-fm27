@@ -58,7 +58,7 @@ function confidenceClass(value: string): string {
   <section class="brief" aria-label="九段式总监简报">
     <header class="brief__head">
       <div>
-        <h2 class="brief__title">九段式总监简报</h2>
+        <h2 class="brief__title">九段式结论</h2>
         <p class="brief__context">{{ contextLine }}</p>
       </div>
       <span v-if="brief" class="brief__confidence" :class="confidenceClass(brief.confidence)">

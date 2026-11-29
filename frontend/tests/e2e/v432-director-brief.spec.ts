@@ -53,7 +53,7 @@ test('九段式总监简报：九个部分全部渲染，缺失信息可见', as
   await mock(page)
   await page.goto('/director')
 
-  await expect(page.getByRole('heading', { name: '九段式总监简报' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '九段式结论' })).toBeVisible()
   for (const title of brief.sections.map((section) => section.title)) {
     await expect(page.getByRole('heading', { name: title })).toBeVisible()
   }

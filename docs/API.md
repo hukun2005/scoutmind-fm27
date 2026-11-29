@@ -592,7 +592,11 @@ LangGraph Runtime 的任务接口。所有端点归属当前活动存档与当�
 | POST | `/agent/tasks/{id}/resume` | 恢复已确认但尚未执行的暂停任务 |
 | POST | `/agent/tasks/{id}/cancel` | 取消任务（幂等；已结束任务再次取消仍返回成功态） |
 
-任务状态：`queued` → `running` →（`waiting_approval` ↔ `running`）→ `completed` / `failed` / `cancelled`。
+任务状态：`queued` → `running` →（`waiting_approval` ↔ `running`）→ `completed` / `failed` / `cancelled` / `stale_context`。
+
+> **V4.3.2**：任务创建时绑定 `club_id / career_spell_id / context_version / data_version / manager_identity_status`。
+> 执行前（`validate_scope`）、恢复前（`resume`）、发布前（`finalize_report`）都会重新校验 `context_version`；
+> 俱乐部/任期变化后任务进入 `stale_context`，报告只保留在任务历史，不写入当前 `AiReport` / `AgentMessage`。
 写操作（当前为 `record_negotiation`）在确认前不会产生任何持久化副作用；确认单绑定
 `payload_hash`、`save_generation` 与 TTL（默认 600s），消费后不可重放。
 
@@ -600,3 +604,22 @@ LangGraph Runtime 的任务接口。所有端点归属当前活动存档与当�
 `AGENT_TOOL_FAILED`、`AGENT_APPROVAL_INVALID`、`AGENT_APPROVAL_EXPIRED`、`AGENT_APPROVAL_CONSUMED`、
 `AGENT_CHECKPOINT_UNSUPPORTED`、`AGENT_RUNTIME_UNAVAILABLE`、`AGENT_TASK_NOT_FOUND`、`AGENT_TASK_CONFLICT`。
 错误体与既有接口一致：`{"error": {"code": "...", "message": "..."}}`。
+
+## 18. V4.3.2 新增端点
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/context/current` | 统一当前上下文：存档/经理/俱乐部/联赛/赛季/游戏日期/数据版本/最近诊断/最近同步/待处理建议；`include_versions=false` 为轻量模式 |
+| GET | `/director/brief` | 九段式总监结论，含 evidence/confidence/gaps |
+| GET | `/recruitment/needs` | 由阵容深度、合同、高薪低贡献生成引援需求 |
+| GET | `/transfer/fit/{instance_id}` | 七维适配评分；`budget`、`wage_cap` 可选，未知维度不参与加权 |
+| GET | `/transfer/renewal/{instance_id}` | 续约 vs 出售方向；新工资与成本差保持 unknown |
+| GET | `/squad/roles` | 六类角色：主力核心/重要轮换/普通轮换/年轻培养/边缘/可出售 |
+| GET | `/squad/risk-center` | 位置、合同、年龄、关键球员依赖、可用性未知、预算未知 |
+| GET | `/development/plan` | 培养优先级与租借建议；无多观测点不给成长趋势 |
+| GET | `/market/knowledge` | 跨赛季价格分位；返回 `season_label/is_current_season/historical_reference/not_a_quote` |
+| GET | `/data-quality/trust-v2` | 8 状态可信度视图 |
+| GET | `/data-quality/repairs/preview` | 可安全修复项预览（dry-run） |
+| POST | `/data-quality/repairs/apply` | 应用格式类修复并写审计；body `{"candidate_ids": [...]}` 可选 |
+| GET | `/data-quality/repairs/history` | 修复审计历史 |
+| POST | `/data-quality/repairs/{record_id}/revert` | 回滚；当前值已被再次修改时返回 409 |

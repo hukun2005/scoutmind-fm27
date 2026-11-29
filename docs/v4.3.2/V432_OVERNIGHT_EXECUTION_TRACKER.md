@@ -18,7 +18,7 @@
 | Phase 5 | Premium Light UI/UX 与信息架构 | PASS | - | build + vue-tsc + 22 e2e |
 | Phase 6 | 数据可信度 8 状态、质量检查、自动修复审计 | PASS | - | 新增 5 + 1 跳过 |
 | Phase 7 | Reader/后端/前端/数据库性能与索引 | PASS | - | SQLite 升降级 |
-| Phase 8 | 全量测试、真实场景、数据库往返、发布准备 | PENDING | - | - |
+| Phase 8 | 全量测试、真实场景、数据库往返、发布准备 | PASS（真实环境 BLOCKED） | - | 后端 1012 / 前端 154 / .NET PASS |
 
 ## Phase 0 — 仓库审计
 
@@ -119,11 +119,16 @@
 
 ## Phase 8 — 全系统测试与发布准备
 
-- 开始：待记录
-- 完成：待记录
-- 修改文件：待记录
-- 新增功能：待记录
-- 修复问题：待记录
-- 测试结果：待记录
-- 未完成工作：待记录
-- 下一步：待记录
+- 开始：2026-11-30 03:50
+- 完成：2026-11-30 05:10
+- 修改文件：新增 `backend/tests/test_v432_release_scenarios.py`、`docs/v4.3.2/V432_FINAL_RELEASE_READINESS_REPORT.md`；更新 `README.md`、`CHANGELOG.md`、`ROADMAP.md`、`docs/API.md`、`docs/DATA_MODEL.md`、`docs/FM27-COMPATIBILITY.md`；同步迁移 head 常量测试
+- 新增功能：暂无（本阶段为验证与文档）
+- 修复问题：迁移 head 常量未同步导致的 3 条测试失败（`test_v332_07/08`、`test_v421_migration_head_sync`）；finalize stale 时错误码被 `apply_state` 清空（补 `error` 字段）；新增执行中切换俱乐部的发布前校验测试
+- 测试结果：
+  - 后端全量：1012 collected / 1008 passed / 4 skipped / 0 failed
+  - 前端：build PASS、vue-tsc PASS、Playwright 154 passed
+  - .NET：`dotnet build ScoutMind.sln -c Release` PASS
+  - SQLite：upgrade → downgrade f7a8b9c0d1e2 → upgrade head PASS
+  - 十个业务场景：10/10 PASS
+- 未完成工作：真实 FM27 A→B→A / 真实转会 BLOCKED；PostgreSQL 16 与三档分辨率人工走查 NOT_RUN
+- 下一步：推送分支并创建 PR（不合并）

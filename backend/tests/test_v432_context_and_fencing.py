@@ -149,6 +149,39 @@ def test_resume_is_blocked_after_context_change(client, db, save: FmSave) -> Non
     assert db.get(AgentTask, task.id).status == "stale_context"
 
 
+def test_finalize_marks_stale_when_club_changes_mid_run(client, db, save: FmSave, monkeypatch) -> None:
+    """发布前校验：执行中切换俱乐部，报告只能留在任务历史，不写当前 AiReport。"""
+    _seed(db, save)
+    runtime = _runtime()
+    task = _create(runtime, db, save)
+    original = RuleProvider.plan
+
+    def plan_then_switch(self, *args, **kwargs):
+        plan = original(self, *args, **kwargs)
+        session = SessionFactory()
+        try:
+            target = session.query(Club).filter(Club.fm_save_id == save.id, Club.name == "Kingsport City").one()
+            ClubResolver(session, save.id).set_user_club(target.id, source="manual")
+            session.commit()
+            sync_career(session, save.id, trigger="club_switch", source="manual")
+            session.commit()
+        finally:
+            session.close()
+        return plan
+
+    monkeypatch.setattr(RuleProvider, "plan", plan_then_switch)
+
+    result = runtime.run(task.id)
+
+    assert result["execution_status"] == "stale_context"
+    db.expire_all()
+    row = db.get(AgentTask, task.id)
+    assert row.status == "stale_context"
+    assert row.error_code == "AGENT_CONTEXT_STALE"
+    assert row.final_result_json and "stale_context" in row.final_result_json
+    assert int(db.scalar(select(func.count()).select_from(AiReport)) or 0) == 0
+
+
 def test_director_brief_has_nine_sections_with_evidence(client, db, save: FmSave) -> None:
     _seed(db, save)
 

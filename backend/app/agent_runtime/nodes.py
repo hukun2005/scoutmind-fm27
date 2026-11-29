@@ -1021,6 +1021,7 @@ class AgentNodes:
                 "final_recommendation": final_recommendation,
                 "confidence_level": final_level,
                 "warnings": warnings,
+                "error": {"code": "AGENT_CONTEXT_STALE", "message": stale_reason} if stale_reason else None,
                 "current_step": "上下文已变化" if stale_reason else "生成报告",
                 "updated_at": iso(utcnow()),
             }

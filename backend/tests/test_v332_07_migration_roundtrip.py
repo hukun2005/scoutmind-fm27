@@ -16,9 +16,10 @@ PREVIOUS_REVISION = "a9f2c6d31b84"
 NEW_REVISION = "b1f4d7e82c90"
 # 07 的迁移本身仍须可从任意后继 head 回滚。后续迁移链：
 # c7d2f8a41b60 (V3.3.2-08 在线学习) -> b8e4d1c7f2a9 (V3.3.3-01 Agent Runtime)
-# -> c4d5e6f7a8b9 (V3.3.3-02 性能索引)，故 ``upgrade head`` 落在这里。
+# -> c4d5e6f7a8b9 (V3.3.3-02 性能索引) -> f7a8b9c0d1e2 (V4.3 决策记录)
+# -> a8b9c0d1e2f3 / b9c0d1e2f3a4 / c0d1e2f3a4b5 (V4.3.2)。
 # 该常量与 alembic 实际 head 的一致性由 ``test_v421_migration_head_sync.py`` 守卫。
-HEAD_REVISION = "f7a8b9c0d1e2"
+HEAD_REVISION = "c0d1e2f3a4b5"
 
 
 def _alembic(database_url: str, *args: str) -> None:

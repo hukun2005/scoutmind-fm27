@@ -6,6 +6,16 @@ ScoutMind 读取 Football Manager 27 的可验证数据（游戏运行时快照�
 再用确定性统计和可解释的角色评分回答「这个球员值多少」「年轻球员该不该卖」「哪些俱乐部低买高卖」这类问题。
 LLM 只负责理解问题与组织解释，所有数字来自数据库和算法。
 
+> **V4.3.2（2026-11-30）：统一当前俱乐部上下文、Agent 任务隔离与九段式 AI 总监。**
+> 新增 `GET /context/current` 统一上下文；`agent_tasks` 绑定 `club_id/career_spell_id/context_version/data_version`，
+> 俱乐部切换后旧任务标记 `stale_context`，不写入当前 `AiReport`；新增 `GET /director/brief` 九段式结论；
+> 引援需求（`/recruitment/needs`）、七维适配评分（`/transfer/fit/{id}`）、续约方案（`/transfer/renewal/{id}`）、
+> 阵容角色与风险中心（`/squad/roles`、`/squad/risk-center`、`/development/plan`）；
+> 数据可信度升级为 8 状态并提供可回滚修复审计（`data_repair_records`）。
+> 新增迁移 `a8b9c0d1e2f3` / `b9c0d1e2f3a4` / `c0d1e2f3a4b5`；SQLite 升降级往返通过。
+> 真实 FM27 A→B→A、真实转会写入仍为 `BLOCKED`；PostgreSQL 16 迁移与高分屏人工视觉走查为 `NOT_RUN`。
+> 报告见 [docs/v4.3.2/V432_FINAL_RELEASE_READINESS_REPORT.md](docs/v4.3.2/V432_FINAL_RELEASE_READINESS_REPORT.md)。
+>
 > **V4.3.1（2026-11-29）：真实数据姓名、经理身份、俱乐部切换与持续诊断收口。**
 > 官方中文名来自 FM27 游戏数据（`lang_db.dat` + 比赛录制 + 存档渲染缓存），真实样本覆盖率
 > **41.02%（21,475 / 52,348）**，缺失回退英文、不使用 AI 翻译；经理身份五状态机、A/B/A 任期隔离、
