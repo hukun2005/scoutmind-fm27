@@ -14,7 +14,7 @@
 | Phase 1 | AI 足球总监：统一上下文、A→B→A、任务隔离、九段式输出 | PASS | - | 后端 7 新增 + 23 回归 |
 | Phase 2 | 转会智能：需求、候选、七维评分、雷达、买卖租续 | PASS | - | 新增 6 + 回归 |
 | Phase 3 | 市场知识库：跨赛季、价格分位、俱乐部习惯、交易复盘 | PASS | - | 新增 4 + 回归 6 |
-| Phase 4 | 阵容/角色/发展/合同与阵容风险中心 | PENDING | - | - |
+| Phase 4 | 阵容/角色/发展/合同与阵容风险中心 | PASS | - | 新增 5 |
 | Phase 5 | Premium Light UI/UX 与信息架构 | PENDING | - | - |
 | Phase 6 | 数据可信度 8 状态、质量检查、自动修复审计 | PENDING | - | - |
 | Phase 7 | Reader/后端/前端/数据库性能与索引 | PENDING | - | - |
@@ -75,14 +75,14 @@
 
 ## Phase 4 — 阵容与发展
 
-- 开始：待记录
-- 完成：待记录
-- 修改文件：待记录
-- 新增功能：待记录
-- 修复问题：待记录
-- 测试结果：待记录
-- 未完成工作：待记录
-- 下一步：待记录
+- 开始：2026-11-30 02:12
+- 完成：2026-11-30 02:32
+- 修改文件：新增 `backend/app/services/squad_development.py`；修改 `backend/app/api/routes_squad.py`、`routes_development.py`；新增 `backend/tests/test_v432_squad_development.py`
+- 新增功能：`GET /squad/roles`、`GET /squad/risk-center`、`GET /development/plan`；六类角色、成长/租借建议、合同风险、整合风险中心。
+- 修复问题：未知可用性/预算在风险中心显式标 unknown，不再隐式当作健康。
+- 测试结果：新增 5 条全过。
+- 未完成工作：伤病/停赛/训练数据缺失；真实 FM27 合同谈判 BLOCKED。
+- 下一步：Phase 5。
 
 ## Phase 5 — UI/UX
 

@@ -10,9 +10,20 @@ from sqlalchemy.orm import Session
 from ..analytics.development import development_board, growth_profile
 from ..db import get_db
 from ..models import FmSave
+from ..services import squad_development
 from .deps import get_active_save, get_current_user, instance_owned_or_404
 
 router = APIRouter()
+
+
+@router.get("/development/plan", summary="培养优先级与租借建议")
+def plan(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """没有两个独立观测点时只给「待观察」，不给成长趋势。"""
+    return squad_development.development_plan(db, save_id or save.id)
 
 
 @router.get("/development/board")
