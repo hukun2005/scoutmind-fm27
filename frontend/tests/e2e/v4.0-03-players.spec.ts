@@ -478,6 +478,17 @@ async function expectParam(calls: URL[], name: string, value: string | null): Pr
   await expect.poll(() => playerCalls(calls).at(-1)?.searchParams.get(name) ?? null).toBe(value)
 }
 
+/** 断言最近一次球员列表请求同时满足多个查询参数（用于验证筛选在翻页/排序后仍然保留）。 */
+async function expectParams(calls: URL[], expected: Record<string, string>): Promise<void> {
+  await expect
+    .poll(() => {
+      const last = playerCalls(calls).at(-1)
+      if (!last) return null
+      return Object.fromEntries(Object.keys(expected).map((key) => [key, last.searchParams.get(key)]))
+    })
+    .toEqual(expected)
+}
+
 async function openPage(page: Page, options: MockOptions = {}): Promise<{ calls: URL[] }> {
   await page.addInitScript(() => {
     window.localStorage.clear()
@@ -533,12 +544,39 @@ test('年龄筛选：最小值写入请求', async ({ page }) => {
   await expect(page.locator('.pw-chip')).toContainText('年龄 25–不限')
 })
 
-test('能力筛选：CA 下限写入请求', async ({ page }) => {
+test('能力筛选：CA 下限写入请求并作用于结果', async ({ page }) => {
   const { calls } = await openPage(page)
   const minCa = page.getByLabel('当前能力下限')
   await minCa.fill('140')
   await minCa.press('Tab')
   await expectParam(calls, 'min_ca', '140')
+  await expect(page.locator('.pw-chip')).toContainText('CA ≥ 140')
+
+  // 数据集里 CA ≥ 140 的只有 Bianchi(152) 与 Ruiz(145)；Verdi 是 138，必须被排除。
+  const names = page.locator('.pw-table__body .pw-name')
+  await expect(names).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Mario Bianchi', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Diego Ruiz', exact: true })).toBeVisible()
+  await expect(page.locator('.pw-table__body')).not.toContainText('Luca Verdi')
+
+  // 清空该条件后必须彻底移除参数，并恢复完整结果。
+  await page.getByRole('button', { name: '清除 CA ≥ 140' }).click()
+  await expectParam(calls, 'min_ca', null)
+  await expect(names).toHaveCount(50)
+})
+
+test('能力筛选：翻页与排序都保留 CA 下限', async ({ page }) => {
+  const { calls } = await openPage(page)
+  const minCa = page.getByLabel('当前能力下限')
+  await minCa.fill('85')
+  await minCa.press('Tab')
+  await expectParam(calls, 'min_ca', '85')
+
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expectParams(calls, { min_ca: '85', offset: '50' })
+
+  await page.locator('button.pw-th', { hasText: 'CA' }).first().click()
+  await expectParams(calls, { min_ca: '85', offset: '0', sort: '-ca' })
 })
 
 test('身价筛选：万单位换算为基础单位', async ({ page }) => {

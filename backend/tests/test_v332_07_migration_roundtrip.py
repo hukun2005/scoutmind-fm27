@@ -14,8 +14,11 @@ from sqlalchemy.exc import IntegrityError
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "a9f2c6d31b84"
 NEW_REVISION = "b1f4d7e82c90"
-# V3.3.2-08 起 head 前移到 c7d2f8a41b60；07 的迁移本身仍须可从任意后继 head 回滚。
-HEAD_REVISION = "c7d2f8a41b60"
+# 07 的迁移本身仍须可从任意后继 head 回滚。后续迁移链：
+# c7d2f8a41b60 (V3.3.2-08 在线学习) -> b8e4d1c7f2a9 (V3.3.3-01 Agent Runtime)
+# -> c4d5e6f7a8b9 (V3.3.3-02 性能索引)，故 ``upgrade head`` 落在这里。
+# 该常量与 alembic 实际 head 的一致性由 ``test_v421_migration_head_sync.py`` 守卫。
+HEAD_REVISION = "c4d5e6f7a8b9"
 
 
 def _alembic(database_url: str, *args: str) -> None:
