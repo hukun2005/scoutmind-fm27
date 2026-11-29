@@ -4,7 +4,7 @@
  * 与数据引擎工作流共享契约，界面不假设旧接口行为。
  */
 
-import type { DataHubCapabilities, DataHubImportReport, DataHubStatus } from '../types/datahub'
+import type { DataHubCapabilities, DataHubImportReport, DataHubStatus, LiveScanJob, SaveFileEntry } from '../types/datahub'
 import { apiGet, http } from './client'
 /**
  * `GET /data-hub/status` — 游戏连接、存档、记录数、健康与待确认数量。
@@ -19,6 +19,32 @@ export function getDataHubStatus(): Promise<DataHubStatus> {
  */
 export function getDataHubCapabilities(): Promise<DataHubCapabilities> {
   return apiGet<DataHubCapabilities>('/data-hub/capabilities')
+}
+
+/**
+ * `POST /data-hub/live-scan` — 一键扫描：后台运行本机读取器，完成后自动导入当前存档。
+ * @param saveFile 用户确认的当前存档文件；提供时先登记并人工确认存档身份。
+ * @returns 刚启动（或已在运行）的任务状态。
+ */
+export async function startLiveScan(saveFile?: string): Promise<LiveScanJob> {
+  const response = await http.post<LiveScanJob>('/data-hub/live-scan', null, {
+    params: saveFile ? { save_file: saveFile } : undefined,
+  })
+  return response.data
+}
+
+/**
+ * `GET /data-hub/save-files` — 列出 FM27 存档文件（按修改时间倒序），用于确认当前存档。
+ */
+export function getSaveFiles(): Promise<{ items: SaveFileEntry[] }> {
+  return apiGet<{ items: SaveFileEntry[] }>('/data-hub/save-files')
+}
+
+/**
+ * `GET /data-hub/live-scan` — 一键扫描进度，前端每 2 秒轮询一次。
+ */
+export function getLiveScanStatus(): Promise<LiveScanJob> {
+  return apiGet<LiveScanJob>('/data-hub/live-scan')
 }
 
 /**

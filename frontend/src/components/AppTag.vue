@@ -27,8 +27,10 @@ const props = withDefaults(
     dot?: boolean
     /** 仅在开发者诊断区域开启：允许渲染内部技术标签。 */
     allowInternal?: boolean
+    /** 覆盖原生 title 提示；默认使用标签文案。 */
+    title?: string
   }>(),
-  { tag: null, label: undefined, tone: undefined, size: 'sm', surface: 'light', dot: true, allowInternal: false },
+  { tag: null, label: undefined, tone: undefined, size: 'sm', surface: 'light', dot: true, allowInternal: false, title: undefined },
 )
 
 const definition = computed(() => resolveTag(props.tag))
@@ -36,6 +38,7 @@ const hidden = computed(() => definition.value?.category === 'internal' && !prop
 const text = computed(() => props.label ?? definition.value?.label ?? '')
 const tone = computed<TagTone>(() => props.tone ?? definition.value?.tone ?? 'neutral')
 const category = computed(() => definition.value?.category ?? 'business')
+const titleText = computed(() => props.title ?? text.value)
 </script>
 
 <template>
@@ -44,7 +47,7 @@ const category = computed(() => definition.value?.category ?? 'business')
     class="app-tag"
     :class="[`app-tag--${tone}`, `app-tag--${size}`, `app-tag--on-${surface}`]"
     :data-tag-category="category"
-    :title="text"
+    :title="titleText"
   >
     <span v-if="dot" class="app-tag__dot" aria-hidden="true" />
     <span class="app-tag__text">{{ text }}</span>

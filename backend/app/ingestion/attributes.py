@@ -99,11 +99,20 @@ POSITION_NAMES_ZH: dict[str, str] = {
 }
 
 
+def _position_tokens(position: str) -> list[str]:
+    """真实 FMSuperScout 会给出 ``"DM, DR, DL, DC, MC, WBR"`` 这样的多位置串；按首个可识别代码解析。"""
+    return [token.strip().upper() for token in position.replace("，", ",").split(",") if token.strip()]
+
+
 def position_group(position: str | None) -> str | None:
     """Map a scanner position code to GK/DF/MF/FW, returning ``None`` for unknown codes."""
     if not position:
         return None
-    return POSITION_GROUPS.get(position.strip().upper())
+    for token in _position_tokens(position):
+        group = POSITION_GROUPS.get(token)
+        if group:
+            return group
+    return None
 
 
 # Squad slots are the ten places a squad is planned around. They are wider than scanner position codes so that, for
@@ -171,10 +180,18 @@ SLOT_IMPORTANCE: dict[str, float] = {
 
 
 def slot_of(position: str | None) -> str | None:
-    """Map a scanner position code to a squad slot, returning ``None`` for unknown codes."""
+    """Map a scanner position code to a squad slot, returning ``None`` for unknown codes.
+
+    多位置串（如 ``"DM, DR, DL, DC, MC, WBR"``）取最靠前、可识别的位置作为主位置；
+    与真实 FMSuperScout 导出保持一致，避免整队被误判为「位置未知」。
+    """
     if not position:
         return None
-    return POSITION_TO_SLOT.get(position.strip().upper())
+    for token in _position_tokens(position):
+        slot = POSITION_TO_SLOT.get(token)
+        if slot:
+            return slot
+    return None
 
 
 def ensure_attributes(session: Session) -> dict[str, int]:

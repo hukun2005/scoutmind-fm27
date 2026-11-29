@@ -38,7 +38,7 @@ import type {
 import type { TableColumn } from '../types/table'
 import type { InsightItem, InsightTone, StatItem } from '../types/ui'
 import { buildRadarChart, type RadarSeries } from '../utils/chart'
-import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent } from '../utils/format'
+import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent, playerDisplayName } from '../utils/format'
 import { positionLabel } from '../utils/labels'
 
 const session = useSessionStore()
@@ -158,10 +158,42 @@ const insightTone = computed<InsightTone>(() => {
   return grade === 'S' || grade === 'A' ? 'success' : 'info'
 })
 
+/** Where the current target position comes from: the squad page link or the console. */
+const needsFromSquad = computed(() => {
+  const slot = route.query.slot
+  const label = SLOT_OPTIONS.find((option) => option.value === form.slot)?.label ?? form.slot
+  if (typeof slot === 'string' && slot === form.slot) {
+    return `当前补强位置来自阵容分析的缺口：${label}；本页只搜索该位置。`
+  }
+  return `当前搜索位置：${label}；如需按阵容缺口定位，可先从阵容分析的「去引援」进入。`
+})
+
+/** Candidates whose score coverage is below the 60% threshold used by the backend. */
+const lowCoverageCount = computed(
+  () => candidates.value.filter((item) => typeof item.score_coverage === 'number' && item.score_coverage < 0.6).length,
+)
+
+/** Candidate counts grouped by the returned grade, without inventing missing grades. */
+const gradeGroups = computed(() => {
+  const order = ['S', 'A', 'B', 'C', 'D', 'insufficient']
+  const counts = new Map<string, { label: string; count: number }>()
+  for (const item of candidates.value) {
+    const key = item.grade ?? 'insufficient'
+    const current = counts.get(key)
+    if (current) current.count += 1
+    else counts.set(key, { label: item.grade_label ?? '数据不足', count: 1 })
+  }
+  return order.filter((key) => counts.has(key)).map((key) => ({ grade: key, ...counts.get(key)! }))
+})
+
 /** Conclusion items; every sentence maps to a returned field or the current form. */
 const insightItems = computed<InsightItem[]>(() => {
   const target = topCandidate.value
   const items: InsightItem[] = [
+    {
+      label: '阵容缺口',
+      text: needsFromSquad.value,
+    },
     {
       label: '命中',
       text: `本次命中 ${formatInt(total.value)} 名，当前返回 ${formatInt(candidates.value.length)} 名候选。`,
@@ -182,6 +214,16 @@ const insightItems = computed<InsightItem[]>(() => {
     items.push({ label: '最高评分', text: '返回结果中没有可评估的候选（评分字段缺失）。' })
   }
   items.push({ label: '预算适配', text: budgetFit.value.text, tone: budgetFit.value.tone })
+  items.push({
+    label: '数据覆盖',
+    text:
+      candidates.value.length === 0
+        ? '还没有候选返回，无法给出覆盖率；评分缺口会列在筛选控制台下方。'
+        : `${formatInt(candidates.value.length)} 名候选中，有 ${formatInt(lowCoverageCount.value)} 名评分覆盖率低于 60%（记为数据不足）；并列评分缺口 ${formatInt(dataGaps.value.length)} 项${
+            hidden.value ? `，另有 ${formatInt(hidden.value.rules.unavailable.length)} 条隐藏价值规则因缺字段无法评估` : ''
+          }。`,
+    tone: lowCoverageCount.value > 0 ? 'warning' : 'neutral',
+  })
   if (searched.value && candidates.value.length === 0) {
     items.push({
       label: '下一步',
@@ -222,6 +264,29 @@ const statItems = computed<StatItem[]>(() => [
 /** Empty-state copy for the priority section. */
 const emptyOppsDescription = computed(() => `${emptyReason.value}放宽筛选条件，或先运行隐藏价值扫描。`)
 
+/** Facts behind the current empty result: filters, not invented coverage. */
+const emptyFacts = computed(() => [
+  { label: '位置', value: SLOT_OPTIONS.find((option) => option.value === form.slot)?.label ?? '全部' },
+  {
+    label: '年龄',
+    value: form.minAge === undefined && form.maxAge === undefined
+      ? '不限'
+      : `${form.minAge ?? '不限'} – ${form.maxAge ?? '不限'} 岁`,
+  },
+  { label: '预算上限', value: form.budgetWan === undefined ? '不限' : formatMoney(form.budgetWan * 10_000) },
+  { label: '最低评分', value: form.minScore === undefined ? '不限' : String(form.minScore) },
+  { label: '评分缺口', value: dataGaps.value.length > 0 ? `${dataGaps.value.length} 项` : '无' },
+])
+
+/** Clear the optional filters that most often reduce the result set, then search again. */
+function relaxAndSearch(): void {
+  form.minScore = undefined
+  form.budgetWan = undefined
+  form.minAge = undefined
+  form.maxAge = undefined
+  void search()
+}
+
 /** Radar axes: the six score dimensions, shared by every compared player. */
 const radarOption = computed(() => {
   if (selectedPlayers.value.length === 0) return null
@@ -235,7 +300,7 @@ const radarOption = computed(() => {
 })
 
 const columns: TableColumn<PlayerScore>[] = [
-  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => row.player.name },
+  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'position', label: '位置', width: 92, formatter: (row) => positionLabel(row.player.position) },
   { prop: 'club', label: '俱乐部', width: 140, formatter: (row) => displayText(row.player.club) },
@@ -253,7 +318,7 @@ const columns: TableColumn<PlayerScore>[] = [
 
 const hiddenColumns: TableColumn<HiddenValueHit>[] = [
   { prop: 'rule', label: '规则', width: 168, formatter: (row) => row.rule_label },
-  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => row.player.name },
+  { prop: 'name', label: '球员', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'club', label: '俱乐部', width: 150, formatter: (row) => displayText(row.player.club) },
   { prop: 'value', label: '身价', width: 110, align: 'right', formatter: (row) => formatMoney(row.player.market_value) },
@@ -287,9 +352,8 @@ async function search(): Promise<void> {
     dataGaps.value = result.data_gaps ?? []
     gradeRules.value = result.grade_rules ?? ''
   } catch (caught) {
+    // Keep the previous candidate set visible; the error banner below explains the failed search.
     error.value = asApiError(caught)
-    candidates.value = []
-    total.value = 0
   } finally {
     loading.value = false
   }
@@ -408,7 +472,7 @@ onMounted(() => {
   <div class="sm-page">
     <PageHeader
       title="引援机会"
-      description="寻找最适合当前阵容、预算与发展计划的球员，而不是能力最高的人。推荐理由、适配位置与主要风险会一起给出。"
+      description="寻找符合球队阵容、预算和发展计划的引援目标。"
     />
 
     <InsightPanel
@@ -422,11 +486,23 @@ onMounted(() => {
 
     <StatStrip :items="statItems" dense />
 
+    <div v-if="gradeGroups.length > 0" class="recruit__grades" aria-label="推荐等级分布">
+      <span class="sm-text-2xs sm-text-faint">推荐等级分布</span>
+      <span
+        v-for="group in gradeGroups"
+        :key="group.grade"
+        class="recruit__grade"
+        :class="`recruit__grade--${group.grade}`"
+      >
+        {{ group.label }} · {{ group.count }}
+      </span>
+      <span class="sm-text-2xs sm-text-faint">覆盖率低于 60% 的候选记为「数据不足」，不会强行评级。</span>
+    </div>
+
     <section class="opps" aria-label="优先机会">
       <header class="opps__head">
-        <span class="sm-section-label">优先机会</span>
         <h2 class="opps__title">优先机会</h2>
-        <p class="opps__hint">按后端评分排序的前 3 名候选，仅重排现有字段；完整能力维度见下方候选球员表。</p>
+        <p class="opps__hint">按后端评分排序的前 3 名，仅重排现有字段；完整维度见下方候选表。</p>
       </header>
       <div v-if="rankedCandidates.length > 0" class="opps__grid">
         <article v-for="(item, index) in rankedCandidates.slice(0, 3)" :key="item.player.instance_id" class="opp-card">
@@ -471,8 +547,25 @@ onMounted(() => {
           </footer>
         </article>
       </div>
-      <LoadingBlock v-else-if="loading" :rows="2" />
-      <EmptyState v-else-if="searched" title="暂无可推荐机会" :description="emptyOppsDescription" compact />
+      <LoadingBlock v-else-if="loading" :rows="2" label="正在按条件搜索候选…" />
+      <EmptyState
+        v-else-if="error"
+        variant="error"
+        title="搜索失败，暂无法列出机会"
+        description="接口返回错误；已成功返回的候选会保留在下方表格，重试只刷新搜索结果。"
+        compact
+      />
+      <EmptyState
+        v-else-if="searched"
+        variant="filtered"
+        title="没有符合当前条件的候选"
+        :description="emptyOppsDescription"
+        :facts="emptyFacts"
+        next-step="先降低最低评分或取消预算限制；如果仍未命中，说明当前存档在该位置的候选覆盖不足，而不是存档没有球员。"
+        compact
+      >
+        <el-button size="small" type="primary" @click="relaxAndSearch">放宽条件并重试</el-button>
+      </EmptyState>
       <EmptyState v-else title="尚未搜索" description="设置位置、预算后点击开始搜索" compact />
     </section>
 
@@ -974,5 +1067,39 @@ onMounted(() => {
   .console {
     padding: var(--sm-space-3);
   }
+}
+
+.recruit__grades {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sm-space-2);
+  padding: var(--sm-space-2) var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-md);
+  background: var(--sm-surface);
+}
+
+.recruit__grade {
+  padding: 1px 8px;
+  border-radius: var(--sm-radius-sm);
+  border: 1px solid var(--sm-border);
+  background: var(--sm-surface-2);
+  color: var(--sm-text-2);
+  font-size: var(--sm-fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.recruit__grade--S,
+.recruit__grade--A {
+  border-color: rgba(22, 134, 91, 0.35);
+  background: var(--sm-success-weak);
+  color: var(--sm-success);
+}
+
+.recruit__grade--insufficient {
+  border-color: rgba(183, 121, 31, 0.35);
+  background: var(--sm-warn-weak);
+  color: var(--sm-warn);
 }
 </style>

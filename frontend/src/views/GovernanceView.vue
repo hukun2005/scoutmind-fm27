@@ -2,13 +2,21 @@
   <section class="governance">
     <PageHeader
       title="数据治理中心"
-      description="同日冲突、canonical 审核与成长时间轴；原始快照永不删除，人工决策全部留痕"
+      description="查看数据冲突与审核记录，确保统计口径一致。"
     >
       <template #actions>
         <el-button size="small" :loading="loading" @click="reloadAll">刷新</el-button>
         <el-button size="small" :disabled="!queue.length" @click="exportCsv">导出当前页 CSV</el-button>
       </template>
     </PageHeader>
+
+    <ErrorState
+      v-if="overviewError"
+      :error="overviewError"
+      title="治理概览加载失败"
+      compact
+      @retry="loadOverview"
+    />
 
     <div class="governance__kpis">
       <KpiCard label="原始快照" :value="fmt(overview?.total_snapshots)" :loading="overviewLoading" hint="不过滤、不删除" />
@@ -38,6 +46,48 @@
           <span v-if="!overview.conflict_types.length" class="governance__muted">当前没有待审核冲突类型</span>
         </div>
       </div>
+    </SectionCard>
+
+    <SectionCard
+      data-testid="trust-panel"
+      title="数据可信度（全局）"
+      subtitle="每个关键指标都标注来源、覆盖率与适用范围；未知值保持为空，不用 0 补齐"
+      dense
+    >
+      <template #actions>
+        <AppTag
+          v-if="trust"
+          :label="trust.is_demo ? '演示数据' : '真实数据'"
+          :tone="trust.is_demo ? 'warning' : 'success'"
+        />
+      </template>
+      <LoadingBlock v-if="trustLoading && !trust" :rows="2" label="正在核对数据覆盖…" />
+      <ErrorState v-else-if="trustError" :error="trustError" title="可信度摘要加载失败" compact @retry="loadTrust" />
+      <template v-else-if="trust">
+        <div class="governance__trust-scroll">
+          <table class="governance__trust">
+            <thead>
+              <tr><th>指标</th><th>状态</th><th>覆盖率</th><th>来源</th><th>说明</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="metric in trust.metrics" :key="metric.key" data-testid="trust-metric">
+                <th>{{ metric.label }}</th>
+                <td><TrustBadge :state="metric.state" /></td>
+                <td class="sm-num">{{ coverageLabel(metric) }}</td>
+                <td>{{ metric.source }}</td>
+                <td class="governance__trust-detail">{{ metric.detail }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul v-if="trust.notes?.length" class="governance__trust-notes">
+          <li v-for="note in trust.notes" :key="note">{{ note }}</li>
+        </ul>
+        <p v-if="trust.thresholds" class="governance__muted">
+          阈值：覆盖率 ≥ {{ Math.round(trust.thresholds.verified_at * 100) }}% 记为已验证，
+          低于 {{ Math.round(trust.thresholds.missing_below * 100) }}% 记为数据缺失；生成时间 {{ formatDateTime(trust.generated_at) }}。
+        </p>
+      </template>
     </SectionCard>
 
     <SectionCard title="Canonical 审核队列" subtitle="冲突组不会被自动选中；打开一组查看快照差异与人工决策" dense>
@@ -218,16 +268,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
 import { getCanonicalDetail, getGovernanceOverview, getReviewHistory, getReviewQueue, submitReviewDecision } from '../api/governance'
+import { getDataTrust } from '../api/trust'
 import DataTable from '../components/DataTable.vue'
 import EmptyState from '../components/EmptyState.vue'
+import ErrorState from '../components/ErrorState.vue'
 import KpiCard from '../components/KpiCard.vue'
+import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
 import AppTag from '../components/AppTag.vue'
+import TrustBadge from '../components/TrustBadge.vue'
 import type { TableColumn } from '../types/table'
 import type {
   CanonicalDetail,
@@ -236,12 +290,18 @@ import type {
   ReviewAction,
   ReviewQueueItem,
 } from '../types/governance'
+import type { DataTrustSummary } from '../types/trust'
 import { formatDateTime, formatInt, formatMoney } from '../utils/format'
+import { coverageLabel } from '../utils/trust'
 import { useSessionStore } from '../stores/session'
 
 const session = useSessionStore()
 const overview = ref<GovernanceOverview | null>(null)
 const overviewLoading = ref(false)
+const overviewError = ref<ApiError | null>(null)
+const trust = ref<DataTrustSummary | null>(null)
+const trustLoading = ref(false)
+const trustError = ref<ApiError | null>(null)
 const queue = ref<ReviewQueueItem[]>([])
 const queueLoading = ref(false)
 const queueError = ref<ApiError | null>(null)
@@ -252,6 +312,22 @@ const detail = ref<CanonicalDetail | null>(null)
 const history = ref<ReviewAction[]>([])
 const loading = ref(false)
 const submitting = ref(false)
+
+/**
+ * Request guards (V4.2.1 P2).
+ *
+ * Each read group owns an AbortController plus a monotonically increasing request id:
+ * - starting a new request aborts the previous one, so the backend stops working on stale data;
+ * - a late response from an older request is dropped even if the abort lost the race;
+ * - an AbortError is never surfaced as "后端离线".
+ */
+let overviewController: AbortController | null = null
+let trustController: AbortController | null = null
+let queueController: AbortController | null = null
+let detailController: AbortController | null = null
+let queueRequestId = 0
+let detailRequestId = 0
+
 const decision = ref<{ action: DecisionAction; selected_snapshot_id: number | null; reason: string }>({
   action: 'select_snapshot',
   selected_snapshot_id: null,
@@ -345,45 +421,92 @@ function actionLabel(action: string): string {
 }
 
 async function loadOverview(): Promise<void> {
+  overviewController?.abort()
+  const controller = new AbortController()
+  overviewController = controller
   overviewLoading.value = true
+  overviewError.value = null
   try {
-    overview.value = await getGovernanceOverview()
+    overview.value = await getGovernanceOverview({ signal: controller.signal })
   } catch (error) {
-    ElMessage.error(asApiError(error).message)
+    const apiError = asApiError(error)
+    if (apiError.isCanceled) return
+    overviewError.value = apiError
+    ElMessage.error(apiError.message)
   } finally {
-    overviewLoading.value = false
+    if (overviewController === controller) overviewLoading.value = false
+  }
+}
+
+async function loadTrust(): Promise<void> {
+  trustController?.abort()
+  const controller = new AbortController()
+  trustController = controller
+  trustLoading.value = true
+  trustError.value = null
+  try {
+    const result = await getDataTrust()
+    // Unexpected/partial payloads must not break the governance page; show nothing instead.
+    trust.value = Array.isArray(result?.metrics) ? result : null
+  } catch (error) {
+    const apiError = asApiError(error)
+    if (apiError.isCanceled) return
+    trustError.value = apiError
+  } finally {
+    if (trustController === controller) trustLoading.value = false
   }
 }
 
 async function reloadQueue(reset = false): Promise<void> {
   if (reset) page.value = 1
+  queueController?.abort()
+  const controller = new AbortController()
+  queueController = controller
+  const requestId = ++queueRequestId
   queueLoading.value = true
   queueError.value = null
   try {
-    const response = await getReviewQueue({
-      status: filters.value.status === 'all' ? undefined : filters.value.status,
-      player: filters.value.player || undefined,
-      game_date: filters.value.game_date || undefined,
-      conflict_type: filters.value.conflict_type || undefined,
-      limit: pageSize.value,
-      offset: (page.value - 1) * pageSize.value,
-    })
+    const response = await getReviewQueue(
+      {
+        status: filters.value.status === 'all' ? undefined : filters.value.status,
+        player: filters.value.player || undefined,
+        game_date: filters.value.game_date || undefined,
+        conflict_type: filters.value.conflict_type || undefined,
+        limit: pageSize.value,
+        offset: (page.value - 1) * pageSize.value,
+      },
+      { signal: controller.signal },
+    )
+    if (requestId !== queueRequestId) return
     queue.value = response.items
     queueTotal.value = response.total
   } catch (error) {
-    queueError.value = asApiError(error)
+    const apiError = asApiError(error)
+    if (apiError.isCanceled || requestId !== queueRequestId) return
+    queueError.value = apiError
   } finally {
-    queueLoading.value = false
+    if (requestId === queueRequestId) queueLoading.value = false
   }
 }
 
 async function selectRow(row: ReviewQueueItem): Promise<void> {
+  detailController?.abort()
+  const controller = new AbortController()
+  detailController = controller
+  const requestId = ++detailRequestId
   try {
-    detail.value = await getCanonicalDetail(row.id)
-    history.value = (await getReviewHistory(row.id)).items
+    const [nextDetail, nextHistory] = await Promise.all([
+      getCanonicalDetail(row.id, { signal: controller.signal }),
+      getReviewHistory(row.id, { signal: controller.signal }),
+    ])
+    if (requestId !== detailRequestId) return
+    detail.value = nextDetail
+    history.value = nextHistory.items
     decision.value = { action: 'select_snapshot', selected_snapshot_id: null, reason: '' }
   } catch (error) {
-    ElMessage.error(asApiError(error).message)
+    const apiError = asApiError(error)
+    if (apiError.isCanceled || requestId !== detailRequestId) return
+    ElMessage.error(apiError.message)
   }
 }
 
@@ -433,7 +556,7 @@ function onPageSize(value: number): void { pageSize.value = value; page.value = 
 async function reloadAll(): Promise<void> {
   loading.value = true
   try {
-    await Promise.all([loadOverview(), reloadQueue()])
+    await Promise.all([loadOverview(), loadTrust(), reloadQueue()])
   } finally {
     loading.value = false
   }
@@ -453,8 +576,18 @@ function exportCsv(): void {
   URL.revokeObjectURL(url)
 }
 
-watch(() => session.activeSaveId, () => { void reloadAll() })
+watch(() => session.activeSaveId, () => {
+  detail.value = null
+  history.value = []
+  void reloadAll()
+})
 onMounted(() => { void reloadAll() })
+onBeforeUnmount(() => {
+  overviewController?.abort()
+  trustController?.abort()
+  queueController?.abort()
+  detailController?.abort()
+})
 </script>
 
 <style scoped>
@@ -479,6 +612,13 @@ onMounted(() => { void reloadAll() })
 .governance__history ul { margin: 0; padding-left: 18px; }
 .governance__timeline { width: calc(100% - var(--sm-space-8)); margin: 0 var(--sm-space-4) var(--sm-space-4); border-collapse: collapse; font-size: var(--sm-fs-sm); }
 .governance__timeline th, .governance__timeline td { padding: 6px 10px; border-bottom: 1px solid var(--sm-border); text-align: left; }
+.governance__trust-scroll { overflow: auto; }
+.governance__trust { width: 100%; border-collapse: collapse; font-size: var(--sm-fs-sm); }
+.governance__trust th, .governance__trust td { padding: 6px 10px; border-bottom: 1px solid var(--sm-border); text-align: left; vertical-align: top; }
+.governance__trust thead th { background: var(--sm-surface-2); color: var(--sm-text-2); font-size: var(--sm-fs-xs); }
+.governance__trust tbody th { font-weight: var(--sm-fw-medium); white-space: nowrap; }
+.governance__trust-detail { color: var(--sm-text-2); min-width: 260px; }
+.governance__trust-notes { margin: var(--sm-space-3) 0 0; padding-left: 18px; color: var(--sm-text-2); font-size: var(--sm-fs-sm); }
 .governance__muted { color: var(--sm-text-3); font-size: var(--sm-fs-sm); }
 @media (max-width: 1100px) { .governance__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

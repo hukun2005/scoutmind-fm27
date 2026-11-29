@@ -76,6 +76,14 @@ def set_user_club(
         club = resolver.set_user_club(body.club_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail={"code": "club_not_found", "message": str(exc)}) from exc
+    # V4.3.1：俱乐部切换即关闭旧任期、开启新区间，并自动重建新俱乐部诊断。
+    try:
+        from ..services.manager_career import sync_career_with_context
+
+        sync_result = sync_career_with_context(db, target.id, trigger="club_switch", source="manual")
+    except Exception:  # noqa: BLE001 - 任期记录是旁路能力，失败不影响切换本身
+        db.rollback()
+        sync_result = None
     db.commit()
     return {
         "club": {"id": club.id, "name": club.name, "league": club.league, "nation": club.nation},
@@ -83,6 +91,9 @@ def set_user_club(
         "source_label": SOURCE_LABELS["manual"],
         "confidence": 1.0,
         "assignment_source": "manual",
+        "career_spell": (sync_result or {}).get("spell"),
+        "identity": (sync_result or {}).get("identity"),
+        "diagnostic": (sync_result or {}).get("diagnostic"),
         "note": "手动指定只影响阵容分析的本队判定，不会修改球员所属俱乐部",
     }
 
@@ -96,5 +107,11 @@ def clear_user_club(
     """清除主执教俱乐部；阵容分析会回到"无法确定本队"的状态。"""
     target = owned_save_or_404(db, save_id, user)
     ClubResolver(db, target.id).clear_user_club()
+    try:
+        from ..services.manager_career import sync_career
+
+        sync_career(db, target.id, trigger="club_switch", source="manual")
+    except Exception:  # noqa: BLE001 - 任期记录是旁路能力
+        db.rollback()
     db.commit()
     return {"club": None}

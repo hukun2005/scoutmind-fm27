@@ -11,14 +11,23 @@ The module never claims to predict a player's future CA. It reports three separa
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from ..ingestion.attributes import SLOT_NAMES_ZH, position_group, slot_of
-from ..models import Club, Player, PlayerAttribute, PlayerAttributeValue, PlayerInstance, PlayerSnapshot
-from .canonical import select_canonical_snapshots
+from ..localization import resolve_player_name_zh
+from ..models import (
+    Club,
+    Player,
+    PlayerAttribute,
+    PlayerAttributeValue,
+    PlayerInstance,
+    PlayerObservationCanonical,
+    PlayerSnapshot,
+)
+from .canonical import select_canonical_snapshots, select_canonical_snapshots_bulk
 from ..utils import iso
 from .recruitment import POSITION_TEMPLATES
 from .scoring import score_attributes
@@ -114,50 +123,313 @@ def growth_profile(session: Session, instance_id: int, context: dict[str, object
 def development_board(
     session: Session, save_id: int, limit: int = 50, min_age: int | None = 23
 ) -> dict[str, object]:
-    """All tracked players with at least two snapshots, ordered by growth rate."""
+    """All tracked players with at least two snapshots, ordered by growth rate.
+
+    V4.2.1 splits the work into three stages so a save with tens of thousands of players no
+    longer hydrates every snapshot ORM row:
+
+    1. eligible players are selected in SQL (≥ 2 usable canonical points, or ≥ 2 raw snapshots
+       for players that have no canonical rows yet);
+    2. only ``(game_date, ca)`` columns are read to reproduce ``_rates`` and rank the page;
+    3. the full payload (timeline, outlook, advice) is materialised for the requested page only.
+
+    Canonical selection, growth math and the response shape are unchanged; the result is cached
+    per save and invalidated by ``query_cache.data_revision``.
+    """
+    from ..services import query_cache
+
+    return query_cache.cached(
+        session,
+        save_id,
+        "development_board",
+        {"limit": limit, "min_age": min_age},
+        lambda: _development_board_uncached(session, save_id, limit, min_age),
+    )
+
+
+#: Canonical statuses whose snapshot is usable as an observation point (same set as canonical.py).
+_CANONICAL_ALLOWED = {"resolved", "resolved_auto", "resolved_manual"}
+
+_BOARD_NOTE = "只统计至少有两个快照的球员；没有速率就没有成长结论"
+
+
+def _snapshot_date_expr():
+    """SQL expression mirroring ``timestamp.game_date or timestamp.observed_at.date()``."""
+    return func.coalesce(PlayerSnapshot.game_date, func.date(PlayerSnapshot.observed_at))
+
+
+def _date_text(value: object) -> str:
+    """Normalise a SQL date/date-like value into the ISO ``YYYY-MM-DD`` text used by ``_rates``."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)[:10]
+
+
+def _overall_rate(points: list[tuple[str, object]]) -> float | None:
+    """Reproduce ``_rates``' overall per-month rate from ``(date, ca)`` pairs only."""
+    valid: list[float] = []
+    for (start, before), (end, after) in zip(points, points[1:]):
+        months = _months_between(start, end)
+        delta = _delta(before, after)
+        if months is not None and months >= MIN_INTERVAL_MONTHS and delta is not None:
+            valid.append(round(float(delta) / months, 4))
+    return round(sum(valid) / len(valid), 4) if valid else None
+
+
+def _canonical_point_counts(session: Session, save_id: int) -> dict[int, int]:
+    """Players with at least two canonical points that link to a same-date snapshot."""
+    snapshot_date = _snapshot_date_expr()
+    rows = session.execute(
+        select(PlayerObservationCanonical.player_instance_id, func.count())
+        .join(PlayerInstance, PlayerInstance.id == PlayerObservationCanonical.player_instance_id)
+        .join(PlayerSnapshot, PlayerSnapshot.id == PlayerObservationCanonical.canonical_snapshot_id)
+        .where(
+            PlayerObservationCanonical.fm_save_id == save_id,
+            PlayerInstance.fm_save_id == save_id,
+            PlayerObservationCanonical.status.in_(_CANONICAL_ALLOWED),
+            snapshot_date == PlayerObservationCanonical.game_date,
+        )
+        .group_by(PlayerObservationCanonical.player_instance_id)
+        .having(func.count() >= 2)
+    )
+    return {int(instance_id): int(count) for instance_id, count in rows}
+
+
+def _has_canonical_rows(session: Session, save_id: int) -> bool:
+    return (
+        session.scalar(
+            select(PlayerObservationCanonical.id)
+            .where(PlayerObservationCanonical.fm_save_id == save_id)
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def _legacy_snapshot_counts(session: Session, save_id: int, has_canonical: bool) -> dict[int, int]:
+    """Players with at least two distinct game dates and no canonical rows (legacy fallback).
+
+    Same-day rescans are one observation, so the count is over distinct dates rather than rows;
+    otherwise two scans on the same game day would look like a growth timeline.
+    """
+    snapshot_date = _snapshot_date_expr()
+    stmt = (
+        select(PlayerSnapshot.player_instance_id, func.count(func.distinct(snapshot_date)))
+        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
+        .where(PlayerInstance.fm_save_id == save_id)
+    )
+    if has_canonical:
+        stmt = stmt.where(
+            ~exists(
+                select(PlayerObservationCanonical.id).where(
+                    PlayerObservationCanonical.fm_save_id == save_id,
+                    PlayerObservationCanonical.player_instance_id == PlayerSnapshot.player_instance_id,
+                )
+            )
+        )
+    stmt = stmt.group_by(PlayerSnapshot.player_instance_id).having(
+        func.count(func.distinct(snapshot_date)) >= 2
+    )
+    return {int(instance_id): int(count) for instance_id, count in session.execute(stmt)}
+
+
+def _latest_raw_ages(session: Session, save_id: int, eligible: set[int]) -> dict[int, int | None]:
+    """Latest raw snapshot age per player; the board's age filter uses raw data, as before."""
+    latest = (
+        select(
+            PlayerSnapshot.player_instance_id.label("instance_id"),
+            func.max(PlayerSnapshot.observed_at).label("latest"),
+        )
+        .group_by(PlayerSnapshot.player_instance_id)
+        .subquery()
+    )
+    stmt = (
+        select(PlayerSnapshot.player_instance_id, PlayerSnapshot.age)
+        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
+        .join(
+            latest,
+            (latest.c.instance_id == PlayerSnapshot.player_instance_id)
+            & (latest.c.latest == PlayerSnapshot.observed_at),
+        )
+        .where(PlayerInstance.fm_save_id == save_id)
+    )
+    if len(eligible) <= 900:
+        stmt = stmt.where(PlayerSnapshot.player_instance_id.in_(eligible))
+    return {int(instance_id): age for instance_id, age in session.execute(stmt)}
+
+
+def _board_overall_rates(
+    session: Session,
+    save_id: int,
+    candidates: list[int],
+    canonical_ids: set[int],
+    legacy_ids: set[int],
+) -> dict[int, float | None]:
+    """Rank-only growth rates; never loads ORM snapshots or computes advice/outlook."""
+    series: dict[int, list[tuple[str, object]]] = {}
+    candidate_set = set(candidates)
+
+    if canonical_ids:
+        snapshot_date = _snapshot_date_expr()
+        rows = session.execute(
+            select(
+                PlayerObservationCanonical.player_instance_id,
+                snapshot_date,
+                PlayerSnapshot.ca,
+            )
+            .join(PlayerInstance, PlayerInstance.id == PlayerObservationCanonical.player_instance_id)
+            .join(PlayerSnapshot, PlayerSnapshot.id == PlayerObservationCanonical.canonical_snapshot_id)
+            .where(
+                PlayerObservationCanonical.fm_save_id == save_id,
+                PlayerInstance.fm_save_id == save_id,
+                PlayerObservationCanonical.status.in_(_CANONICAL_ALLOWED),
+                snapshot_date == PlayerObservationCanonical.game_date,
+            )
+            .order_by(PlayerObservationCanonical.player_instance_id, PlayerObservationCanonical.id)
+        )
+        for instance_id, observed, ca in rows:
+            iid = int(instance_id)
+            if iid not in candidate_set:
+                continue
+            series.setdefault(iid, []).append((_date_text(observed), ca))
+
+    if legacy_ids:
+        snapshot_date = _snapshot_date_expr()
+        rows = session.execute(
+            select(PlayerSnapshot.player_instance_id, snapshot_date, PlayerSnapshot.ca)
+            .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
+            .where(PlayerInstance.fm_save_id == save_id)
+            .order_by(PlayerSnapshot.player_instance_id, PlayerSnapshot.observed_at, PlayerSnapshot.id)
+        )
+        # 同一游戏日只保留最后一次观测：重复扫描是同一观测点，不是成长点。
+        legacy_series: dict[int, dict[str, object]] = {}
+        for instance_id, observed, ca in rows:
+            iid = int(instance_id)
+            if iid not in legacy_ids:
+                continue
+            legacy_series.setdefault(iid, {})[_date_text(observed)] = ca
+        for iid, points in legacy_series.items():
+            series[iid] = sorted(points.items())
+
+    return {iid: _overall_rate(series.get(iid, [])) for iid in candidates}
+
+
+def _development_board_uncached(
+    session: Session, save_id: int, limit: int, min_age: int | None
+) -> dict[str, object]:
     from .squad import user_club
+
+    has_canonical = _has_canonical_rows(session, save_id)
+    canonical_counts = _canonical_point_counts(session, save_id)
+    legacy_counts = _legacy_snapshot_counts(session, save_id, has_canonical)
+    eligible = set(canonical_counts) | set(legacy_counts)
+
+    if not eligible:
+        return _empty_board(session, save_id, min_age)
+
+    if min_age is not None:
+        latest_age = _latest_raw_ages(session, save_id, eligible)
+        candidates = sorted(
+            iid
+            for iid in eligible
+            if iid in latest_age and latest_age[iid] is not None and latest_age[iid] <= min_age
+        )
+    else:
+        candidates = sorted(eligible)
+
+    if not candidates:
+        return _empty_board(session, save_id, min_age)
+
+    canonical_ids = {iid for iid in candidates if iid in canonical_counts}
+    legacy_ids = {iid for iid in candidates if iid in legacy_counts and iid not in canonical_counts}
+    overall = _board_overall_rates(session, save_id, candidates, canonical_ids, legacy_ids)
+    ranked = sorted(candidates, key=lambda iid: -(overall.get(iid) or 0.0))
+    page_ids = ranked[:limit]
 
     club = user_club(session, save_id)
     context = _squad_context(session, club.id if club else None, save_id)
+    canonical = select_canonical_snapshots_bulk(session, save_id, page_ids)
+    instances = {
+        instance.id: instance
+        for instance in session.scalars(select(PlayerInstance).where(PlayerInstance.id.in_(page_ids)))
+    }
+    player_ids = {instance.player_id for instance in instances.values()}
+    players = (
+        {player.id: player for player in session.scalars(select(Player).where(Player.id.in_(player_ids)))}
+        if player_ids
+        else {}
+    )
+
     rows: list[dict[str, object]] = []
-    instances = session.execute(
-        select(PlayerSnapshot.player_instance_id, PlayerSnapshot.age, PlayerSnapshot.ca, PlayerSnapshot.pa)
-        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
-        .where(PlayerInstance.fm_save_id == save_id)
-        .order_by(PlayerSnapshot.observed_at.desc())
-    ).all()
-    seen: set[int] = set()
-    for instance_id, age, ca, pa in instances:
-        if instance_id in seen:
+    for instance_id in page_ids:
+        instance = instances.get(instance_id)
+        if instance is None:
             continue
-        seen.add(instance_id)
-        if min_age is not None and (age is None or age > min_age):
+        snapshots, _meta = canonical.get(instance_id, ([], {}))
+        snapshots = _dedupe_by_date(snapshots)
+        if len(snapshots) < 2:
             continue
-        profile = growth_profile(session, int(instance_id), context)
-        points = profile["points"]
-        if len(points) < 2:  # type: ignore[arg-type]
-            continue
-        rates = profile["rates"]
-        assert isinstance(rates, dict)
+        points = _timeline(session, snapshots)
+        rates = _rates(points)
+        latest = snapshots[-1]
+        player_payload = _player_payload(instance, players.get(instance.player_id), None)
+        player_payload.update(
+            {
+                "age": latest.age,
+                "ca": latest.ca,
+                "pa": latest.pa,
+                "market_value": latest.market_value,
+                "club_id": latest.club_id,
+            }
+        )
         rows.append(
             {
-                "player": profile["player"],
+                "player": player_payload,
                 "overall_per_month": rates["overall_per_month"],
                 "recent_per_month": rates["recent_per_month"],
                 "classification": rates["classification"],
                 "ca_delta": _delta(points[0]["ca"], points[-1]["ca"]),  # type: ignore[index]
-                "outlook": profile["outlook"],
-                "advice_top": (profile["advice"] or [{}])[0],  # type: ignore[index]
+                "outlook": _outlook(points, rates, latest),
+                "advice_top": (_advice(points, rates, latest, context) or [{}])[0],
             }
         )
+
     rows.sort(key=lambda row: -(float(row["overall_per_month"] or 0)))
     return {
         "items": rows[:limit],
-        "total": len(rows),
+        "total": len(candidates),
         "min_age": min_age,
         "algorithm_version": ALGORITHM_VERSION,
-        "note": "只统计至少有两个快照的球员；没有速率就没有成长结论",
+        "note": _BOARD_NOTE,
     }
+
+
+def _empty_board(session: Session, save_id: int, min_age: int | None) -> dict[str, object]:
+    """空榜单必须说明原因：区分“没有快照”“只有一个游戏日期”“canonical 冲突”等。"""
+    from .history_pipeline import diagnose_empty
+
+    diagnosis = diagnose_empty(session, save_id)
+    return {
+        "items": [],
+        "total": 0,
+        "min_age": min_age,
+        "algorithm_version": ALGORITHM_VERSION,
+        "note": _BOARD_NOTE,
+        "empty_reason": {"code": diagnosis["code"], "message": diagnosis["message"]},
+        "pipeline": diagnosis["layers"],
+    }
+
+
+def _dedupe_by_date(snapshots: list[PlayerSnapshot]) -> list[PlayerSnapshot]:
+    """同一游戏日只保留最后一次观测：同日重复扫描是同一观测点，不构成成长区间。"""
+    last: dict[str, PlayerSnapshot] = {}
+    for snapshot in snapshots:
+        last[_date_text(snapshot.game_date or snapshot.observed_at.date())] = snapshot
+    return [last[key] for key in sorted(last)]
 
 
 def _timeline(session: Session, snapshots: list[PlayerSnapshot]) -> list[dict[str, object]]:
@@ -430,9 +702,11 @@ def _positions(session: Session, instance_id: int) -> dict[str, object]:
 
 
 def _player_payload(instance: PlayerInstance, player: Player | None, positions: dict[str, object] | None) -> dict[str, object]:
+    name = player.full_name if player else f"#{instance.player_id}"
     return {
         "instance_id": instance.id,
-        "name": player.full_name if player else f"#{instance.player_id}",
+        "name": name,
+        "name_zh": resolve_player_name_zh(name) if player else None,
         "position": instance.position,
         "slot": slot_of(instance.position),
         "slot_name": SLOT_NAMES_ZH.get(slot_of(instance.position) or ""),

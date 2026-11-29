@@ -11,7 +11,10 @@ from sqlalchemy import create_engine, inspect, text
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "b1f4d7e82c90"
-HEAD_REVISION = "c7d2f8a41b60"
+# 08 之后又叠加了 b8e4d1c7f2a9 (Agent Runtime) 与 c4d5e6f7a8b9 (性能索引)，
+# ``upgrade head`` 的落点随之前移；与 alembic 实际 head 的一致性由
+# ``test_v421_migration_head_sync.py`` 守卫。
+HEAD_REVISION = "f7a8b9c0d1e2"
 NEW_TABLES = {
     "transfer_learning_sessions",
     "transfer_learning_events",

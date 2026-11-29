@@ -270,7 +270,11 @@ def _gaps_answer(session: Session, save_id: int, include_overview: bool = False)
             )
         )
     contracts = overview.get("contracts") or {}
-    risks = [f"{contracts.get('at_risk_count')} 名球员合同将在 12 个月内到期"] if contracts.get("at_risk_count") else []
+    risks = (
+        [f"{contracts.get('at_risk_count')} 名球员合同已到期或将在 6 个月内到期"]
+        if contracts.get("at_risk_count")
+        else []
+    )
     risks.extend(str(item) for item in (contracts.get("missing") or []))
     sections.append(
         _section(
@@ -719,9 +723,12 @@ def _status_label(status: str) -> str:
 
 
 def _recommendation(candidate: dict[str, Any], reason: str, action_label: str, action_target: str) -> dict[str, Any]:
+    from ..localization import resolve_player_name_zh
+
     return {
         "instance_id": candidate.get("instance_id"),
         "name": candidate.get("name"),
+        "name_zh": resolve_player_name_zh(candidate.get("name")),
         "age": candidate.get("age"),
         "position": candidate.get("position"),
         "club": candidate.get("club"),
@@ -765,6 +772,7 @@ def _answer(
         {
             "instance_id": item["instance_id"],
             "name": item["name"],
+            "name_zh": item.get("name_zh"),
             "age": item.get("age"),
             "position": item.get("position"),
             "club": item.get("club"),

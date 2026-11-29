@@ -18,24 +18,33 @@ export interface QueueQuery {
   offset?: number
 }
 
+/** Optional cancellation for the read-only governance requests. */
+export interface RequestOptions {
+  signal?: AbortSignal
+}
+
+function abortConfig(options?: RequestOptions) {
+  return options?.signal ? { signal: options.signal } : undefined
+}
+
 /** `GET /data-quality/governance/overview` — KPI totals for the active save. */
-export function getGovernanceOverview(): Promise<GovernanceOverview> {
-  return apiGet<GovernanceOverview>('/data-quality/governance/overview')
+export function getGovernanceOverview(options?: RequestOptions): Promise<GovernanceOverview> {
+  return apiGet<GovernanceOverview>('/data-quality/governance/overview', undefined, abortConfig(options))
 }
 
 /** `GET /data-quality/canonical/review-queue` — paginated review queue. */
-export function getReviewQueue(query: QueueQuery): Promise<ReviewQueueResponse> {
-  return apiGet<ReviewQueueResponse>('/data-quality/canonical/review-queue', query)
+export function getReviewQueue(query: QueueQuery, options?: RequestOptions): Promise<ReviewQueueResponse> {
+  return apiGet<ReviewQueueResponse>('/data-quality/canonical/review-queue', query, abortConfig(options))
 }
 
 /** `GET /data-quality/canonical/{id}` — snapshots, attributes and timeline. */
-export function getCanonicalDetail(canonicalId: number): Promise<CanonicalDetail> {
-  return apiGet<CanonicalDetail>(`/data-quality/canonical/${canonicalId}`)
+export function getCanonicalDetail(canonicalId: number, options?: RequestOptions): Promise<CanonicalDetail> {
+  return apiGet<CanonicalDetail>(`/data-quality/canonical/${canonicalId}`, undefined, abortConfig(options))
 }
 
 /** `GET /data-quality/canonical/{id}/history` — append-only audit trail. */
-export function getReviewHistory(canonicalId: number): Promise<ReviewHistory> {
-  return apiGet<ReviewHistory>(`/data-quality/canonical/${canonicalId}/history`)
+export function getReviewHistory(canonicalId: number, options?: RequestOptions): Promise<ReviewHistory> {
+  return apiGet<ReviewHistory>(`/data-quality/canonical/${canonicalId}/history`, undefined, abortConfig(options))
 }
 
 /** `POST /data-quality/canonical/{id}/decision` — select/exclude/keep pending. */

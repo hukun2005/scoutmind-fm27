@@ -16,6 +16,7 @@ import DataTable from '../components/DataTable.vue'
 import EChart from '../components/EChart.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
+import InsightPanel from '../components/InsightPanel.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PositionHeatmapCard from '../components/PositionHeatmapCard.vue'
@@ -34,8 +35,10 @@ import type {
   WeaknessRow,
 } from '../types/squad'
 import type { TableColumn } from '../types/table'
+import type { InsightItem, InsightTone } from '../types/ui'
 import { buildAgeDistribution, buildSquadRadar } from '../utils/chart'
-import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent } from '../utils/format'
+import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent, playerDisplayName } from '../utils/format'
+import PlayerName from '../components/PlayerName.vue'
 import { positionLabel } from '../utils/labels'
 import { getUserClub, searchClubs, setUserClub } from '../api/clubResolution'
 import type { ClubOption, SquadComposition } from '../types/clubResolution'
@@ -243,16 +246,7 @@ const diagnosis = computed<
   if (!current) return []
   const rows: Array<{ key: string; label: string; title: string; detail: string; tone: 'good' | 'info' | 'warn' | 'danger'; to?: string }> = []
 
-  rows.push({
-    key: 'strength',
-    label: '最大优势',
-    title: strongestComponent.value
-      ? `${strongestComponent.value.label} ${formatDecimal(strongestComponent.value.value, 1)}`
-      : '可用维度不足',
-    detail: strongestComponent.value?.evidence[0] ?? '后端未返回任何可计算的维度。',
-    tone: 'good',
-  })
-
+  // 优先展示需要处理的问题，再补充优势与下一步。
   rows.push({
     key: 'weakness',
     label: '最明显薄弱位置',
@@ -260,6 +254,17 @@ const diagnosis = computed<
     detail: weakest.value?.suggestion ?? '每个位置都达到模板最低人数要求。',
     tone: weakest.value ? (weakest.value.severity >= 2 ? 'danger' : 'warn') : 'good',
     to: weakest.value ? `/recruitment?slot=${encodeURIComponent(weakest.value.slot)}` : undefined,
+  })
+
+  rows.push({
+    key: 'depth',
+    label: '替补深度',
+    title: thinSlots.value.length > 0 ? `${formatInt(thinSlots.value.length)} 个位置人手不足` : '各位置人数达标',
+    detail:
+      thinSlots.value.length > 0
+        ? thinSlots.value.slice(0, 4).map((row) => `${row.slot_name} ${row.count}/${row.required}`).join('、')
+        : '按当前位置模板，所有位置都满足最低人数要求。',
+    tone: thinSlots.value.length > 0 ? 'warn' : 'good',
   })
 
   const age = current.age_structure
@@ -277,15 +282,16 @@ const diagnosis = computed<
     tone: age.average_age === null ? 'warn' : 'info',
   })
 
+  const atRisk = current.contracts.at_risk_count
   rows.push({
-    key: 'depth',
-    label: '替补深度',
-    title: thinSlots.value.length > 0 ? `${formatInt(thinSlots.value.length)} 个位置人手不足` : '各位置人数达标',
+    key: 'contract',
+    label: '合同风险',
+    title: atRisk > 0 ? `${formatInt(atRisk)} 名球员合同已到期或即将到期` : '近期没有集中到期风险',
     detail:
-      thinSlots.value.length > 0
-        ? thinSlots.value.slice(0, 4).map((row) => `${row.slot_name} ${row.count}/${row.required}`).join('、')
-        : '按当前位置模板，所有位置都满足最低人数要求。',
-    tone: thinSlots.value.length > 0 ? 'warn' : 'good',
+      current.contracts.at_risk_names.length > 0
+        ? current.contracts.at_risk_names.slice(0, 5).join('、')
+        : '6 个月内没有合同到期，或数据源未提供合同字段。',
+    tone: atRisk > 0 ? 'warn' : 'good',
   })
 
   rows.push({
@@ -300,6 +306,16 @@ const diagnosis = computed<
   })
 
   rows.push({
+    key: 'strength',
+    label: '最大优势',
+    title: strongestComponent.value
+      ? `${strongestComponent.value.label} ${formatDecimal(strongestComponent.value.value, 1)}`
+      : '可用维度不足',
+    detail: strongestComponent.value?.evidence[0] ?? '后端未返回任何可计算的维度。',
+    tone: 'good',
+  })
+
+  rows.push({
     key: 'next',
     label: '最优先补强',
     title: weakest.value ? `补强 ${weakest.value.slot_name}` : '保持现状并持续观察',
@@ -311,6 +327,68 @@ const diagnosis = computed<
   })
 
   return rows
+})
+
+/** First-screen conclusion: overall state, the problem to fix, the priority target and the next step. */
+const squadInsights = computed<InsightItem[]>(() => {
+  const current = overview.value
+  if (!current) return []
+  const items: InsightItem[] = []
+  items.push({
+    label: '整体',
+    text:
+      current.score === null
+        ? `阵容评分不可计算（可用维度不足）；一线队 ${formatInt(current.squad_size)} 人。`
+        : `六维评分 ${formatDecimal(current.score, 1)} / 100，一线队 ${formatInt(current.squad_size)} 人，平均年龄 ${
+            current.age_structure.average_age === null ? EMPTY : formatDecimal(current.age_structure.average_age, 1)
+          } 岁。`,
+  })
+  const atRisk = current.contracts.at_risk_count
+  if (weakest.value) {
+    items.push({
+      label: '最需要处理',
+      text: `${weakest.value.slot_name} 只有 ${weakest.value.count}/${weakest.value.required} 人，${weakest.value.suggestion}`,
+      tone: weakest.value.severity >= 2 ? 'danger' : 'warning',
+    })
+  } else if (thinSlots.value.length > 0) {
+    items.push({
+      label: '最需要处理',
+      text: `${formatInt(thinSlots.value.length)} 个位置低于模板最低人数：${thinSlots.value
+        .slice(0, 3)
+        .map((row) => `${row.slot_name} ${row.count}/${row.required}`)
+        .join('、')}。`,
+      tone: 'warning',
+    })
+  } else if (atRisk > 0) {
+    items.push({
+      label: '最需要处理',
+      text: `${formatInt(atRisk)} 名球员合同已到期或在 6 个月内到期，需要安排续约或出售计划。`,
+      tone: 'warning',
+    })
+  } else {
+    items.push({ label: '最需要处理', text: '没有位置短缺或集中合同风险；可继续关注潜力与年龄结构。', tone: 'success' })
+  }
+  items.push({
+    label: '最优先补强',
+    text: weakest.value
+      ? `${weakest.value.slot_name}（缺口评分 ${formatDecimal(weakest.value.severity, 1)}）。`
+      : '当前没有必须补强的位置。',
+  })
+  items.push({
+    label: '下一步',
+    text: weakest.value
+      ? `进入引援机会查看 ${weakest.value.slot_name} 候选、理由与成本；所有评分来自确定性规则。`
+      : '查看高潜力球员与合同风险清单，安排续约或外租。',
+  })
+  return items
+})
+
+const squadInsightTone = computed<InsightTone>(() => {
+  if (!overview.value) return 'neutral'
+  const severity = weakest.value?.severity ?? 0
+  if (severity >= 2) return 'danger'
+  if (severity > 0 || (overview.value.contracts.at_risk_count ?? 0) > 0) return 'warning'
+  return 'success'
 })
 
 /** Weight inputs bound to the active profile; the user can override any component before re-scoring. */
@@ -374,7 +452,7 @@ const memberColumns: TableColumn<SquadMember>[] = [
 ]
 
 const successionColumns: TableColumn<SuccessionRow>[] = [
-  { prop: 'player', label: '主力', minWidth: 150, formatter: (row) => row.player.name },
+  { prop: 'player', label: '主力', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'age', label: '年龄', width: 64, align: 'right', formatter: (row) => displayText(row.player.age) },
   { prop: 'ca', label: 'CA', width: 60, align: 'right', formatter: (row) => displayText(row.player.ca) },
   { prop: 'verdict', label: '判断', width: 140 },
@@ -396,8 +474,12 @@ const successionColumns: TableColumn<SuccessionRow>[] = [
   },
 ]
 
+/** Request guard: a slow earlier overview must not overwrite a newer one. */
+let loadSeq = 0
+
 /** Load the overview for the active save and profile. */
 async function load(): Promise<void> {
+  const seq = ++loadSeq
   loading.value = true
   error.value = null
   try {
@@ -405,13 +487,15 @@ async function load(): Promise<void> {
       save_id: session.activeSaveId ?? undefined,
       profile: selectedProfile.value || undefined,
     })
+    if (seq !== loadSeq) return
     overview.value = result
     weightDraft.value = { ...result.profile.weights }
   } catch (caught) {
+    if (seq !== loadSeq) return
+    // Keep the last successful overview so a failed refresh does not blank the page.
     error.value = asApiError(caught)
-    overview.value = null
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -485,9 +569,8 @@ function contractRows(entries: ContractEntry[]): ContractEntry[] {
 watch(() => session.activeSaveId, () => void load())
 
 onMounted(async () => {
-  await loadProfiles()
-  await loadUserClub()
-  await searchClubOptions('')
+  // Profiles, the saved club and the club picker are independent; only the overview waits on them.
+  await Promise.all([loadProfiles(), loadUserClub(), searchClubOptions('')])
   await load()
 })
 </script>
@@ -496,7 +579,7 @@ onMounted(async () => {
   <div class="sm-page">
     <PageHeader
       title="阵容分析"
-      description="先看结论：强项、最薄弱位置、替补深度与下一步动作；需要时再展开图表、工资与合同的详细数据。缺失字段会明确标注，不会记零。"
+      description="评估球队阵容实力、位置配置和阵容短板。"
     >
       <template #actions>
         <el-select v-model="selectedProfile" size="small" class="squad__profile" aria-label="权重模板" @change="load">
@@ -506,18 +589,55 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
-    <ErrorState v-if="error" :error="error" title="阵容数据加载失败" @retry="load" />
-    <LoadingBlock v-else-if="loading && !overview" :rows="4" />
+    <ErrorState v-if="error" :error="error" title="阵容数据加载失败" :retained="overview !== null" @retry="load" />
+    <LoadingBlock v-if="loading && !overview" :rows="4" label="正在计算阵容评分与位置深度…" />
     <EmptyState
-      v-else-if="!overview"
+      v-if="!overview && !error && !loading"
       title="还没有阵容数据"
-      description="先在游戏数据中同步存档，并指定主执教俱乐部，这里才能计算位置深度与补强建议。"
+      description="阵容分析以「我的俱乐部」为基准计算位置深度与补强建议；当前存档尚未提供可用的阵容数据。"
+      :facts="[
+        { label: '当前存档', value: session.activeSave?.name ?? '—' },
+        { label: '本队状态', value: userClub ? userClub.name : '未指定主执教俱乐部' },
+      ]"
+      next-step="先同步游戏数据；如果存档已同步，请在下方直接选择你的主执教俱乐部。"
     >
-      <el-button size="small" type="primary" @click="router.push('/data')">同步游戏数据</el-button>
+      <router-link to="/data"><el-button size="small" type="primary">同步游戏数据</el-button></router-link>
+      <div v-if="session.activeSaveId" class="squad-empty__club">
+        <span class="sm-label">选择主执教俱乐部</span>
+        <el-select
+          filterable
+          remote
+          clearable
+          :remote-method="searchClubOptions"
+          :loading="clubSearching"
+          placeholder="搜索俱乐部名称"
+          size="small"
+          class="squad-empty__select"
+          aria-label="选择主执教俱乐部"
+          @change="(value: number) => value && applyUserClub(value)"
+        >
+          <el-option
+            v-for="item in clubOptions"
+            :key="item.id"
+            :value="item.id"
+            :label="`${item.name}（${item.players} 人）`"
+          />
+        </el-select>
+      </div>
     </EmptyState>
 
-    <template v-else>
-      <!-- 第一层：球队概览 -->
+    <template v-if="overview">
+      <!-- 第一层：结论摘要（整体 → 问题 → 补强 → 下一步） -->
+      <InsightPanel
+        title="阵容结论"
+        subtitle="先回答问题，再看评分与明细；每条结论都指向后端返回的真实字段"
+        :tone="squadInsightTone"
+        badge="规则生成"
+        :items="squadInsights"
+        footnote="缺失维度不计为 0；评分与短板均来自当前存档的可观测字段，不是游戏内隐藏属性。"
+      />
+
+      <!-- 第二层：球队概览 -->
       <section class="squad-hero" aria-label="阵容概览">
         <div class="squad-hero__glow" aria-hidden="true" />
         <div class="squad-hero__grid" aria-hidden="true" />
@@ -701,6 +821,7 @@ onMounted(async () => {
           :rows="depthRows"
           row-key="slot"
           expandable
+          :row-class="(row) => (row.count < row.required ? 'depth-row--thin' : '')"
           empty-title="没有位置数据"
           :empty-description="depthEmpty"
         >
@@ -734,7 +855,7 @@ onMounted(async () => {
           <ul v-else class="player-list">
             <li v-for="player in corePlayers" :key="player.instance_id" class="player-row">
               <button type="button" class="player-row__main" @click="openPlayer(player.instance_id)">
-                <span class="player-row__name">{{ player.name }}</span>
+                <span class="player-row__name"><PlayerName :name="player.name" :name-zh="player.name_zh" density="inline" size="sm" /></span>
                 <span class="player-row__meta">
                   {{ positionLabel(player.position) }} · {{ player.age ?? EMPTY }} 岁
                 </span>
@@ -754,7 +875,7 @@ onMounted(async () => {
           <ul v-else class="player-list">
             <li v-for="player in prospectPlayers" :key="player.instance_id" class="player-row">
               <button type="button" class="player-row__main" @click="openPlayer(player.instance_id)">
-                <span class="player-row__name">{{ player.name }}</span>
+                <span class="player-row__name"><PlayerName :name="player.name" :name-zh="player.name_zh" density="inline" size="sm" /></span>
                 <span class="player-row__meta">
                   {{ positionLabel(player.position) }} · {{ player.age ?? EMPTY }} 岁
                 </span>
@@ -774,7 +895,7 @@ onMounted(async () => {
           <ul v-else class="player-list">
             <li v-for="player in expiringPlayers.slice(0, 4)" :key="player.instance_id" class="player-row">
               <button type="button" class="player-row__main" @click="openPlayer(player.instance_id)">
-                <span class="player-row__name">{{ player.name }}</span>
+                <span class="player-row__name"><PlayerName :name="player.name" :name-zh="player.name_zh" density="inline" size="sm" /></span>
                 <span class="player-row__meta">{{ player.contract_end ?? '到期日未知' }}</span>
               </button>
               <span class="player-row__stat">CA {{ player.ca ?? EMPTY }}</span>
@@ -1779,5 +1900,26 @@ onMounted(async () => {
   .weights__fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.squad-empty__club {
+  display: flex;
+  align-items: center;
+  gap: var(--sm-space-2);
+  flex-wrap: wrap;
+}
+
+.squad-empty__select {
+  width: 260px;
+  max-width: 100%;
+}
+
+/* 人手不足的位置行在深度表中优先可见；只加底色，不改变数值。 */
+:deep(.depth-row--thin) td {
+  background: var(--sm-warn-weak);
+}
+
+:deep(.depth-row--thin) td:first-child {
+  box-shadow: inset 2px 0 0 var(--sm-warn);
 }
 </style>

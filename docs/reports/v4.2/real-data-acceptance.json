@@ -1,0 +1,415 @@
+{
+  "base": "http://127.0.0.1:5173",
+  "generatedAt": "2026-11-28T16:39:17.651Z",
+  "pages": [
+    {
+      "viewport": "1280x720",
+      "route": "/",
+      "slug": "dashboard",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1280,
+        "clientWidth": 1280,
+        "horizontalOverflow": false,
+        "textLength": 1396,
+        "textSample": "真实数据样本 FMSUPERSCOUT 2026-07-14 · 27.1.0 欢迎回来，International Football Club 游戏版本 27.1.0 游戏未启动 同步游戏数据 刷新 当前存档 真实数据样本 FMSuperScout 2026-07-14 27.1.0 最近同步 2026-11-20 ",
+        "visibleTables": 3,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1280x720",
+      "route": "/players",
+      "slug": "players",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1280,
+        "clientWidth": 1280,
+        "horizontalOverflow": false,
+        "textLength": 3472,
+        "textSample": "球员探索 在真实数据样本 FMSuperScout 2026-07-14中搜索、筛选并评估球员；列表由服务端分页，所有数值来自真实存档。 球员对比（0/4） 刷新 门将 后卫 中场 前锋 年龄 – CA ≥ 身价 ≤ 万 高级筛选 存档球员 54,570 当前结果 54,570 已关注 0 第 1 / 1092 页 ·",
+        "visibleTables": 0,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1280x720",
+      "route": "/squad",
+      "slug": "squad",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1280,
+        "clientWidth": 1280,
+        "horizontalOverflow": false,
+        "textLength": 2740,
+        "textSample": "阵容分析 先看结论：强项、最薄弱位置、替补深度与下一步动作；需要时再展开图表、工资与合同的详细数据。缺失字段会明确标注，不会记零。 均衡评估 刷新 阵容结论 先回答问题，再看评分与明细；每条结论都指向后端返回的真实字段 规则生成 整体 六维评分 58.2 / 100，一线队 17 人，平均年龄 25.7 岁。 最需要处",
+        "visibleTables": 12,
+        "visibleArticles": 13
+      }
+    },
+    {
+      "viewport": "1280x720",
+      "route": "/development",
+      "slug": "development",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1280,
+        "clientWidth": 1280,
+        "horizontalOverflow": false,
+        "textLength": 242,
+        "textSample": "球员发展 用真实快照查看能力与身价变化，并给出发展建议；没有历史快照时不会绘制成长曲线。 年龄上限 刷新 成长排行 共 0 名可分析球员，当前展示前 0 名 还没有可分析的成长样本 成长速率需要同一球员在两个以上时间点的真实快照；只有一次扫描时不会生成成长结论，也不会用能力值推算。 可分析球员 0 名 快照要求 同一球",
+        "visibleTables": 1,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1280x720",
+      "route": "/performance",
+      "slug": "performance",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1280,
+        "clientWidth": 1280,
+        "horizontalOverflow": false,
+        "textLength": 358,
+        "textSample": "表现分析 按位置比较每 90 分钟产出与同位置水平，把表现和能力放在一起看。缺失的统计字段会明确标注。 全部位置 最低分钟 刷新 表现排行 0 名球员达到出场门槛 还没有可分析的比赛统计 表现分析只使用存档中的 statistics 赛季块；能力值不会被当作比赛表现，缺失字段也不会补零。 参与排名 0 名 出场门槛 ≥",
+        "visibleTables": 1,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1280x720",
+      "route": "/recruitment",
+      "slug": "recruitment",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1280,
+        "clientWidth": 1280,
+        "horizontalOverflow": false,
+        "textLength": 3465,
+        "textSample": "引援机会 寻找最适合当前阵容、预算与发展计划的球员，而不是能力最高的人。推荐理由、适配位置与主要风险会一起给出。 引援结论 只使用本次搜索结果与隐藏价值规则字段，不新增评分或预测。 规则生成 阵容缺口 当前搜索位置：中锋；如需按阵容缺口定位，可先从阵容分析的「去引援」进入。 命中 本次命中 5,334 名，当前返回 2",
+        "visibleTables": 4,
+        "visibleArticles": 3
+      }
+    },
+    {
+      "viewport": "1280x720",
+      "route": "/transfers",
+      "slug": "transfers",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1280,
+        "clientWidth": 1280,
+        "horizontalOverflow": false,
+        "textLength": 1165,
+        "textSample": "转会情报 清楚查看每笔交易的状态、类型与费用。只有已完成且有金额来源的交易进入统计，缺失字段不填默认值。 样本 0 笔 · 币种 EUR · 算法 transfer-stats-1 刷新 转会情报摘要 只统计已完成交易；不包含传闻或谈判事件，缺失字段不填默认值。 数据事实 样本 当前筛选窗口内没有可统计的已完成交易，样",
+        "visibleTables": 5,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1280x720",
+      "route": "/director",
+      "slug": "director",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1280,
+        "clientWidth": 1280,
+        "horizontalOverflow": false,
+        "textLength": 730,
+        "textSample": "AI 足球总监 基于当前存档的阵容、引援、关注与成长数据回答；结论可回到球员或模块核查。 总监简报 数据事实 存档数据 54570 名球员 · 148070 份快照 数据更新时间 2026-11-20 18:47 数据完整度 90% 已知数据缺口 没有转会记录，转会分析不可用；没有赛季统计，产出与主力地位无法判断 下一",
+        "visibleTables": 0,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1440x900",
+      "route": "/",
+      "slug": "dashboard",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "horizontalOverflow": false,
+        "textLength": 1396,
+        "textSample": "真实数据样本 FMSUPERSCOUT 2026-07-14 · 27.1.0 欢迎回来，International Football Club 游戏版本 27.1.0 游戏未启动 同步游戏数据 刷新 当前存档 真实数据样本 FMSuperScout 2026-07-14 27.1.0 最近同步 2026-11-20 ",
+        "visibleTables": 3,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1440x900",
+      "route": "/players",
+      "slug": "players",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "horizontalOverflow": false,
+        "textLength": 3760,
+        "textSample": "球员探索 在真实数据样本 FMSuperScout 2026-07-14中搜索、筛选并评估球员；列表由服务端分页，所有数值来自真实存档。 球员对比（0/4） 刷新 门将 后卫 中场 前锋 年龄 – CA ≥ 身价 ≤ 万 高级筛选 存档球员 54,570 当前结果 54,570 已关注 0 第 1 / 1092 页 ·",
+        "visibleTables": 0,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1440x900",
+      "route": "/squad",
+      "slug": "squad",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "horizontalOverflow": false,
+        "textLength": 2740,
+        "textSample": "阵容分析 先看结论：强项、最薄弱位置、替补深度与下一步动作；需要时再展开图表、工资与合同的详细数据。缺失字段会明确标注，不会记零。 均衡评估 刷新 阵容结论 先回答问题，再看评分与明细；每条结论都指向后端返回的真实字段 规则生成 整体 六维评分 58.2 / 100，一线队 17 人，平均年龄 25.7 岁。 最需要处",
+        "visibleTables": 12,
+        "visibleArticles": 13
+      }
+    },
+    {
+      "viewport": "1440x900",
+      "route": "/development",
+      "slug": "development",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "horizontalOverflow": false,
+        "textLength": 242,
+        "textSample": "球员发展 用真实快照查看能力与身价变化，并给出发展建议；没有历史快照时不会绘制成长曲线。 年龄上限 刷新 成长排行 共 0 名可分析球员，当前展示前 0 名 还没有可分析的成长样本 成长速率需要同一球员在两个以上时间点的真实快照；只有一次扫描时不会生成成长结论，也不会用能力值推算。 可分析球员 0 名 快照要求 同一球",
+        "visibleTables": 1,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1440x900",
+      "route": "/performance",
+      "slug": "performance",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "horizontalOverflow": false,
+        "textLength": 358,
+        "textSample": "表现分析 按位置比较每 90 分钟产出与同位置水平，把表现和能力放在一起看。缺失的统计字段会明确标注。 全部位置 最低分钟 刷新 表现排行 0 名球员达到出场门槛 还没有可分析的比赛统计 表现分析只使用存档中的 statistics 赛季块；能力值不会被当作比赛表现，缺失字段也不会补零。 参与排名 0 名 出场门槛 ≥",
+        "visibleTables": 1,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1440x900",
+      "route": "/recruitment",
+      "slug": "recruitment",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "horizontalOverflow": false,
+        "textLength": 3465,
+        "textSample": "引援机会 寻找最适合当前阵容、预算与发展计划的球员，而不是能力最高的人。推荐理由、适配位置与主要风险会一起给出。 引援结论 只使用本次搜索结果与隐藏价值规则字段，不新增评分或预测。 规则生成 阵容缺口 当前搜索位置：中锋；如需按阵容缺口定位，可先从阵容分析的「去引援」进入。 命中 本次命中 5,334 名，当前返回 2",
+        "visibleTables": 4,
+        "visibleArticles": 3
+      }
+    },
+    {
+      "viewport": "1440x900",
+      "route": "/transfers",
+      "slug": "transfers",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "horizontalOverflow": false,
+        "textLength": 1165,
+        "textSample": "转会情报 清楚查看每笔交易的状态、类型与费用。只有已完成且有金额来源的交易进入统计，缺失字段不填默认值。 样本 0 笔 · 币种 EUR · 算法 transfer-stats-1 刷新 转会情报摘要 只统计已完成交易；不包含传闻或谈判事件，缺失字段不填默认值。 数据事实 样本 当前筛选窗口内没有可统计的已完成交易，样",
+        "visibleTables": 5,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1440x900",
+      "route": "/director",
+      "slug": "director",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "horizontalOverflow": false,
+        "textLength": 730,
+        "textSample": "AI 足球总监 基于当前存档的阵容、引援、关注与成长数据回答；结论可回到球员或模块核查。 总监简报 数据事实 存档数据 54570 名球员 · 148070 份快照 数据更新时间 2026-11-20 18:47 数据完整度 90% 已知数据缺口 没有转会记录，转会分析不可用；没有赛季统计，产出与主力地位无法判断 下一",
+        "visibleTables": 0,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1920x1080",
+      "route": "/",
+      "slug": "dashboard",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1920,
+        "clientWidth": 1920,
+        "horizontalOverflow": false,
+        "textLength": 1396,
+        "textSample": "真实数据样本 FMSUPERSCOUT 2026-07-14 · 27.1.0 欢迎回来，International Football Club 游戏版本 27.1.0 游戏未启动 同步游戏数据 刷新 当前存档 真实数据样本 FMSuperScout 2026-07-14 27.1.0 最近同步 2026-11-20 ",
+        "visibleTables": 3,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1920x1080",
+      "route": "/players",
+      "slug": "players",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1920,
+        "clientWidth": 1920,
+        "horizontalOverflow": false,
+        "textLength": 3760,
+        "textSample": "球员探索 在真实数据样本 FMSuperScout 2026-07-14中搜索、筛选并评估球员；列表由服务端分页，所有数值来自真实存档。 球员对比（0/4） 刷新 门将 后卫 中场 前锋 年龄 – CA ≥ 身价 ≤ 万 高级筛选 存档球员 54,570 当前结果 54,570 已关注 0 第 1 / 1092 页 ·",
+        "visibleTables": 0,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1920x1080",
+      "route": "/squad",
+      "slug": "squad",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1920,
+        "clientWidth": 1920,
+        "horizontalOverflow": false,
+        "textLength": 2740,
+        "textSample": "阵容分析 先看结论：强项、最薄弱位置、替补深度与下一步动作；需要时再展开图表、工资与合同的详细数据。缺失字段会明确标注，不会记零。 均衡评估 刷新 阵容结论 先回答问题，再看评分与明细；每条结论都指向后端返回的真实字段 规则生成 整体 六维评分 58.2 / 100，一线队 17 人，平均年龄 25.7 岁。 最需要处",
+        "visibleTables": 12,
+        "visibleArticles": 13
+      }
+    },
+    {
+      "viewport": "1920x1080",
+      "route": "/development",
+      "slug": "development",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1920,
+        "clientWidth": 1920,
+        "horizontalOverflow": false,
+        "textLength": 242,
+        "textSample": "球员发展 用真实快照查看能力与身价变化，并给出发展建议；没有历史快照时不会绘制成长曲线。 年龄上限 刷新 成长排行 共 0 名可分析球员，当前展示前 0 名 还没有可分析的成长样本 成长速率需要同一球员在两个以上时间点的真实快照；只有一次扫描时不会生成成长结论，也不会用能力值推算。 可分析球员 0 名 快照要求 同一球",
+        "visibleTables": 1,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1920x1080",
+      "route": "/performance",
+      "slug": "performance",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1920,
+        "clientWidth": 1920,
+        "horizontalOverflow": false,
+        "textLength": 358,
+        "textSample": "表现分析 按位置比较每 90 分钟产出与同位置水平，把表现和能力放在一起看。缺失的统计字段会明确标注。 全部位置 最低分钟 刷新 表现排行 0 名球员达到出场门槛 还没有可分析的比赛统计 表现分析只使用存档中的 statistics 赛季块；能力值不会被当作比赛表现，缺失字段也不会补零。 参与排名 0 名 出场门槛 ≥",
+        "visibleTables": 1,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1920x1080",
+      "route": "/recruitment",
+      "slug": "recruitment",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1920,
+        "clientWidth": 1920,
+        "horizontalOverflow": false,
+        "textLength": 3465,
+        "textSample": "引援机会 寻找最适合当前阵容、预算与发展计划的球员，而不是能力最高的人。推荐理由、适配位置与主要风险会一起给出。 引援结论 只使用本次搜索结果与隐藏价值规则字段，不新增评分或预测。 规则生成 阵容缺口 当前搜索位置：中锋；如需按阵容缺口定位，可先从阵容分析的「去引援」进入。 命中 本次命中 5,334 名，当前返回 2",
+        "visibleTables": 4,
+        "visibleArticles": 3
+      }
+    },
+    {
+      "viewport": "1920x1080",
+      "route": "/transfers",
+      "slug": "transfers",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1920,
+        "clientWidth": 1920,
+        "horizontalOverflow": false,
+        "textLength": 1165,
+        "textSample": "转会情报 清楚查看每笔交易的状态、类型与费用。只有已完成且有金额来源的交易进入统计，缺失字段不填默认值。 样本 0 笔 · 币种 EUR · 算法 transfer-stats-1 刷新 转会情报摘要 只统计已完成交易；不包含传闻或谈判事件，缺失字段不填默认值。 数据事实 样本 当前筛选窗口内没有可统计的已完成交易，样",
+        "visibleTables": 5,
+        "visibleArticles": 0
+      }
+    },
+    {
+      "viewport": "1920x1080",
+      "route": "/director",
+      "slug": "director",
+      "status": "PASS",
+      "consoleErrors": [],
+      "apiFailures": [],
+      "metrics": {
+        "scrollWidth": 1920,
+        "clientWidth": 1920,
+        "horizontalOverflow": false,
+        "textLength": 730,
+        "textSample": "AI 足球总监 基于当前存档的阵容、引援、关注与成长数据回答；结论可回到球员或模块核查。 总监简报 数据事实 存档数据 54570 名球员 · 148070 份快照 数据更新时间 2026-11-20 18:47 数据完整度 90% 已知数据缺口 没有转会记录，转会分析不可用；没有赛季统计，产出与主力地位无法判断 下一",
+        "visibleTables": 0,
+        "visibleArticles": 0
+      }
+    }
+  ],
+  "problems": []
+}

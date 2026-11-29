@@ -10,6 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..analytics.history_pipeline import audit as history_pipeline_audit
+from ..analytics.trust import data_trust_summary
 from ..models import FmSave, ImportJob, PlayerObservationCanonical
 from ..schemas import CanonicalDecisionIn
 from ..quality.dedup import build_canonicals, canonical_summary
@@ -42,6 +44,15 @@ def quality_report(
         if job is None or job.fm_save_id != save.id:
             raise HTTPException(status_code=404, detail={"code": "import_not_found", "message": "导入批次不存在"})
     return run_quality_rules(db, save.id, import_job_id=import_job_id)
+
+
+@router.get("/data-quality/history-pipeline", summary="历史快照 → 成长分析链路审计")
+def history_pipeline(
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """逐层统计原始快照/观测点/可分析球员并给出排除原因；只读，不写任何表。"""
+    return history_pipeline_audit(db, save.id)
 
 
 @router.get("/data-quality/canonical/summary", summary="同日观测 canonical 摘要")
@@ -141,6 +152,16 @@ def governance_overview_route(
     save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
     return governance_overview(db, save.id)
+
+
+@router.get("/data-quality/trust", summary="全局数据可信度摘要")
+def data_trust_route(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """Save-scoped trust vocabulary, coverage and limitations for every key metric."""
+    return data_trust_summary(db, save_id or save.id)
 
 
 @router.get("/data-quality/canonical/{canonical_id}", summary="Canonical 快照差异与时间轴")

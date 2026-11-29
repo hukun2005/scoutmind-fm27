@@ -1,9 +1,33 @@
 /** Reusable ECharts host: init once, follow `option` changes, resize with the container. */
 
 <script setup lang="ts">
-import * as echarts from 'echarts'
+import * as echarts from 'echarts/core'
+import { BarChart, LineChart, RadarChart, ScatterChart } from 'echarts/charts'
+import {
+  AriaComponent,
+  GridComponent,
+  LegendComponent,
+  RadarComponent,
+  TooltipComponent,
+} from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+
+// Only the chart types and components the app actually renders, so the chart chunk
+// stays small instead of pulling all of ECharts (~1 MB) into every page.
+echarts.use([
+  LineChart,
+  BarChart,
+  RadarChart,
+  ScatterChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent,
+  RadarComponent,
+  AriaComponent,
+  CanvasRenderer,
+])
 
 const emit = defineEmits<{ (event: 'chart-click', payload: unknown): void }>()
 

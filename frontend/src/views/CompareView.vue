@@ -5,14 +5,15 @@
  */
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
 import { getPlayer } from '../api/players'
 import { searchAll } from '../api/search'
 import ChartCard from '../components/ChartCard.vue'
-import EChart from '../components/EChart.vue'
+// 图表与 echarts 只在真正需要绘制时加载，页面框架先渲染。
+const EChart = defineAsyncComponent(() => import('../components/EChart.vue'))
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
@@ -36,6 +37,7 @@ import {
   formatSignedInt,
   formatSignedMoney,
 } from '../utils/format'
+import PlayerName from '../components/PlayerName.vue'
 import { attributeCategoryLabel, positionLabel } from '../utils/labels'
 
 const route = useRoute()
@@ -577,7 +579,7 @@ onBeforeUnmount(() => {
         <div class="chips">
           <span v-for="(id, index) in compare.ids" :key="id" class="chip">
             <span class="chip__index">{{ index + 1 }}</span>
-            <span class="chip__name">{{ details[id]?.summary.name ?? `#${id}` }}</span>
+            <span class="chip__name"><PlayerName :name="details[id]?.summary.name ?? '#' + id" :name-zh="details[id]?.summary.name_zh" density="inline" size="sm" /></span>
             <button type="button" class="chip__action" @click="replaceTarget = id">替换</button>
             <button type="button" class="chip__remove" aria-label="移除" @click="compare.remove(id)">×</button>
           </span>
@@ -613,10 +615,18 @@ onBeforeUnmount(() => {
 
     <EmptyState
       v-else-if="compare.ids.length < 2"
+      variant="empty"
       title="至少选择 2 名球员"
-      description="在球员中心、搜索结果或本页选择器中添加球员；最多 4 名，重复添加会被忽略。"
+      description="在球员中心、搜索结果或本页选择器中添加球员；最多 4 名，重复添加会被忽略。对比只使用真实字段，缺失项会标为「—」。"
+      :facts="[{ label: '已选择', value: `${compare.ids.length} / 4 名` }, { label: '最少要求', value: '2 名' }]"
+      next-step="从球员探索中挑选球员后返回本页，或使用下方选择器直接添加。"
     >
       <router-link to="/players"><el-button size="small" type="primary">去球员中心选择</el-button></router-link>
+      <ol class="compare-preview" aria-label="对比结构预览（不含数据）">
+        <li><span>资料</span>位置、年龄、俱乐部、身价、合同</li>
+        <li><span>能力</span>属性类别均值与雷达结构</li>
+        <li><span>结论</span>基于真实字段的确定性摘要</li>
+      </ol>
     </EmptyState>
 
     <template v-else-if="selected.length >= 2">
@@ -626,7 +636,7 @@ onBeforeUnmount(() => {
             <span class="compare-cell compare-cell--label" role="columnheader">项目</span>
             <span v-for="detail in selected" :key="detail.summary.instance_id" class="compare-cell" role="columnheader">
               <router-link class="compare-name" :to="`/players/${detail.summary.instance_id}`">
-                {{ detail.summary.name }}
+              <PlayerName :name="detail.summary.name" :name-zh="detail.summary.name_zh" size="md" />
               </router-link>
               <span class="compare-club">{{ displayText(detail.summary.club) }}</span>
             </span>
@@ -679,7 +689,7 @@ onBeforeUnmount(() => {
           <router-link to="/players"><el-button size="small">返回球员中心</el-button></router-link>
           <router-link to="/compare"><el-button size="small" text>重新选择</el-button></router-link>
           <el-button v-for="detail in selected" :key="detail.summary.instance_id" size="small" text @click="router.push(`/players/${detail.summary.instance_id}`)">
-            {{ detail.summary.name }} 详情 →
+            <PlayerName :name="detail.summary.name" :name-zh="detail.summary.name_zh" density="inline" size="sm" /> 详情 →
           </el-button>
         </div>
       </SectionCard>
@@ -881,6 +891,36 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sm-space-2);
+}
+
+/* 结构预览：只说明对比会展示哪些板块，不渲染任何虚构数据。 */
+.compare-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--sm-space-2);
+  width: 100%;
+  margin: var(--sm-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compare-preview li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sm-space-2) var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-surface);
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+  line-height: 1.5;
+}
+
+.compare-preview li span {
+  color: var(--sm-text);
+  font-size: var(--sm-fs-xs);
+  font-weight: var(--sm-fw-semibold);
 }
 
 @media (max-width: 900px) {

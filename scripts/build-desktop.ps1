@@ -63,8 +63,15 @@ if (Test-Path $OutputRoot) { Remove-Item $OutputRoot -Recurse -Force }
     --add-data "$repo\frontend\dist;frontend/dist" `
     --add-data "$repo\backend\alembic;backend/alembic" `
     --add-data "$repo\backend\alembic.ini;backend" `
+    --add-data "$repo\backend\app\localization\data;app/localization/data" `
     --collect-submodules app `
     --collect-submodules uvicorn `
+    --collect-all langgraph `
+    --collect-all langgraph_sdk `
+    --collect-all langgraph_checkpoint `
+    --collect-all langgraph_checkpoint_sqlite `
+    --collect-all langchain_core `
+    --collect-all ormsgpack `
     --collect-all webview `
     --collect-all clr_loader `
     --collect-all pythonnet `

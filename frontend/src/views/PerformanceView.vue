@@ -11,14 +11,18 @@ import CoverageBar from '../components/CoverageBar.vue'
 import DataTable from '../components/DataTable.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
+import InsightPanel from '../components/InsightPanel.vue'
 import KpiCard from '../components/KpiCard.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
 import StatHeader from '../components/StatHeader.vue'
+import StatStrip from '../components/StatStrip.vue'
+import AppTag from '../components/AppTag.vue'
 import { useSessionStore } from '../stores/session'
 import type { PerformanceBoardRow, PerformanceMetric, PerformanceMetricSpec, PerformanceProfile } from '../types/performance'
 import type { TableColumn } from '../types/table'
+import type { InsightItem } from '../types/ui'
 import { EMPTY, displayText, formatDecimal, formatInt, formatPercent } from '../utils/format'
 import { positionLabel } from '../utils/labels'
 
@@ -108,8 +112,111 @@ const metricStats = computed(() => {
   ]
 })
 
+/** Facts shown when no player clears the appearance threshold. */
+const emptyFacts = computed(() => [
+  { label: '参与排名', value: `${formatInt(board.value.length)} 名` },
+  { label: '出场门槛', value: `≥ ${formatInt(minMinutes.value)} 分钟` },
+  { label: '低于门槛', value: `${formatInt(excluded.value)} 人` },
+  { label: '位置筛选', value: slot.value === 'ALL' ? '全部位置' : positionLabel(slot.value) },
+])
+
+const percentileRows = computed(() => board.value.filter((row) => row.output_percentile !== null))
+const underusedRows = computed(() =>
+  board.value
+    .filter((row) => row.verdict === '表现低于能力')
+    .sort((left, right) => (right.ability_percentile ?? 0) - (left.ability_percentile ?? 0)),
+)
+const overperformingRows = computed(() => board.value.filter((row) => row.verdict === '表现超出能力'))
+
+/** Best output percentile per position among the loaded board. */
+const bestByPosition = computed(() => {
+  const best = new Map<string, PerformanceBoardRow>()
+  for (const row of board.value) {
+    if (row.output_percentile === null) continue
+    const key = row.position ?? '未知位置'
+    const current = best.get(key)
+    if (!current || (current.output_percentile ?? 0) < row.output_percentile) best.set(key, row)
+  }
+  return [...best.values()].sort((left, right) => (right.output_percentile ?? 0) - (left.output_percentile ?? 0))
+})
+
+/** Whether the selected player's statistics are complete, sample-limited, or missing. */
+const coverageState = computed(() => {
+  if (!profile.value) return null
+  const metrics = profile.value.metrics
+  const available = metrics.filter((metric) => metric.percentile !== null).length
+  if (metrics.length === 0) return { label: '统计缺失', tone: 'warning' as const }
+  if (available === 0) return { label: '样本不足', tone: 'warning' as const }
+  if (available < metrics.length) return { label: '部分指标样本不足', tone: 'info' as const }
+  return { label: '统计完整', tone: 'success' as const }
+})
+
+const summaryStats = computed(() => [
+  { label: '达到门槛', value: `${formatInt(board.value.length)} 名`, hint: `另有 ${formatInt(excluded.value)} 人出场不足` },
+  {
+    label: '有同位置百分位',
+    value: `${formatInt(percentileRows.value.length)} 名`,
+    hint: board.value.length === 0 ? '暂无样本' : `占展示 ${formatPercent(percentileRows.value.length / board.value.length, 0)}`,
+  },
+  { label: '表现低于能力', value: `${formatInt(underusedRows.value.length)} 名`, hint: '检查战术适配与使用方式' },
+  { label: '表现超出能力', value: `${formatInt(overperformingRows.value.length)} 名`, hint: '状态高于属性预期' },
+])
+
+function pct(value: number | null): string {
+  return value === null ? EMPTY : formatPercent(value, 0)
+}
+
+/** First-screen conclusions: coverage, best per position, misused players and trend availability. */
+const insights = computed<InsightItem[]>(() => {
+  const items: InsightItem[] = []
+  items.push({
+    label: '数据覆盖',
+    text: `${formatInt(board.value.length)} 名球员达到 ${formatInt(minMinutes.value)} 分钟门槛；${formatInt(excluded.value)} 人因出场不足未参与排名；${formatInt(percentileRows.value.length)} 人具备同位置百分位（需要至少 5 名同位置且有统计的球员）。`,
+  })
+  items.push({
+    label: '各位置最佳',
+    text:
+      bestByPosition.value.length > 0
+        ? bestByPosition.value
+            .slice(0, 4)
+            .map((row) => `${positionLabel(row.position)} ${row.name}（产出 ${pct(row.output_percentile)}）`)
+            .join('；')
+        : '当前展示行还没有可用的同位置百分位。',
+    tone: bestByPosition.value.length > 0 ? 'success' : 'neutral',
+  })
+  items.push({
+    label: '可能被误用',
+    text:
+      underusedRows.value.length > 0
+        ? `${underusedRows.value
+            .slice(0, 3)
+            .map((row) => `${row.name}（能力 ${pct(row.ability_percentile)} / 产出 ${pct(row.output_percentile)}）`)
+            .join('、')}；能力百分位高于产出，建议复核位置、角色与出场时间。`
+        : '当前展示行中没有「表现低于能力」的球员。',
+    tone: underusedRows.value.length > 0 ? 'warning' : 'neutral',
+  })
+  items.push({
+    label: '状态变化',
+    text:
+      profile.value?.trend.available && profile.value.trend.season_over_season
+        ? `选中球员 ${profile.value.player.name}：${profile.value.trend.season_over_season.previous_period} → ${profile.value.trend.season_over_season.current_period} 的赛季变化已列出；逐场窗口需要逐场统计。`
+        : '逐场状态变化需要逐场统计；当前存档只提供赛季统计块时，趋势会明确标注为不可用。',
+    tone: 'info',
+  })
+  items.push({
+    label: '下一步',
+    text: '点击表格球员查看每 90 分钟产出、累计值、同位置百分位与样本量；能力值与比赛表现分栏展示，不混为一个分数。',
+  })
+  return items
+})
+
+/** Request guards: stale responses must not overwrite a newer board/profile. */
+let boardSeq = 0
+let profileSeq = 0
+
 /** Load the performance board. */
 async function loadBoard(): Promise<void> {
+  const seq = ++boardSeq
   boardLoading.value = true
   boardError.value = null
   try {
@@ -119,6 +226,7 @@ async function loadBoard(): Promise<void> {
       minMinutes.value,
       60,
     )
+    if (seq !== boardSeq) return
     board.value = result.items ?? []
     excluded.value = result.excluded_below_minutes ?? 0
     if (selectedId.value === null && board.value.length > 0) {
@@ -127,24 +235,29 @@ async function loadBoard(): Promise<void> {
       await loadProfile(selectedId.value)
     }
   } catch (caught) {
+    if (seq !== boardSeq) return
+    // Keep the last successful ranking; the banner explains the failed refresh.
     boardError.value = asApiError(caught)
-    board.value = []
   } finally {
-    boardLoading.value = false
+    if (seq === boardSeq) boardLoading.value = false
   }
 }
 
 /** Load one player's performance profile. */
 async function loadProfile(instanceId: number): Promise<void> {
+  const seq = ++profileSeq
   profileLoading.value = true
   profileError.value = null
   try {
-    profile.value = await getPerformanceProfile(instanceId)
+    const result = await getPerformanceProfile(instanceId)
+    if (seq !== profileSeq) return
+    profile.value = result
   } catch (caught) {
+    if (seq !== profileSeq) return
     profileError.value = asApiError(caught)
     profile.value = null
   } finally {
-    profileLoading.value = false
+    if (seq === profileSeq) profileLoading.value = false
   }
 }
 
@@ -155,12 +268,18 @@ async function select(instanceId: number): Promise<void> {
 }
 
 onMounted(async () => {
-  try {
-    spec.value = await getPerformanceMetrics()
-  } catch {
-    spec.value = null
-  }
-  await loadBoard()
+  // The metric spec and the ranking are independent; fetch both at once so the table is not
+  // blocked by a slower metrics call.
+  await Promise.all([
+    getPerformanceMetrics()
+      .then((value) => {
+        spec.value = value
+      })
+      .catch(() => {
+        spec.value = null
+      }),
+    loadBoard(),
+  ])
 })
 </script>
 
@@ -168,7 +287,7 @@ onMounted(async () => {
   <div class="sm-page">
     <PageHeader
       title="表现分析"
-      description="按位置比较每 90 分钟产出与同位置水平，把表现和能力放在一起看。缺失的统计字段会明确标注。"
+      description="分析球员比赛表现，比较不同位置的竞技水平。"
     >
       <template #actions>
         <el-select v-model="slot" size="small" class="perf__slot" aria-label="位置" @change="loadBoard">
@@ -180,24 +299,52 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
-    <ErrorState v-if="boardError" :error="boardError" title="表现数据加载失败" @retry="loadBoard" />
+    <ErrorState
+      v-if="boardError"
+      :error="boardError"
+      title="表现数据加载失败"
+      :retained="board.length > 0"
+      @retry="loadBoard"
+    />
+
+    <InsightPanel
+      v-if="board.length > 0"
+      title="表现结论"
+      subtitle="先看覆盖、各位置最佳、可能被误用与状态变化，再进入排行与单人明细"
+      tone="info"
+      badge="规则生成"
+      :items="insights"
+      footnote="百分位只在同位置至少 5 名有统计球员时给出；缺失字段显示「—」，不会当作 0。能力值与比赛表现分开呈现。"
+    />
+    <StatStrip v-if="board.length > 0" :items="summaryStats" />
 
     <SectionCard
-      v-else
+      v-if="!boardError || board.length > 0"
       title="表现排行"
       :subtitle="`${formatInt(board.length)} 名球员达到出场门槛${excluded > 0 ? `，另有 ${excluded} 人因出场时间不足未参与排名` : ''}`"
     >
-      <LoadingBlock v-if="boardLoading && board.length === 0" :rows="3" />
+      <LoadingBlock v-if="boardLoading && board.length === 0" :rows="3" label="正在计算每 90 分钟产出…" />
       <DataTable
         v-else
         :columns="boardColumns"
         :rows="board"
         :row-key="(row) => String(row.instance_id)"
         clickable
-        empty-title="没有可用的赛季统计"
-        empty-description="导入带有 statistics 块的扫描数据后即可分析"
         @row-click="(row) => select(row.instance_id)"
-      />
+      >
+        <template #empty>
+          <EmptyState
+            variant="insufficient"
+            title="还没有可分析的比赛统计"
+            description="表现分析只使用存档中的 statistics 赛季块；能力值不会被当作比赛表现，缺失字段也不会补零。"
+            :facts="emptyFacts"
+            next-step="同步包含 statistics 块的扫描数据，或降低出场分钟门槛后重试。"
+          >
+            <router-link to="/data"><el-button size="small" type="primary">同步游戏数据</el-button></router-link>
+            <el-button size="small" @click="loadBoard">重新加载</el-button>
+          </EmptyState>
+        </template>
+      </DataTable>
     </SectionCard>
 
     <template v-if="profile">
@@ -234,6 +381,12 @@ onMounted(async () => {
           <ErrorState v-if="profileError" :error="profileError" title="球员表现加载失败" @retry="loadProfile(selectedId as number)" />
           <LoadingBlock v-else-if="profileLoading" :rows="3" />
           <template v-else>
+            <div v-if="coverageState" class="perf__coverage">
+              <AppTag tag="unknown" :label="coverageState.label" :tone="coverageState.tone" />
+              <span class="sm-text-2xs sm-text-faint">
+                跟踪指标 {{ formatInt(profile.metrics.length) }} 项，其中有同位置百分位 {{ formatInt(profile.metrics.filter((metric) => metric.percentile !== null).length) }} 项
+              </span>
+            </div>
             <StatHeader
               class="perf__stats"
               :items="metricStats"
@@ -263,7 +416,7 @@ onMounted(async () => {
               </li>
             </ul>
           </template>
-          <EmptyState v-else title="趋势不可用" :description="profile.trend.reason" />
+          <EmptyState v-else variant="insufficient" title="趋势不可用" :description="profile.trend.reason" compact />
           <ul v-if="profile.trend.unavailable_windows" class="perf__gaps">
             <li v-for="(reason, key) in profile.trend.unavailable_windows" :key="key">{{ key }}：{{ reason }}</li>
           </ul>
@@ -294,7 +447,7 @@ onMounted(async () => {
     </template>
 
     <EmptyState
-      v-else-if="!boardLoading"
+      v-else-if="!boardLoading && board.length > 0"
       title="选择一名球员"
       description="点击表格中的球员查看分位置产出、趋势与能力对比"
     />
@@ -364,6 +517,14 @@ onMounted(async () => {
 
 .perf__stats {
   margin-bottom: var(--sm-space-3);
+}
+
+.perf__coverage {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sm-space-2);
+  margin-bottom: var(--sm-space-2);
 }
 
 .perf__bars {

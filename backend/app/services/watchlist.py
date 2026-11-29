@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..analytics.players import PlayerFilter, latest_snapshot_subquery, list_players
+from ..localization import resolve_player_name_zh
 from ..models import Alert, Club, Player, PlayerInstance, PlayerSnapshot, Watchlist, WatchlistItem, WatchRule
 from ..utils import iso, utcnow
 
@@ -112,6 +113,9 @@ def list_items(
                 "player": {
                     "instance_id": instance_id,
                     "name": snapshot.full_name if snapshot else (player.full_name if player else None),
+                    "name_zh": resolve_player_name_zh(
+                        snapshot.full_name if snapshot else (player.full_name if player else None)
+                    ),
                     "age": snapshot.age if snapshot else None,
                     "position": snapshot.position if snapshot else (instance.position if instance else None),
                     "ca": snapshot.ca if snapshot else None,

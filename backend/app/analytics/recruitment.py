@@ -31,11 +31,13 @@ from ..models import (
     PlayerAttribute,
     PlayerAttributeValue,
     PlayerInstance,
+    PlayerSnapshot,
     PlayerStatistic,
     RecruitmentShortlist,
     RecruitmentShortlistItem,
     Transfer,
 )
+from ..services import game_clock
 from ..utils import iso, utcnow
 from .players import latest_snapshot_subquery
 from .scoring import score_attributes
@@ -157,6 +159,9 @@ DIMENSION_LABELS: dict[str, str] = {
 
 #: Minimum peers of the same position group before a percentile can be computed.
 MIN_PERCENTILE_PEERS = 5
+
+#: 身价分位上限：只有低于该分位的球员才可能命中「身价低但战术契合」。
+CHEAP_VALUE_PERCENTILE = 0.35
 
 #: Hidden-value rules and the scan field each one needs.
 HIDDEN_VALUE_RULES: tuple[dict[str, object], ...] = (
@@ -312,14 +317,18 @@ def player_score(
     target = next((item for item in pool if item.instance_id == instance_id), None)
     if target is None:
         raise ValueError("player instance not found in this save")
-    return _score_candidate(session, target, pool, build_score_context(session, pool))
+    reference = game_clock.reference_date(session, save_id)
+    return _score_candidate(session, target, pool, build_score_context(session, pool), reference)
 
 
 def compare_players(session: Session, save_id: int, instance_ids: list[int]) -> dict[str, object]:
     """Score several players with the same weights so the comparison is apples to apples."""
     pool = candidate_pool(session, save_id)
     context = build_score_context(session, pool)
-    items = [_score_candidate(session, item, pool, context) for item in pool if item.instance_id in set(instance_ids)]
+    reference = game_clock.reference_date(session, save_id)
+    items = [
+        _score_candidate(session, item, pool, context, reference) for item in pool if item.instance_id in set(instance_ids)
+    ]
     items.sort(key=lambda row: -(row["score"] or 0))
     shared = _shared_dimensions(items)
     return {
@@ -359,6 +368,7 @@ def search_recruitment(
         positions=slot_codes,
     )
     context = build_score_context(session, pool)
+    reference = game_clock.reference_date(session, save_id)
     own_club = _own_club_id(session, save_id)
     scored: list[dict[str, object]] = []
     for item in pool:
@@ -374,7 +384,7 @@ def search_recruitment(
             continue
         if max_wage is not None and (item.wage is None or item.wage > max_wage):
             continue
-        result = _score_candidate(session, item, pool, context)
+        result = _score_candidate(session, item, pool, context, reference)
         if min_score is not None and (result["score"] is None or float(result["score"]) < min_score):
             continue
         scored.append(result)
@@ -414,12 +424,17 @@ def hidden_value(
     limit: int = 15,
 ) -> dict[str, object]:
     """Run every hidden-value rule the save can support and report the rules it cannot."""
-    pool = candidate_pool(session, save_id)
+    # 属性表在真实存档里有百万级行：先不加载属性，只为仍可能命中「身价低但战术契合」的候选按需读取。
+    pool = candidate_pool(session, save_id, load_attributes=False)
     own_club = _own_club_id(session, save_id)
     squad = [item for item in pool if own_club is not None and item.club_id == own_club]
     squad_ca = _median([float(item.ca) for item in squad if item.ca is not None])
     user_league_rank = _league_rank(_own_league(session, save_id))
     peers_value = _value_percentiles(pool)
+    has_attributes = _attributes_present(session, save_id)
+    reference = game_clock.reference_date(session, save_id)
+    if has_attributes:
+        _attach_fit_attributes(session, pool, peers_value, slot=slot)
     hits: list[dict[str, object]] = []
     evaluated: list[dict[str, object]] = []
     unavailable: list[dict[str, object]] = []
@@ -427,7 +442,9 @@ def hidden_value(
     for rule in HIDDEN_VALUE_RULES:
         key = str(rule["key"])
         requires = tuple(str(field) for field in rule["requires"])  # type: ignore[index]
-        missing = [field for field in requires if not _field_available(field, pool)]
+        missing = [
+            field for field in requires if not _field_available(field, pool, has_attributes=has_attributes)
+        ]
         if missing:
             unavailable.append(
                 {
@@ -444,7 +461,7 @@ def hidden_value(
                 continue
             if own_club is not None and item.club_id == own_club:
                 continue
-            hit = _apply_rule(key, item, squad_ca, user_league_rank, peers_value)
+            hit = _apply_rule(key, item, squad_ca, user_league_rank, peers_value, reference)
             if hit is not None:
                 hits.append(hit)
 
@@ -622,6 +639,7 @@ def _score_candidate(
     target: Candidate,
     pool: list[Candidate],
     context: ScoreContext | None = None,
+    reference: date | None = None,
 ) -> dict[str, object]:
     group = target.position_group or "MF"
     weights = DIMENSION_WEIGHTS.get(group, DIMENSION_WEIGHTS["MF"])
@@ -666,7 +684,7 @@ def _score_candidate(
             "coverage": attribute_result["coverage"] if attribute_result else None,
         },
         "strengths": strengths,
-        "risks": _risks(target, score),
+        "risks": _risks(target, score, reference),
         "cost_estimate": {
             "market_value": target.market_value,
             "wage": target.wage,
@@ -930,14 +948,22 @@ def _apply_rule(
     squad_ca: float,
     user_league_rank: int,
     value_percentiles: dict[int, float],
+    reference: date | None = None,
 ) -> dict[str, object] | None:
     if key == "contract_expiring":
         if item.contract_end is None:
             return None
-        months = _months_until(item.contract_end)
+        months = _months_until(item.contract_end, reference)
         if months is None or months > 12:
             return None
-        return _hit(item, key, 80 - months, [f"合同 {months} 个月后到期（{item.contract_end.isoformat()}）"])
+        # 真实存档的合同日期可能早于今天：这时不能写成「-2 个月后到期」，要明确说已到期。
+        if months < 0:
+            evidence = f"合同已于 {-months} 个月前到期（{item.contract_end.isoformat()}）"
+        elif months == 0:
+            evidence = f"合同本月到期（{item.contract_end.isoformat()}）"
+        else:
+            evidence = f"合同 {months} 个月后到期（{item.contract_end.isoformat()}）"
+        return _hit(item, key, 80 - months, [evidence])
     if key == "bench_young_talent":
         if item.age is None or item.minutes_played is None or item.club_reputation is None:
             return None
@@ -966,7 +992,7 @@ def _apply_rule(
         )
     if key == "cheap_and_fits":
         percentile = value_percentiles.get(item.instance_id)
-        if percentile is None or percentile > 0.35 or not item.attributes:
+        if percentile is None or percentile > CHEAP_VALUE_PERCENTILE or not item.attributes:
             return None
         template = POSITION_TEMPLATES.get((item.position or "").upper())
         if not template:
@@ -1072,10 +1098,10 @@ def _grade(score: float | None, available_weight: float) -> tuple[str, str]:
     return "D", "不建议"
 
 
-def _risks(target: Candidate, score: float | None) -> list[str]:
+def _risks(target: Candidate, score: float | None, reference: date | None = None) -> list[str]:
     risks: list[str] = []
     if target.contract_end is not None:
-        months = _months_until(target.contract_end)
+        months = _months_until(target.contract_end, reference)
         if months is not None and months <= 6:
             risks.append(f"合同仅剩 {months} 个月，续约与转会费都存在不确定性")
     if target.age is None:
@@ -1121,9 +1147,12 @@ def _pool_gaps(items: list[dict[str, object]]) -> list[str]:
     return sorted(gaps)
 
 
-def _field_available(field: str, pool: list[Candidate]) -> bool:
+def _field_available(field: str, pool: list[Candidate], *, has_attributes: bool | None = None) -> bool:
     if field == "transfer_listed" or field == "loan_status":
         return False
+    if field == "attributes":
+        # 按需加载时 pool 里的属性是空的，用一次存在性探测代替逐人检查。
+        return bool(pool) and (has_attributes or any(item.attributes for item in pool))
     checks = {
         "contract_end": lambda item: item.contract_end is not None,
         "club_reputation": lambda item: item.club_reputation is not None,
@@ -1132,12 +1161,58 @@ def _field_available(field: str, pool: list[Candidate]) -> bool:
         "club_league": lambda item: item.club_league is not None,
         "ca": lambda item: item.ca is not None,
         "market_value": lambda item: item.market_value is not None,
-        "attributes": lambda item: bool(item.attributes),
         "pa": lambda item: item.pa is not None,
         "wage": lambda item: item.wage is not None,
     }
     check = checks.get(field)
     return bool(pool) and check is not None and any(check(item) for item in pool)
+
+
+def _attributes_present(session: Session, save_id: int) -> bool:
+    """Whether the save has any attribute reading at all, without loading the values."""
+    return (
+        session.scalar(
+            select(PlayerAttributeValue.id)
+            .join(PlayerSnapshot, PlayerSnapshot.id == PlayerAttributeValue.player_snapshot_id)
+            .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
+            .where(PlayerInstance.fm_save_id == save_id)
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def _fit_attribute_keys() -> set[str]:
+    """Attribute keys any position template can score; the other ~190 keys are never read here."""
+    keys: set[str] = set()
+    for weights in POSITION_TEMPLATES.values():
+        keys.update(weights)
+    return keys
+
+
+def _attach_fit_attributes(
+    session: Session,
+    pool: list[Candidate],
+    value_percentiles: dict[int, float],
+    *,
+    slot: str | None = None,
+) -> None:
+    """Load template attributes only for players that can still hit the cheap-and-fits rule."""
+    candidates = [
+        item
+        for item in pool
+        if not (slot and item.slot != slot)
+        and value_percentiles.get(item.instance_id) is not None
+        and value_percentiles[item.instance_id] <= CHEAP_VALUE_PERCENTILE
+        and POSITION_TEMPLATES.get((item.position or "").upper())
+    ]
+    if not candidates:
+        return
+    readings = _attributes_for_snapshot_id_list(
+        session, [item.snapshot_id for item in candidates], keys=_fit_attribute_keys()
+    )
+    for item in candidates:
+        item.attributes = readings.get(item.snapshot_id, {})
 
 
 def _own_club_id(session: Session, save_id: int) -> int | None:
@@ -1162,9 +1237,14 @@ def _league_rank(league: str | None) -> int | None:
     return LEAGUE_RANK.get(league or "")
 
 
-def _months_until(target: date) -> int | None:
-    today = date.today()
-    return (target.year - today.year) * 12 + (target.month - today.month)
+def _months_until(target: date, reference: date | None = None) -> int | None:
+    """合同剩余月数。``reference`` 必须是存档游戏日期；没有可信游戏日期时返回 None（未知）。
+
+    调用方（评分/引援规则）会传入 ``save_game_clock`` 解析出的游戏日期；这里不再读取电脑系统日期。
+    """
+    if reference is None:
+        return None
+    return (target.year - reference.year) * 12 + (target.month - reference.month)
 
 
 def _percentile(sorted_values: list[float], value: float) -> float:
@@ -1220,16 +1300,24 @@ def _attributes_for_snapshot_query(session: Session, snapshot_ids) -> dict[int, 
     return result
 
 
-def _attributes_for_snapshot_id_list(session: Session, snapshot_ids: list[int]) -> dict[int, dict[str, float]]:
-    """Load attributes for an explicit list of snapshots, batched to stay under SQLite's variable limit."""
+def _attributes_for_snapshot_id_list(
+    session: Session, snapshot_ids: list[int], *, keys: set[str] | None = None
+) -> dict[int, dict[str, float]]:
+    """Load attributes for an explicit list of snapshots, batched to stay under SQLite's variable limit.
+
+    ``keys`` narrows the read to the attributes a caller actually scores; without it every reading loads.
+    """
     result: dict[int, dict[str, float]] = {}
     for start in range(0, len(snapshot_ids), 500):
         chunk = snapshot_ids[start : start + 500]
-        rows = session.execute(
+        query = (
             select(PlayerAttributeValue.player_snapshot_id, PlayerAttribute.key, PlayerAttributeValue.value)
             .join(PlayerAttribute, PlayerAttribute.id == PlayerAttributeValue.attribute_id)
             .where(PlayerAttributeValue.player_snapshot_id.in_(chunk))
-        ).all()
+        )
+        if keys:
+            query = query.where(PlayerAttribute.key.in_(keys))
+        rows = session.execute(query).all()
         for snapshot_id, key, value in rows:
             result.setdefault(int(snapshot_id), {})[str(key)] = float(value)
     return result

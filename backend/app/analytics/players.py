@@ -6,10 +6,11 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from sqlalchemy import Select, and_, func, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..ingestion.attributes import position_group
+from ..localization import dictionary, is_chinese_query, resolve_player_name_info, resolve_player_name_zh
 from ..models import (
     Club,
     Player,
@@ -123,12 +124,21 @@ def latest_snapshot_subquery(instance_ids: list[int] | None = None):
     return materialized.union_all(legacy).subquery()
 
 
-def filtered_players(save_id: int, filters: PlayerFilter) -> tuple[Select, Any]:
+def filtered_players(session: Session, save_id: int, filters: PlayerFilter) -> tuple[Select, Any]:
     """Base select over the latest snapshot per instance with every filter applied."""
     base = latest_snapshot_subquery()
     query = select(base).where(base.c.fm_save_id == save_id)
     if filters.query:
-        query = query.where(base.c.full_name.like(f"%{filters.query.strip()}%"))
+        text = filters.query.strip()
+        if is_chinese_query(text):
+            candidates = _chinese_name_candidates(session, save_id, text)
+            condition = base.c.full_name.in_(candidates) if candidates else None
+            if condition is not None:
+                query = query.where(or_(base.c.full_name.like(f"%{text}%"), condition))
+            else:
+                query = query.where(base.c.full_name.like(f"%{text}%"))
+        else:
+            query = query.where(base.c.full_name.like(f"%{text}%"))
     if filters.position:
         query = query.where(base.c.position == filters.position)
     if filters.position_group:
@@ -196,11 +206,32 @@ def filtered_players(save_id: int, filters: PlayerFilter) -> tuple[Select, Any]:
     return query, base
 
 
+_CHINESE_CANDIDATE_LIMIT = 5000
+
+
+def _chinese_name_candidates(session: Session, save_id: int, query: str) -> list[str]:
+    """中文查询：把官方中文名包含查询串的球员英文全名交给 SQL 过滤。
+
+    只使用离线官方译名词典（``app.localization``），没有译名的球员不会命中中文查询。
+    命中上限保证 ``IN`` 子句不会过长；超出时按名称排序截断。
+    """
+    rows = session.execute(
+        select(Player.full_name)
+        .distinct()
+        .join(PlayerInstance, PlayerInstance.player_id == Player.id)
+        .where(PlayerInstance.fm_save_id == save_id)
+        .order_by(Player.full_name.asc())
+    )
+    name_dictionary = dictionary()
+    matched = [row[0] for row in rows if name_dictionary.matches(row[0], query)]
+    return matched[:_CHINESE_CANDIDATE_LIMIT]
+
+
 def list_players(
     session: Session, save_id: int, filters: PlayerFilter, limit: int = 50, offset: int = 0
 ) -> dict[str, object]:
     """Paginated player summaries plus field coverage for the filtered population."""
-    query, base = filtered_players(save_id, filters)
+    query, base = filtered_players(session, save_id, filters)
     count_query = select(func.count()).select_from(query.subquery())
     total = int(session.scalar(count_query) or 0)
     ordering = _ordering(filters.sort, base)
@@ -504,6 +535,8 @@ def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, ob
         # 存档内稳定 ID：阵容 CSV 用它直接关联，避免只按姓名匹配。
         "save_local_uid": row.save_local_uid,
         "name": row.full_name,
+        # 官方中文名与来源元数据（离线游戏数据；缺失时保持英文原名，不伪造翻译）。
+        **resolve_player_name_info(row.full_name),
         "age": row.age,
         "birth_date": row.birth_date.isoformat() if row.birth_date else None,
         "nationality": row.nationality,
@@ -532,6 +565,7 @@ def _snapshot_summary(
         "instance_id": instance.id,
         "player_id": instance.player_id,
         "name": instance.player.full_name,
+        **resolve_player_name_info(instance.player.full_name),
         "age": snapshot.age if snapshot else None,
         "birth_date": instance.player.birth_date.isoformat() if instance.player.birth_date else None,
         "nationality": instance.player.nationality,

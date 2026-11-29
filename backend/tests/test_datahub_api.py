@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+from app.api import routes_datahub
+from app.datahub.game_detection import GameDetection, steam_build_id
 from app.models import ImportJob, PlayerSnapshot
 
 from tests.helpers import player_row, scan_document
@@ -95,3 +97,45 @@ def test_repeated_import_is_reported_as_duplicate(client, save, db):
 def test_repairs_of_another_job_are_not_found(client, save):
     response = client.get("/api/v1/data-hub/repairs", params={"import_job_id": 999999})
     assert response.status_code == 404
+
+
+def test_steam_build_id_is_read_from_manifest(tmp_path):
+    """构建号来自 appmanifest，而不是 fm.exe 的文件版本。"""
+    steamapps = tmp_path / "steamapps"
+    install = steamapps / "common" / "Football Manager 27"
+    install.mkdir(parents=True)
+    (steamapps / "appmanifest_4530370.acf").write_text(
+        '"AppState"\n{\n\t"buildid"\t\t"26620374"\n}\n', encoding="utf-8"
+    )
+    assert steam_build_id(str(install / "fm.exe")) == "26620374"
+    assert steam_build_id(str(tmp_path / "elsewhere" / "fm.exe")) is None
+
+
+def test_status_uses_build_id_not_file_version(client, save, monkeypatch):
+    """已验证构建 → supported；未知构建 → unsupported；读不到构建号 → unknown（不得误报不支持）。"""
+    monkeypatch.setattr(
+        routes_datahub,
+        "detect_game",
+        lambda: GameDetection(running=True, detected=True, pid=1, version="6000.3.18.9883062", build_id="26620374"),
+    )
+    body = client.get("/api/v1/data-hub/status").json()
+    assert body["game"]["compatibility"] == "supported"
+    assert body["save"]["can_sync"] is True
+
+    monkeypatch.setattr(
+        routes_datahub,
+        "detect_game",
+        lambda: GameDetection(running=True, detected=True, pid=1, build_id="99999999"),
+    )
+    body = client.get("/api/v1/data-hub/status").json()
+    assert body["game"]["compatibility"] == "unsupported"
+    assert body["save"]["can_sync"] is False
+
+    monkeypatch.setattr(
+        routes_datahub,
+        "detect_game",
+        lambda: GameDetection(running=True, detected=True, pid=1, version="6000.3.18.9883062"),
+    )
+    body = client.get("/api/v1/data-hub/status").json()
+    assert body["game"]["compatibility"] == "unknown"
+    assert body["save"]["can_sync"] is True

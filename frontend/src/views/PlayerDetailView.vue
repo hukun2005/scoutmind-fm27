@@ -3,7 +3,7 @@
  */
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
@@ -22,7 +22,7 @@ import ChartCard from '../components/ChartCard.vue'
 import ConfidenceTag from '../components/ConfidenceTag.vue'
 import AppTag from '../components/AppTag.vue'
 import DataTable from '../components/DataTable.vue'
-import EChart from '../components/EChart.vue'
+const EChart = defineAsyncComponent(() => import('../components/EChart.vue'))
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
@@ -65,6 +65,7 @@ import {
   formatSignedMoney,
   toFiniteNumber,
 } from '../utils/format'
+import PlayerName from '../components/PlayerName.vue'
 import {
   attributionHint,
   attributionTitle,
@@ -831,7 +832,7 @@ void loadRoles()
           <div class="player-hero__identity">
             <div class="player-hero__avatar" aria-hidden="true">{{ initials }}</div>
             <div class="player-hero__id">
-              <h2 class="player-hero__name">{{ displayText(summary.name) }}</h2>
+              <h2 class="player-hero__name"><PlayerName :name="summary.name" :name-zh="summary.name_zh" size="lg" /></h2>
               <p class="player-hero__sub">
                 {{ positionLabel(summary.position) }} · {{ positionGroupLabel(summary.position_group) }} ·
                 {{ displayText(summary.club) }}

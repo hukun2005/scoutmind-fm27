@@ -25,7 +25,7 @@ import AppTag from '../components/AppTag.vue'
 import type { Alert, WatchStatus, WatchlistGroup, WatchlistItem } from '../types/watchlist'
 import type { TableColumn } from '../types/table'
 import { useSessionStore } from '../stores/session'
-import { EMPTY, displayText, formatDateTime, formatInt } from '../utils/format'
+import { EMPTY, displayText, formatDateTime, formatInt, playerDisplayName } from '../utils/format'
 import {
   alertTypeLabel,
   positionLabel,
@@ -84,8 +84,21 @@ const editForm = reactive<{ tag: string; note: string; listId: number | null; st
 
 const refreshBusy = ref(false)
 
+/** Whether a list / keyword / status filter is narrowing the watchlist. */
+const hasActiveFilters = computed(
+  () => activeListId.value !== null || searchKeyword.value !== '' || statusFilter.value !== '',
+)
+
+/** Reset every watchlist filter so the user can get back to the full list. */
+function clearFilters(): void {
+  activeListId.value = null
+  searchText.value = ''
+  searchKeyword.value = ''
+  statusFilter.value = ''
+}
+
 const columns: TableColumn<WatchlistItem>[] = [
-  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => displayText(row.player?.name) },
+  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'position', label: '位置', width: 116, formatter: (row) => positionLabel(row.player?.position ?? null) },
   { prop: 'age', label: '年龄', width: 70, align: 'right' },
   { prop: 'ca', label: 'CA', width: 66, align: 'right' },
@@ -132,7 +145,6 @@ async function loadItems(): Promise<void> {
     session.markSources(items.value.map((item) => item.player?.source))
   } catch (caught) {
     error.value = asApiError(caught)
-    items.value = []
   } finally {
     loading.value = false
   }
@@ -304,7 +316,7 @@ async function submitEdit(): Promise<void> {
 async function removeItem(item: WatchlistItem): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确认将「${displayText(item.player?.name)}」从关注名单中移除？`,
+      `确认将「${playerDisplayName(item.player)}」从关注名单中移除？`,
       '移除关注',
       { type: 'warning', confirmButtonText: '移除', cancelButtonText: '取消' },
     )
@@ -344,7 +356,7 @@ watch(signature, () => void reload(), { immediate: true })
   <div class="sm-page">
     <PageHeader
       title="关注名单"
-      description="集中查看关注的球员与规则提醒。提醒由后端规则生成，前端不推断。"
+      description="集中管理关注球员，跟踪他们的状态和重要变化。"
     >
       <template #meta>
         <span class="sm-text-xs sm-text-faint">
@@ -398,14 +410,37 @@ watch(signature, () => void reload(), { immediate: true })
         :loading="loading"
         :error="error"
         row-key="id"
-        :empty-title="items.length === 0 ? '关注名单为空' : '暂无数据'"
-        empty-description="可以按球员实例 ID 添加，或在球员详情页打开「关注名单」开关；「按规则刷新」会依据 U21、PA 阈值等规则批量生成关注。"
         @retry="loadItems"
       >
+        <template #empty>
+          <EmptyState
+            v-if="hasActiveFilters"
+            variant="filtered"
+            title="没有符合当前筛选的关注球员"
+            description="关注名单里已有数据，但当前名单、搜索关键词或状态条件没有匹配结果。"
+            :facts="[
+              { label: '当前名单', value: activeListId === null ? '全部' : lists.find((group) => group.id === activeListId)?.name ?? '—' },
+              { label: '搜索关键词', value: searchKeyword || '—' },
+              { label: '状态筛选', value: statusFilter === '' ? '全部' : watchStatusLabel(statusFilter) },
+            ]"
+            next-step="清空筛选条件即可看到全部关注球员。"
+          >
+            <el-button size="small" type="primary" @click="clearFilters">清空筛选条件</el-button>
+          </EmptyState>
+          <EmptyState
+            v-else
+            title="关注名单为空"
+            description="关注名单用于持续跟踪球员的能力、身价与合同变化；可以按实例 ID 添加，或在球员详情页打开「关注名单」开关。"
+            next-step="前往球员探索挑选球员，或使用「按规则刷新」批量生成关注。"
+          >
+            <el-button size="small" type="primary" @click="router.push('/players')">去球员探索</el-button>
+            <el-button size="small" :loading="refreshBusy" @click="runRefresh">按规则刷新</el-button>
+          </EmptyState>
+        </template>
         <template #cell="{ row, column }">
           <template v-if="column.prop === 'player'">
             <button type="button" class="player-link" @click="openPlayer(row.instance_id)">
-              {{ displayText(row.player?.name) }}
+              {{ playerDisplayName(row.player) }}
             </button>
           </template>
           <template v-else-if="column.prop === 'age'">
@@ -571,7 +606,7 @@ watch(signature, () => void reload(), { immediate: true })
       <div class="dialog-form">
         <label class="dialog-field">
           <span class="sm-label">球员</span>
-          <span class="sm-text-sm">{{ displayText(editTarget?.player?.name) }}</span>
+          <span class="sm-text-sm">{{ playerDisplayName(editTarget?.player) }}</span>
         </label>
         <label class="dialog-field">
           <span class="sm-label">名单</span>

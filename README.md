@@ -6,7 +6,15 @@ ScoutMind 读取 Football Manager 27 的可验证数据（游戏运行时快照�
 再用确定性统计和可解释的角色评分回答「这个球员值多少」「年轻球员该不该卖」「哪些俱乐部低买高卖」这类问题。
 LLM 只负责理解问题与组织解释，所有数字来自数据库和算法。
 
-> **当前状态：V3.2.9.2 首版公开发布前稳定性收口（First Public Preview）；真实 FM27 A/B/A 存档切换验收 PASS（generation 1→2→3，两次 `invalidated=true`）。**
+> **V4.3.1（2026-11-29）：真实数据姓名、经理身份、俱乐部切换与持续诊断收口。**
+> 官方中文名来自 FM27 游戏数据（`lang_db.dat` + 比赛录制 + 存档渲染缓存），真实样本覆盖率
+> **41.02%（21,475 / 52,348）**，缺失回退英文、不使用 AI 翻译；经理身份五状态机、A/B/A 任期隔离、
+> 切换后自动重建诊断与内容指纹增量诊断已通过自动化测试。真实 FM27 经理读取与真实 A/B/A 操作为
+> `BLOCKED`，浏览器与真实界面验收为 `NOT_RUN`。报告见
+> [docs/v4.3.1/](docs/v4.3.1/V431_BASELINE_AND_INTEGRATION_AUDIT.md)、
+> [docs/v4.3.1/V431_FINAL_ACCEPTANCE_REPORT.md](docs/v4.3.1/V431_FINAL_ACCEPTANCE_REPORT.md)。
+>
+> **历史状态：V3.2.9.2 首版公开发布前稳定性收口（First Public Preview）；真实 FM27 A/B/A 存档切换验收 PASS（generation 1→2→3，两次 `invalidated=true`）。**
 > 自研读取器已在 FM27 27.1（build 26620374 / 插件 27.1.0+2505117）验证为 Verified，可扫描；其他版本仍拒绝。
 > 后端（658 个用例，0 失败，含存档切换安全、Verified 生命周期账本、审核乐观锁/幂等、转会接口回归）、
 > 前端（类型检查 + 生产构建 + 9 条 Playwright）、C# 读取器与 Desktop Agent（334 + 57 + 38 用例）均已通过本地验证；

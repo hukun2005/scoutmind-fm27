@@ -337,6 +337,21 @@ class ScanImporter:
             },
         )
         self.session.commit()
+        # V4.3 Phase 5：先同步经理任期（俱乐部未变则不新增区间），
+        # 再刷新诊断，使诊断输入指纹与当前区间一致；两者失败都不影响导入结果。
+        try:
+            from ..services.manager_career import sync_career
+
+            sync_career(self.session, save_id, trigger="import")
+        except Exception:  # noqa: BLE001 - 任期同步是旁路能力
+            self.session.rollback()
+        # V4.3 Phase 4：导入成功后幂等刷新阵容诊断；诊断失败绝不能影响导入结果。
+        try:
+            from ..services.squad_diagnostics import capture_diagnostic
+
+            capture_diagnostic(self.session, save_id, trigger="import")
+        except Exception:  # noqa: BLE001 - 诊断是旁路能力
+            self.session.rollback()
         cancellation.clear(job.id)
         return outcome
 
@@ -1447,12 +1462,17 @@ def _completeness(record: PlayerRecord) -> float:
 
 
 def _age(record: PlayerRecord, game_date: object) -> int | None:
-    """Reported age wins over a derived one: a source that knows the age is not second-guessed from a birth year."""
+    """Reported age wins over a derived one: a source that knows the age is not second-guessed from a birth year.
+
+    没有游戏日期时不做推导：用电脑系统日期算年龄会把现实时间混进游戏数据，未知年龄保持 NULL。
+    """
     if record.age is not None:
         return record.age
     if record.birth_date is None:
         return None
-    reference = game_date if hasattr(game_date, "year") else utcnow().date()
+    reference = game_date if isinstance(game_date, date) else None
+    if reference is None:
+        return None
     years = reference.year - record.birth_date.year
     if (reference.month, reference.day) < (record.birth_date.month, record.birth_date.day):
         years -= 1

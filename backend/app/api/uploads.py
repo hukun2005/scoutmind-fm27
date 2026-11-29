@@ -209,8 +209,12 @@ async def read_body_limited(request: Request, *, limit: int | None = None, what:
 
 
 async def read_upload_limited(upload: Any, *, limit: int | None = None, what: str = "上传文件") -> bytes:
-    """分块读取 multipart 文件；超限立即 413。"""
-    max_bytes = min(settings.max_import_bytes, settings.max_multipart_field_bytes) if limit is None else limit
+    """分块读取 multipart 文件；超限立即 413。
+
+    文件上限来自 ``max_import_bytes``（真实扫描报文约 90 MB），不能用文本字段的
+    ``max_multipart_field_bytes``（1 MB）——那会让所有真实扫描在上传阶段被判超限。
+    """
+    max_bytes = settings.max_import_bytes if limit is None else limit
     chunks: list[bytes] = []
     total = 0
     while True:

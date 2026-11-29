@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..ingestion.attributes import SLOT_NAMES_ZH, position_group, slot_of
+from ..localization import resolve_player_name_zh
 from ..models import Club, Player, PlayerInstance, PlayerStatistic
 from .players import latest_snapshot_subquery
 from .recruitment import MIN_PERCENTILE_PEERS
@@ -71,6 +72,7 @@ def performance_profile(session: Session, instance_id: int) -> dict[str, object]
         "player": {
             "instance_id": instance.id,
             "name": player.full_name if player else f"#{instance.player_id}",
+            "name_zh": resolve_player_name_zh(player.full_name) if player else None,
             "position": instance.position,
             "slot": slot_of(instance.position),
             "slot_name": SLOT_NAMES_ZH.get(slot_of(instance.position) or ""),
@@ -167,6 +169,7 @@ def performance_board(
             {
                 "instance_id": int(row.instance_id),
                 "name": row.full_name,
+                "name_zh": resolve_player_name_zh(row.full_name),
                 "age": row.age,
                 "position": row.position,
                 "slot": slot_of(row.position),

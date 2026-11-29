@@ -83,6 +83,7 @@ if (-not $SkipBackend) {
         --add-data "$repo\frontend\dist;frontend/dist" `
         --add-data "$repo\backend\alembic;backend/alembic" `
         --add-data "$repo\backend\alembic.ini;backend" `
+        --add-data "$repo\backend\app\localization\data;app/localization/data" `
         --collect-submodules app `
         --collect-submodules uvicorn `
         --collect-all webview `

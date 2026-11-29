@@ -91,12 +91,10 @@ def _months_between(start: date, end: date) -> int:
 
 
 def _reference_date(db: Session, save_id: int) -> date:
-    newest = db.scalar(
-        select(func.max(PlayerSnapshot.game_date))
-        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
-        .where(PlayerInstance.fm_save_id == save_id, PlayerSnapshot.game_date.is_not(None))
-    )
-    return newest or date.today()
+    """统一的游戏时间来源；不再各自实现“最新快照否则电脑日期”。"""
+    from . import game_clock
+
+    return game_clock.reference_date(db, save_id)
 
 
 def _player_slot(position: str | None) -> str | None:

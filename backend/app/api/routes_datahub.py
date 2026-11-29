@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..datahub import AutomaticDataImportEngine
+from ..datahub import AutomaticDataImportEngine, live_scan
 from ..datahub.audit import list_repairs, repair_summary
 from ..datahub.detection import SUPPORTED_MAJOR, DetectionError
 from ..datahub.game_detection import detect_game
@@ -58,33 +58,27 @@ def _latest_identity(db: Session, save_id: int) -> SaveIdentity | None:
     )
 
 
-def _compatibility(db: Session, version: str | None) -> dict[str, Any]:
-    """Best-effort compatibility statement from the reader registry.
+def _compatibility(db: Session, build_id: str | None) -> dict[str, Any]:
+    """按 Steam 构建号对照读取器兼容表。
 
-    ``unknown`` is deliberate: an unverified build must not be presented as supported or unsupported.
+    ``fm.exe`` 的文件版本（如 ``6000.3.18.x``）是引擎版本，不是构建号，不能拿来比对插件版本。
+    没有构建号时只能回答 ``unknown``，不能回答 ``unsupported``：否则会把已验证的游戏误判为不支持。
     """
-    if not version:
-        return {"status": "unknown", "message": "未能读取游戏版本，导入前请先运行一次读取器 probe"}
-    major_minor = ".".join(version.split(".")[:2])
+    if not build_id:
+        return {"status": "unknown", "message": "未能确认游戏构建号（Steam 清单不可读），以读取器实际报告的构建号为准"}
     rows = list(db.scalars(select(ReaderCompatibility)))
     if not rows:
         return {"status": "unknown", "message": "本机没有兼容性记录"}
-    verified = [
-        row for row in rows
-        if row.status == "verified" and (row.plugin_version or "").startswith(major_minor)
-    ]
+    matched = [row for row in rows if (row.build_id or "") == build_id]
+    if not matched:
+        return {"status": "unsupported", "message": f"尚未登记构建 {build_id} 的兼容性，请等待兼容性更新"}
+    verified = [row for row in matched if row.status == "verified"]
     if verified:
         return {"status": "supported", "message": "", "plugin_version": verified[0].plugin_version}
-    candidates = [row for row in rows if (row.plugin_version or "").startswith(major_minor)]
-    if candidates:
-        return {
-            "status": "unknown",
-            "message": "当前版本只有候选兼容记录，导入前请先确认读取器版本",
-            "plugin_version": candidates[0].plugin_version,
-        }
     return {
-        "status": "unsupported",
-        "message": "当前 FM27 版本暂不支持同步，请等待兼容性更新",
+        "status": "unknown",
+        "message": f"构建 {build_id} 只有候选兼容记录，导入前请先确认读取器版本",
+        "plugin_version": matched[0].plugin_version,
     }
 
 
@@ -96,13 +90,10 @@ def data_hub_status(
 ) -> dict[str, Any]:
     """Everything the three data-center panels need, from real database queries only."""
     game_raw = detect_game()
-    version = game_raw.version
-    if version is None:
-        identity = _latest_identity(db, save.id)
-        version = None if identity is None else identity.game_build
-    compatibility = _compatibility(db, version)
-
     identity = _latest_identity(db, save.id)
+    build_id = game_raw.build_id or (identity.game_build if identity is not None else None)
+    compatibility = _compatibility(db, build_id)
+
     identity_status = identity.identity_status if identity is not None else "unknown"
     open_conflicts = _count(
         db,
@@ -233,6 +224,48 @@ def data_hub_capabilities() -> dict[str, Any]:
         "auto_detection": True,
         "repair_levels": [1, 2, 3],
     }
+
+
+@router.get("/data-hub/save-files", summary="列出 FM27 存档文件（用于确认当前存档）")
+def data_hub_save_files() -> dict[str, Any]:
+    return {"items": live_scan.list_save_files()}
+
+
+@router.post("/data-hub/live-scan", status_code=202, summary="一键扫描：调用本机读取器并自动导入")
+def start_live_scan(
+    save_file: str | None = Query(default=None, max_length=1024),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """桌面端「同步游戏数据」：后台运行读取器，扫描成功后自动导入当前存档。
+
+    ``save_file``：用户确认的当前存档文件；提供时先登记存档身份并人工确认，再扫描导入。
+    """
+    if live_scan.reader_executable() is None:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "reader_not_found", "message": "未找到本机读取器，请重新安装完整安装包"},
+        )
+    if save_file:
+        try:
+            save_file = str(live_scan.resolve_save_file(save_file))
+        except live_scan.LiveScanError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_save_file", "message": str(exc)},
+            ) from exc
+    outcome = live_scan.start(save.id, save_file)
+    if not outcome["started"]:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "scan_in_progress", "message": "已有扫描任务在进行中", "job": outcome["job"]},
+        )
+    return outcome["job"]
+
+
+@router.get("/data-hub/live-scan", summary="一键扫描进度")
+def live_scan_status() -> dict[str, Any]:
+    """前端轮询：idle / starting / scanning / importing / done / failed。"""
+    return live_scan.status()
 
 
 @router.post("/data-hub/import", status_code=201, summary="一键导入（自动识别 / 校验 / 修复 / 去重 / 验证）")

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -29,6 +30,10 @@ from .tools import ToolCall
 log = logging.getLogger("scoutmind.agent.llm")
 
 MAX_TOOL_CALLS = 5
+
+#: Tools that mutate local state. The autonomous planner must never call them: writes stay behind an
+#: explicit human confirmation in the UI, so the AI cannot submit or invent an offer amount by itself.
+WRITE_TOOLS = frozenset({"record_negotiation"})
 
 #: 允许模型规划的工具白名单。save_id 永远由服务端注入，不出现在参数里。
 TOOL_SPECS: dict[str, dict[str, Any]] = {
@@ -65,6 +70,21 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
         "execute": lambda session, save_id, args: tools.get_transfer_price_stats(session, save_id, criteria=args),
+    },
+    "market_baseline": {
+        "description": "跨赛季/跨存档历史市场基准（中位数/P25/P75/样本量/覆盖率/置信度），仅作参考，不是当前报价",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "season": {"type": "string", "minLength": 4, "maxLength": 16},
+                "position_group": {"type": "string", "enum": ["GK", "DF", "MF", "FW"]},
+                "age_band": {"type": "string", "enum": ["u21", "21-24", "25-28", "29+"]},
+                "league": {"type": "string", "minLength": 1, "maxLength": 64},
+                "club_id": {"type": "integer", "minimum": 1},
+            },
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.get_market_baseline(session, save_id, criteria=args),
     },
     "transfer_targets": {
         "description": "按位置/预算筛选引援目标",
@@ -469,6 +489,18 @@ def _validate_arguments(spec: dict[str, Any], arguments: dict[str, Any]) -> dict
     for key in params.get("required", []):
         if key not in cleaned:
             raise PlannerError(f"缺少必需参数 {key}")
+    # 上下限必须自洽：真实联调中模型会给出 min_age=23/max_age=22 这类空区间计划，
+    # 静默执行只会返回 0 条结果并误导用户，因此直接拒绝并要求重新规划。
+    for low, high in (
+        ("min_age", "max_age"),
+        ("min_ca", "max_ca"),
+        ("min_pa", "max_pa"),
+        ("min_value", "max_value"),
+        ("min_fee", "max_fee"),
+        ("min_minutes", "max_minutes"),
+    ):
+        if low in cleaned and high in cleaned and cleaned[low] > cleaned[high]:
+            raise PlannerError(f"{low} 不能大于 {high}")
     return cleaned
 
 
@@ -494,6 +526,17 @@ def _assert_tool_scope(session: Session, save_id: int, arguments: dict[str, Any]
 
 
 # -- 第三阶段工具：模拟、预测、俱乐部情报、ROI、推荐、职业轨迹 --------------------------------
+
+
+def validate_tool_arguments(spec: dict[str, Any], arguments: dict[str, Any]) -> dict[str, Any]:
+    """公开入口：严格校验单个工具的参数（V3.3.3 Runtime 复用同一套规则）。"""
+    return _validate_arguments(spec, arguments)
+
+
+def assert_tool_scope(session: Session, save_id: int, arguments: dict[str, Any]) -> None:
+    """公开入口：调用工具前校验实体归属（V3.3.3 Runtime 复用同一套规则）。"""
+    _assert_tool_scope(session, save_id, arguments)
+
 
 
 def _tool_call(name: str, result: dict[str, Any], summary: str) -> ToolCall:
@@ -672,8 +715,8 @@ def chat_completion(
 
     import httpx
 
-    url = settings.agent_llm_base_url.rstrip("/") + "/v1/chat/completions"
-    payload = {
+    url = settings.agent_llm_base_url.rstrip("/") + "/" + settings.agent_llm_chat_path.lstrip("/")
+    payload: dict[str, Any] = {
         "model": settings.agent_llm_model,
         "messages": messages,
         "temperature": 0,
@@ -683,6 +726,7 @@ def chat_completion(
     last_error: Exception | None = None
     while attempt <= max(0, settings.agent_llm_max_retries):
         attempt += 1
+        retry_pause = 0.0
         try:
             response = httpx.post(
                 url,
@@ -690,7 +734,17 @@ def chat_completion(
                 timeout=timeout if timeout is not None else settings.agent_llm_timeout_seconds,
                 headers={"Authorization": f"Bearer {settings.agent_llm_api_key}"},
             )
+            if (
+                response.status_code in {400, 422}
+                and "response_format" in payload
+                and "response_format" in response.text
+            ):
+                # 部分 OpenAI 兼容端点不支持 JSON 模式；去掉该参数再试一次。
+                payload = {key: value for key, value in payload.items() if key != "response_format"}
+                continue
             if response.status_code in {429, 500, 502, 503, 504}:
+                # 429 常见于免费档限流：退避后再试，避免瞬时重试全部撞墙。
+                retry_pause = min(1.5 * attempt, 6.0)
                 raise httpx.HTTPStatusError("retryable status", request=response.request, response=response)
             response.raise_for_status()
             data = response.json()
@@ -701,19 +755,23 @@ def chat_completion(
         except Exception as exc:  # noqa: BLE001 - 统一降级
             last_error = exc
             if attempt <= max(0, settings.agent_llm_max_retries):
+                if retry_pause > 0:
+                    time.sleep(retry_pause)
                 continue
     raise LlmUnavailable(f"LLM 调用失败（{attempt} 次尝试）：{last_error}") from last_error
 
 
 def plan_with_llm(session: Session, save_id: int, question: str, *, client: Callable[[list[dict[str, str]]], dict[str, Any]] | None = None) -> PlanResult:
     """用 LLM 规划并执行；失败时抛 :class:`LlmUnavailable` 让调用方降级。"""
+    readonly = {name: spec for name, spec in TOOL_SPECS.items() if name not in WRITE_TOOLS}
     tools_doc = [
         {"name": name, "description": spec["description"], "parameters": spec["parameters"]}
-        for name, spec in TOOL_SPECS.items()
+        for name, spec in readonly.items()
     ]
     system = (
         "你是 ScoutMind 的规划器。只输出 JSON：{\"tool_calls\":[{\"tool\":名称,\"arguments\":{}}]}。"
-        f"最多 {MAX_TOOL_CALLS} 个调用；只能使用给定工具；不要编造球员数据；不要指定 save_id。"
+        f"最多 {MAX_TOOL_CALLS} 个调用；只能使用给定工具；不要编造球员数据；不要指定 save_id；"
+        "不要决定或提交任何报价金额（写操作由用户在界面上确认）。"
         f"可用工具：{json.dumps(tools_doc, ensure_ascii=False)}"
     )
     call = client or (lambda messages: chat_completion(messages))
@@ -731,7 +789,7 @@ def plan_with_llm(session: Session, save_id: int, question: str, *, client: Call
         payload = json.loads(content)
     except (TypeError, json.JSONDecodeError) as exc:
         raise PlannerError("LLM 没有返回合法 JSON 计划") from exc
-    plan = parse_plan(payload)
+    plan = parse_plan(payload, allow=set(readonly))
     return execute_plan(session, save_id, plan, mode="llm", usage=_usage_from(response))
 
 

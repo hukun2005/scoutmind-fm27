@@ -224,8 +224,13 @@ def strategy_adjustment(
 
 
 def _contract(db: Session, instance: PlayerInstance, snapshot: PlayerSnapshot | None) -> dict[str, Any]:
+    from . import game_clock
+
     availability = latest_availability(db, instance.id)
-    reference = (snapshot.game_date if snapshot is not None and snapshot.game_date else None) or date.today()
+    reference = (
+        (snapshot.game_date if snapshot is not None and snapshot.game_date else None)
+        or game_clock.reference_date(db, instance.fm_save_id)
+    )
     remaining = None
     if snapshot is not None and snapshot.contract_end:
         remaining = _months_between(reference, snapshot.contract_end)
@@ -1387,7 +1392,9 @@ def overview(db: Session, save_id: int, user_club_id: int | None) -> dict[str, A
         ).all()
     }
     offers = int(db.scalar(select(func.count()).select_from(TransferOffer).where(TransferOffer.fm_save_id == save_id)) or 0)
-    recent_cutoff = date.today() - timedelta(days=30)
+    from . import game_clock
+
+    recent_cutoff = game_clock.reference_date(db, save_id) - timedelta(days=30)
     recent = int(
         db.scalar(
             select(func.count()).select_from(Transfer).where(

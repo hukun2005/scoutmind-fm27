@@ -1,0 +1,362 @@
+{
+  "generated_at": "2026-11-28T21:03:16Z",
+  "base_url": "http://127.0.0.1:8011",
+  "save_id": 2,
+  "save_name": "真实数据样本 FMSuperScout 2026-07-14",
+  "read_only": true,
+  "checks_total": 18,
+  "counts": {
+    "PASS": 13,
+    "FAIL": 0,
+    "PARTIAL": 2,
+    "NOT_RUN": 1,
+    "BLOCKED_BY_REAL_DATA": 2
+  },
+  "items": [
+    {
+      "key": "save_identity",
+      "title": "当前存档身份",
+      "status": "PASS",
+      "detail": "当前存档 #2 真实数据样本 FMSuperScout 2026-07-14（27.1.0）",
+      "duration_ms": 0.1,
+      "data": {
+        "active_save_id": 2,
+        "save_id": 2,
+        "name": "真实数据样本 FMSuperScout 2026-07-14",
+        "game_version": "27.1.0",
+        "game_build": "26620374",
+        "player_count": 54570
+      }
+    },
+    {
+      "key": "player_total",
+      "title": "球员总量",
+      "status": "PASS",
+      "detail": "球员 54570 名",
+      "duration_ms": 0.1,
+      "data": {
+        "total": 54570
+      }
+    },
+    {
+      "key": "player_uniqueness",
+      "title": "球员身份唯一性",
+      "status": "PASS",
+      "detail": "样本 200 名，唯一 200 名",
+      "duration_ms": 0.1,
+      "data": {
+        "sample": 200,
+        "unique": 200
+      }
+    },
+    {
+      "key": "trust_summary",
+      "title": "数据可信度摘要",
+      "status": "PASS",
+      "detail": "返回 11 个可信度指标",
+      "duration_ms": 0.3,
+      "data": {
+        "metrics": [
+          {
+            "key": "ca_pa",
+            "label": "CA / PA（当前能力 / 潜力）",
+            "state": "verified",
+            "available": 54570,
+            "total": 54570,
+            "coverage": 1.0,
+            "source": "FM27 导出字段（只读）",
+            "detail": "CA 54570/54570，PA 54570/54570；缺失保持 NULL，不按 0 处理。"
+          },
+          {
+            "key": "market_value",
+            "label": "身价",
+            "state": "insufficient",
+            "available": 42162,
+            "total": 54570,
+            "coverage": 0.7726,
+            "source": "FM27 导出字段（只读）",
+            "detail": "身价用于估值与 ROI；覆盖率不足时结论会标注适用范围。"
+          },
+          {
+            "key": "contract",
+            "label": "合同到期日",
+            "state": "insufficient",
+            "available": 44864,
+            "total": 54570,
+            "coverage": 0.8221,
+            "source": "FM27 导出字段（只读）",
+            "detail": "合同缺失的球员不参与到期风险排序。"
+          },
+          {
+            "key": "club_link",
+            "label": "俱乐部归属",
+            "state": "missing",
+            "available": 145,
+            "total": 54570,
+            "coverage": 0.0027,
+            "source": "Reader 俱乐部解析 + 人工确认",
+            "detail": "已解析 145/54570；未解析的球员不计入阵容深度与俱乐部画像。"
+          },
+          {
+            "key": "history",
+            "label": "历史快照（≥ 2 个 game_date）",
+            "state": "insufficient",
+            "available": 0,
+            "total": 54570,
+            "coverage": 0.0,
+            "source": "多次扫描累计",
+            "detail": "成长率、趋势与预测都要求至少两个独立观测日期。"
+          },
+          {
+            "key": "growth",
+            "label": "成长结论（canonical 可用点 ≥ 2）",
+            "state": "insufficient",
+            "available": 0,
+            "total": 54570,
+            "coverage": 0.0,
+            "source": "Canonical 治理 + 成长规则",
+            "detail": "只有通过 canonical 选择且至少两个观测点的球员才生成成长排名。"
+          },
+          {
+            "key": "attributes",
+            "label": "属性明细",
+            "state": "verified",
+            "available": null,
+            "total": null,
+            "coverage": null,
+            "source": "FM27 导出字段（只读）",
+            "detail": "属性值用于位置评分；缺失时不生成精确位置分。"
+          },
+          {
+            "key": "statistics",
+            "label": "比赛统计",
+            "state": "missing",
+            "available": 0,
+            "total": 54570,
+            "coverage": 0.0,
+            "source": "赛季统计导出",
+            "detail": "没有比赛统计时，表现分析与出场相关规则标记为不可用。"
+          },
+          {
+            "key": "transfers",
+            "label": "转会记录",
+            "state": "missing",
+            "available": 0,
+            "total": null,
+            "coverage": null,
+            "source": "转会历史导入",
+            "detail": "没有转会记录时，转会复盘与引援历史结论不可用。"
+          },
+          {
+            "key": "clubs",
+            "label": "俱乐部目录",
+            "state": "verified",
+            "available": 62,
+            "total": null,
+            "coverage": null,
+            "source": "Reader 俱乐部表",
+            "detail": "俱乐部目录存在不代表球员已经归属；归属看「俱乐部归属」一项。"
+          },
+          {
+            "key": "integrity",
+            "label": "数值一致性",
+            "state": "verified",
+            "available": 54570,
+            "total": 54570,
+            "coverage": 1.0,
+            "source": "导入校验",
+            "detail": "0 名球员存在 CA>PA 或越界数值；这些球员的结论需要人工确认。"
+          }
+        ]
+      }
+    },
+    {
+      "key": "field_coverage",
+      "title": "球员字段覆盖率",
+      "status": "PASS",
+      "detail": "verified · 覆盖 54570/54570（1.0）",
+      "duration_ms": null,
+      "data": {
+        "key": "ca_pa",
+        "label": "CA / PA（当前能力 / 潜力）",
+        "state": "verified",
+        "available": 54570,
+        "total": 54570,
+        "coverage": 1.0,
+        "source": "FM27 导出字段（只读）",
+        "detail": "CA 54570/54570，PA 54570/54570；缺失保持 NULL，不按 0 处理。"
+      }
+    },
+    {
+      "key": "ca_pa_coverage",
+      "title": "CA / PA 覆盖率",
+      "status": "PASS",
+      "detail": "verified · 覆盖 54570/54570（1.0）",
+      "duration_ms": null,
+      "data": {
+        "key": "ca_pa",
+        "label": "CA / PA（当前能力 / 潜力）",
+        "state": "verified",
+        "available": 54570,
+        "total": 54570,
+        "coverage": 1.0,
+        "source": "FM27 导出字段（只读）",
+        "detail": "CA 54570/54570，PA 54570/54570；缺失保持 NULL，不按 0 处理。"
+      }
+    },
+    {
+      "key": "contract_coverage",
+      "title": "合同数据覆盖率",
+      "status": "PARTIAL",
+      "detail": "insufficient · 覆盖 44864/54570（0.8221）",
+      "duration_ms": null,
+      "data": {
+        "key": "contract",
+        "label": "合同到期日",
+        "state": "insufficient",
+        "available": 44864,
+        "total": 54570,
+        "coverage": 0.8221,
+        "source": "FM27 导出字段（只读）",
+        "detail": "合同缺失的球员不参与到期风险排序。"
+      }
+    },
+    {
+      "key": "club_coverage",
+      "title": "俱乐部归属覆盖率",
+      "status": "PARTIAL",
+      "detail": "missing · 覆盖 145/54570（0.0027）",
+      "duration_ms": null,
+      "data": {
+        "key": "club_link",
+        "label": "俱乐部归属",
+        "state": "missing",
+        "available": 145,
+        "total": 54570,
+        "coverage": 0.0027,
+        "source": "Reader 俱乐部解析 + 人工确认",
+        "detail": "已解析 145/54570；未解析的球员不计入阵容深度与俱乐部画像。"
+      }
+    },
+    {
+      "key": "snapshot_history",
+      "title": "历史快照数量",
+      "status": "BLOCKED_BY_REAL_DATA",
+      "detail": "成长率、趋势与预测都要求至少两个独立观测日期。（需多日期真实存档）",
+      "duration_ms": null,
+      "data": {
+        "key": "history",
+        "label": "历史快照（≥ 2 个 game_date）",
+        "state": "insufficient",
+        "available": 0,
+        "total": 54570,
+        "coverage": 0.0,
+        "source": "多次扫描累计",
+        "detail": "成长率、趋势与预测都要求至少两个独立观测日期。"
+      }
+    },
+    {
+      "key": "transfer_history",
+      "title": "转会历史可用性",
+      "status": "BLOCKED_BY_REAL_DATA",
+      "detail": "当前存档没有转会记录（可用性不可验证）",
+      "duration_ms": null,
+      "data": {
+        "key": "transfers",
+        "label": "转会记录",
+        "state": "missing",
+        "available": 0,
+        "total": null,
+        "coverage": null,
+        "source": "转会历史导入",
+        "detail": "没有转会记录时，转会复盘与引援历史结论不可用。"
+      }
+    },
+    {
+      "key": "import_duration",
+      "title": "数据导入耗时",
+      "status": "PASS",
+      "detail": "最近一次导入任务耗时 460.0s（received_at → finished_at，含扫描解析）",
+      "duration_ms": 0.0,
+      "data": {
+        "max_ms": 460000.0,
+        "count": 5
+      }
+    },
+    {
+      "key": "player_search",
+      "title": "球员搜索耗时",
+      "status": "PASS",
+      "detail": "搜索「a」110 ms",
+      "duration_ms": 0.1,
+      "data": {
+        "query": "a"
+      }
+    },
+    {
+      "key": "player_detail",
+      "title": "球员详情耗时",
+      "status": "PASS",
+      "detail": "球员 #93 详情 5 ms",
+      "duration_ms": 0.0,
+      "data": {
+        "instance_id": 93
+      }
+    },
+    {
+      "key": "squad_analysis",
+      "title": "阵容分析耗时",
+      "status": "PASS",
+      "detail": "阵容分析 3 ms（17 人）",
+      "duration_ms": 0.0,
+      "data": {
+        "squad_size": 17
+      }
+    },
+    {
+      "key": "development_board",
+      "title": "球员发展耗时",
+      "status": "PASS",
+      "detail": "P95 21 ms / 中位 15 ms，返回 0 人（canonical 不足，榜单为空：真实结果）",
+      "duration_ms": 0.0,
+      "data": {
+        "timings_ms": [
+          20.6,
+          14.7,
+          3.4
+        ],
+        "total": 0
+      }
+    },
+    {
+      "key": "recruitment",
+      "title": "引援机会查询耗时",
+      "status": "PASS",
+      "detail": "引援机会查询 1339 ms（20 条）",
+      "duration_ms": 1.3,
+      "data": {
+        "items": 20
+      }
+    },
+    {
+      "key": "ai_director",
+      "title": "AI 总监任务耗时",
+      "status": "NOT_RUN",
+      "detail": "未启用 --run-ai；AI 问答依赖真实 LLM 配置，默认不跑",
+      "duration_ms": null,
+      "data": {}
+    },
+    {
+      "key": "save_isolation",
+      "title": "存档切换隔离情况",
+      "status": "PASS",
+      "detail": "存档 2: 54570 人；存档 1: 50457 人；可信度计数一致=True",
+      "duration_ms": 0.1,
+      "data": {
+        "save_a": 54570,
+        "save_b": 50457,
+        "consistent": true
+      }
+    }
+  ]
+}

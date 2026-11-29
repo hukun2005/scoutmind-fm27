@@ -372,7 +372,9 @@ def similar_cases(db: Session, save_id: int, instance_id: int, limit: int = 10) 
         "loan_listed": availability.loan_listed if availability else None,
     }
     if snapshot.contract_end is not None:
-        base = snapshot.game_date or date.today()
+        from . import game_clock
+
+        base = snapshot.game_date or game_clock.reference_date(db, save_id)
         target["contract_remaining_months"] = _months_between(base, snapshot.contract_end)
 
     candidates = []

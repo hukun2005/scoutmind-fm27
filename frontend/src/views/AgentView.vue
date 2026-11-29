@@ -14,6 +14,7 @@ import {
 } from '../api/agent'
 import { addWatchlistItem } from '../api/watchlist'
 import ConfidenceTag from '../components/ConfidenceTag.vue'
+import AgentTaskPanel from '../components/AgentTaskPanel.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -196,6 +197,15 @@ async function clearConversation(): Promise<void> {
 /** Follow one player card; the backend rejects duplicates with a readable message. */
 async function followCard(card: AgentPlayerCard): Promise<void> {
   try {
+    await ElMessageBox.confirm(
+      `将把「${card.name}」加入 ScoutMind 关注名单。这是可撤销的本地操作，不会修改 FM27 存档或球员状态。`,
+      '确认加入关注',
+      { confirmButtonText: '加入关注', cancelButtonText: '取消', type: 'info' },
+    )
+  } catch {
+    return
+  }
+  try {
     await addWatchlistItem({ instance_id: card.instance_id })
     ElMessage.success(`已关注 ${card.name}`)
   } catch (caught) {
@@ -236,6 +246,15 @@ function reliabilityLabel(value: string): string {
   return (
     { fact: '数据库事实', computed: '模型计算', inference: 'AI 推断', unavailable: '无法获得' }[value] ?? value
   )
+}
+
+/** The user question that produced one assistant answer (goal restated before the conclusion). */
+function goalFor(index: number): string {
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const candidate = messages.value[cursor]
+    if (candidate.role === 'user') return candidate.content
+  }
+  return ''
 }
 
 /** Element tag type of one reliability class. */
@@ -279,7 +298,7 @@ onMounted(() => {
   <div class="sm-page agent-page">
     <PageHeader
       title="AI 球探助手"
-      description="用一句话提问，助手只基于本存档的真实数据回答；结论、依据、数据缺口与球员卡片都可核对。"
+      description="通过自然语言查询球员和球探情报。"
     >
       <template #meta>
         <AppTag
@@ -318,6 +337,8 @@ onMounted(() => {
         </button>
       </div>
     </section>
+
+    <AgentTaskPanel />
 
     <div class="agent-layout">
       <aside class="conversations" aria-label="会话列表">
@@ -393,7 +414,7 @@ onMounted(() => {
 
           <template v-else>
             <article
-              v-for="message in messages"
+              v-for="(message, messageIndex) in messages"
               :key="message.id"
               class="message"
               :class="message.role === 'user' ? 'message--user' : 'message--assistant'"
@@ -426,6 +447,20 @@ onMounted(() => {
 
               <div v-else class="answer">
                 <template v-if="message.answer">
+                  <div class="answer__goal" data-testid="answer-goal">
+                    <span class="sm-label">分析目标与范围</span>
+                    <p class="answer__goal-text">{{ goalFor(messageIndex) || '（未记录原始问题）' }}</p>
+                    <div class="answer__scope">
+                      <span class="chip">模式 {{ agentModeLabel(message.answer.mode) }}</span>
+                      <span class="chip">样本量 {{ formatInt(message.answer.sample_size) }}</span>
+                      <span class="chip">业务工具 {{ formatInt(message.tool_calls.length) }} 个</span>
+                      <span class="chip">数据缺口 {{ formatInt(message.answer.data_gaps.length) }} 项</span>
+                      <span v-for="filter in answerFilters(message.answer)" :key="`goal-${filter.key}`" class="chip">
+                        {{ filter.key }}={{ filter.value }}
+                      </span>
+                    </div>
+                  </div>
+
                   <span class="sm-label">结论</span>
                   <p class="answer__conclusion">{{ message.answer.conclusion }}</p>
 
@@ -572,9 +607,14 @@ onMounted(() => {
             </article>
           </template>
 
-          <div v-if="sending" class="chat__pending" role="status">
+          <div v-if="sending" class="chat__pending" role="status" data-testid="agent-steps">
             <span class="chat__pending-dot" aria-hidden="true" />
-            <span class="sm-text-xs sm-text-faint">正在等待后端工具结果…</span>
+            <span class="sm-text-xs sm-text-faint">正在分析</span>
+            <ol class="chat__steps">
+              <li class="chat__step chat__step--done">读取本存档真实数据</li>
+              <li class="chat__step chat__step--active">执行业务工具并校验样本</li>
+              <li class="chat__step">汇总事实、计算、推断与未知</li>
+            </ol>
           </div>
 
           <ErrorState v-if="sendError" :error="sendError" compact @retry="submit" />
@@ -622,7 +662,7 @@ onMounted(() => {
           </div>
           <p class="composer__hint">
             回答由后端确定性规则或 LLM 生成；页面不重排、不改写任何数值，样本不足时后端会返回
-            insufficient_sample 并拒绝精确估值。
+            insufficient_sample 并拒绝精确估值。AI 不决定最终报价金额，任何写入（关注、候选、报价）都需要你二次确认。
           </p>
         </footer>
       </section>
@@ -974,6 +1014,59 @@ onMounted(() => {
   color: var(--sm-text);
   font-size: var(--sm-fs-sm);
   line-height: 1.8;
+}
+
+.answer__goal {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--sm-space-2) var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-md);
+  background: var(--sm-surface);
+}
+
+.answer__goal-text {
+  margin: 0;
+  color: var(--sm-text);
+  font-size: var(--sm-fs-sm);
+  font-weight: var(--sm-fw-medium);
+  overflow-wrap: anywhere;
+}
+
+.answer__scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sm-space-1);
+}
+
+.chat__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sm-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__step {
+  padding: 1px 8px;
+  border: 1px dashed var(--sm-border);
+  border-radius: var(--sm-radius-pill);
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.chat__step--done {
+  border-style: solid;
+  color: var(--sm-status-success);
+}
+
+.chat__step--active {
+  border-style: solid;
+  border-color: var(--sm-accent-blue);
+  color: var(--sm-accent-blue);
+  animation: agent-pulse 1.4s var(--sm-ease-out) infinite;
 }
 
 .answer__section {

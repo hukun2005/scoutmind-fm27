@@ -26,7 +26,7 @@ import StatStrip from '../components/StatStrip.vue'
 import TransferFlowCard from '../components/TransferFlowCard.vue'
 import AppTag from '../components/AppTag.vue'
 import type { Club, ClubTransferProfile } from '../types/clubs'
-import type { TableColumn } from '../types/table'
+import type { TableColumn, TableSortPayload } from '../types/table'
 import type { InsightItem, InsightTone, StatItem } from '../types/ui'
 import type {
   FeeComponent,
@@ -48,6 +48,7 @@ import {
   formatMoney,
   formatMonths,
   formatPercent,
+  playerDisplayName,
 } from '../utils/format'
 import {
   FEE_COMPONENT_LABELS,
@@ -313,6 +314,14 @@ const insightItems = computed<InsightItem[]>(() => {
   }
   items.push({ label: '覆盖字段', text: coverageText.value || '数据源未提供字段覆盖信息' })
   items.push({
+    label: '数据限制',
+    text:
+      stats && stats.warnings.length > 0
+        ? stats.warnings.join('；')
+        : '金额未知的交易不计入成交统计；附加条款不计入已支付金额；待完成交易不会显示为已完成。',
+    tone: stats && stats.warnings.length > 0 ? 'warning' : 'neutral',
+  })
+  items.push({
     label: '可观测',
     text: `当前筛选下可观测 ${formatInt(transfers.total)} 笔成交${
       candidateCount.value === null ? '；候选数量暂未返回' : `；待确认俱乐部变化 ${formatInt(candidateCount.value)} 条`
@@ -342,24 +351,81 @@ function filterByClub(signal: ClubSignal): void {
 }
 
 const transferColumns: TableColumn<Transfer>[] = [
-  { prop: 'transfer_date', label: '日期', width: 104, formatter: (row) => formatDate(row.transfer_date) },
+  { prop: 'transfer_date', label: '日期', width: 104, sortable: true, formatter: (row) => formatDate(row.transfer_date) },
   { prop: 'player_name', label: '球员', minWidth: 150, showOverflowTooltip: true, formatter: (row) => displayText(row.player_name) },
   {
     prop: 'clubs',
     label: '从 → 到',
     minWidth: 210,
+    sortable: true,
     formatter: (row) => `${displayText(row.from_club)} → ${displayText(row.to_club)}`,
   },
-  { prop: 'transfer_type', label: '类型', width: 96, formatter: (row) => transferTypeLabel(row.transfer_type) },
+  { prop: 'transfer_type', label: '类型', width: 96, sortable: true, formatter: (row) => transferTypeLabel(row.transfer_type) },
   { prop: 'status', label: '状态', width: 84, formatter: (row) => transferStatusLabel(row.status) },
-  { prop: 'base_fee', label: '基础费用', width: 114, align: 'right', title: '币种随记录，悬停单元格查看确切金额与币种' },
-  { prop: 'addons_potential', label: '附加条款', width: 114, align: 'right', title: '不计入已支付金额；币种随记录' },
-  { prop: 'effective_fee', label: '已支付费用', width: 122, align: 'right', title: '币种随记录，悬停单元格查看确切金额与币种' },
+  { prop: 'base_fee', label: '基础费用', width: 114, align: 'right', sortable: true, title: '币种随记录，悬停单元格查看确切金额与币种' },
+  { prop: 'addons_potential', label: '附加条款', width: 114, align: 'right', sortable: true, title: '不计入已支付金额；币种随记录' },
+  { prop: 'effective_fee', label: '已支付费用', width: 122, align: 'right', sortable: true, title: '币种随记录，悬停单元格查看确切金额与币种' },
   { prop: 'player_ca_at_transfer', label: '成交时 CA', width: 104, align: 'right' },
   { prop: 'contract_remaining_months', label: '合同剩余', width: 100, align: 'right' },
   { prop: 'season', label: '赛季', width: 88, formatter: (row) => displayText(row.season) },
   { prop: 'confidence', label: '记录置信度', width: 96, align: 'right' },
 ]
+
+/** Client-side sort state for the current page; unknown values always sink to the bottom. */
+const sortState = ref<TableSortPayload>({ prop: '', order: null })
+
+function sortValue(row: Transfer, prop: string): string | number | null {
+  switch (prop) {
+    case 'transfer_date':
+      return row.transfer_date
+    case 'transfer_type':
+      return row.transfer_type ? transferTypeLabel(row.transfer_type) : null
+    case 'clubs':
+      return row.from_club
+    case 'base_fee':
+      return row.base_fee
+    case 'addons_potential':
+      return row.addons_potential
+    case 'effective_fee':
+      return row.effective_fee
+    default:
+      return null
+  }
+}
+
+const sortedTransfers = computed(() => {
+  const { prop, order } = sortState.value
+  if (!order) return transfers.items
+  const direction = order === 'ascending' ? 1 : -1
+  return transfers.items.slice().sort((left, right) => {
+    const a = sortValue(left, prop)
+    const b = sortValue(right, prop)
+    if (a === null && b === null) return 0
+    if (a === null) return 1
+    if (b === null) return -1
+    if (a === b) return 0
+    return a > b ? direction : -direction
+  })
+})
+
+/** Apply the latest header sort; clearing the sort returns the backend order. */
+function onSortChange(payload: TableSortPayload): void {
+  sortState.value = payload
+}
+
+/** Transfer-type distribution of the current page, with pending marked separately. */
+const typeGroups = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of transfers.items) {
+    if (!row.transfer_type) continue
+    counts.set(row.transfer_type, (counts.get(row.transfer_type) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .sort((left, right) => right[1] - left[1])
+    .map(([type, count]) => ({ type, label: transferTypeLabel(type as TransferType), count }))
+})
+
+const pendingOnPage = computed(() => transfers.items.filter((row) => row.status === 'pending').length)
 
 const similarColumns: TableColumn<SimilarTransferItem>[] = [
   { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => displayText(row.transfer.player_name) },
@@ -417,7 +483,7 @@ const reviewStats = computed(() => {
   ]
 })
 
-const reviewColumns: TableColumn<TransferReview['items'][number]>[] = [  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => row.player.name },
+const reviewColumns: TableColumn<TransferReview['items'][number]>[] = [  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => playerDisplayName(row.player) },
   { prop: 'direction', label: '方向', width: 72, align: 'center', formatter: (row) => (row.direction === 'in' ? '买入' : '卖出') },
   { prop: 'transfer_date', label: '日期', width: 104, formatter: (row) => formatDate(row.transfer_date) },
   { prop: 'fee', label: '成交价', width: 118, align: 'right', formatter: (row) => formatMoney(row.fee) },
@@ -514,6 +580,25 @@ function resetFilters(): void {
   dateRange.value = null
   transfers.reset()
 }
+
+/** Whether the current filters narrow the completed-transfers default view. */
+const hasActiveFilters = computed(() => {
+  const filters = transfers.filters
+  return (
+    Object.keys(filters).some((key) => key !== 'status') ||
+    (filters.status !== undefined && filters.status !== 'completed')
+  )
+})
+
+/** Facts behind an empty transfer result; unknown counters stay as「—」. */
+const transferEmptyFacts = computed(() => [
+  { label: '统计样本', value: transfers.stats ? formatInt(transfers.stats.sample_size) : EMPTY },
+  { label: '当前可观测', value: transfers.error ? EMPTY : formatInt(transfers.total) },
+  {
+    label: '已排除非完成',
+    value: transfers.stats ? `${formatInt(transfers.stats.excluded?.non_completed ?? 0)} 笔` : EMPTY,
+  },
+])
 
 /** Run the comparable-transfer query. */
 async function runSimilar(): Promise<void> {
@@ -692,7 +777,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
   <div class="sm-page">
     <PageHeader
       title="转会情报"
-      description="清楚查看每笔交易的状态、类型与费用。只有已完成且有金额来源的交易进入统计，缺失字段不填默认值。"
+      description="查看历史交易、转会费用和市场变化。"
     >
       <template #meta>
         <span class="sm-text-xs sm-text-faint">
@@ -715,6 +800,17 @@ if (activeTab.value === 'deals') void loadDealsOverview()
     />
 
     <StatStrip :items="statStripItems" dense />
+
+    <div v-if="typeGroups.length > 0" class="transfer-types" aria-label="交易类型分布">
+      <span class="sm-text-2xs sm-text-faint">当前页类型分布</span>
+      <span v-for="group in typeGroups" :key="group.type" class="transfer-types__chip">
+        {{ group.label }} · {{ group.count }}
+      </span>
+      <span v-if="pendingOnPage > 0" class="transfer-types__chip transfer-types__chip--pending">
+        待完成 · {{ pendingOnPage }}
+      </span>
+      <span class="sm-text-2xs sm-text-faint">附加条款不计入已支付金额；金额缺失显示 —。</span>
+    </div>
 
     <el-tabs v-model="activeTab" class="tabs">
       <el-tab-pane label="成交列表" name="list">
@@ -755,10 +851,18 @@ if (activeTab.value === 'deals') void loadDealsOverview()
             </ol>
             <EmptyState
               v-else
-              title="暂无可观测交易"
-              description="当前筛选还没有成交记录。到「游戏数据」同步游戏数据或导入转会记录后再查看。"
+              :variant="hasActiveFilters ? 'filtered' : 'empty'"
+              :title="hasActiveFilters ? '当前筛选没有成交记录' : '还没有可观测的成交'"
+              :description="
+                hasActiveFilters
+                  ? '存档中存在交易数据，但当前日期、俱乐部、费用或位置条件没有匹配结果。未知金额不会被计入 0，也不会进入成交统计。'
+                  : '当前存档还没有已完成的交易记录；租借、自由转会与永久转会分开统计，金额未知的交易不会计入成交金额。'
+              "
+              :facts="transferEmptyFacts"
+              next-step="到「游戏数据」同步游戏数据或导入转会记录；如果筛选过严，可先重置筛选。"
               compact
             >
+              <el-button v-if="hasActiveFilters" size="small" type="primary" @click="resetFilters">重置筛选</el-button>
               <el-button size="small" @click="router.push('/data')">去游戏数据</el-button>
             </EmptyState>
           </section>
@@ -906,7 +1010,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
           <SectionCard title="成交明细" subtitle="展开行可查看费用构成（基础、分期、附加条款等）" flush>
             <DataTable
               :columns="transferColumns"
-              :rows="transfers.items"
+              :rows="sortedTransfers"
               :loading="transfers.loading"
               :error="transfers.error"
               :total="transfers.total"
@@ -920,6 +1024,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
               empty-description="放宽日期、费用或年龄筛选后重试；如果全部为空，说明当前存档还没有已完成的交易记录。"
               @update:page="onPageChange"
               @update:page-size="onPageSizeChange"
+              @sort-change="onSortChange"
               @retry="transfers.loadList(session.activeSaveId)"
             >
               <template #expand="{ row }">
@@ -2035,6 +2140,33 @@ if (activeTab.value === 'deals') void loadDealsOverview()
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: var(--sm-space-2);
+}
+
+.transfer-types {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sm-space-2);
+  padding: var(--sm-space-2) var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-md);
+  background: var(--sm-surface);
+}
+
+.transfer-types__chip {
+  padding: 1px 8px;
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-surface-2);
+  color: var(--sm-text-2);
+  font-size: var(--sm-fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.transfer-types__chip--pending {
+  border-color: rgba(183, 121, 31, 0.35);
+  background: var(--sm-warn-weak);
+  color: var(--sm-warn);
 }
 </style>
 

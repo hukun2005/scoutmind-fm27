@@ -12,6 +12,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from ..localization import resolve_player_name_zh
 from ..models import Club, PlayerInstance, PlayerSnapshot, Transfer
 from ..utils import fee_round
 from .fees import paid_components_total, potential_components_total
@@ -623,11 +624,14 @@ def _target_profile(session: Session, instance: PlayerInstance) -> dict[str, obj
         if snapshot is not None:
             reference_date = snapshot.game_date or snapshot.observed_at.date()
         else:
-            reference_date = date.today()
+            from ..services import game_clock
+
+            reference_date = game_clock.reference_date(session, instance.fm_save_id)
         age = reference_date.year - instance.player.birth_date.year
     return {
         "instance_id": instance.id,
         "name": instance.player.full_name,
+        "name_zh": resolve_player_name_zh(instance.player.full_name),
         "age": age,
         "position": position,
         "position_group": position_group(position),

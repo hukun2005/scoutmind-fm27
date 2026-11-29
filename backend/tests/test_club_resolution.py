@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.analytics.squad import squad_overview
 from app.clubs import SOURCE_CSV, SOURCE_PAYLOAD_CLUBS, SOURCE_PLAYER_FIELD, ClubResolver
 from app.ingestion.importer import ScanImporter
+from app.ingestion.attributes import position_group, slot_of
 from app.ingestion.protocol import ScanPayload
 from app.models import Club, FmSave, PlayerInstance, SquadAssignment
 
@@ -370,6 +371,45 @@ def test_squad_composition_unavailable_without_assignments(db) -> None:
     assert composition["available"] is False
     assert composition["buckets"] == {}
     assert any("阵容名单" in item for item in composition["missing"])
+
+
+def test_composition_gap_counts_distinct_players_across_snapshots(db, client: TestClient) -> None:
+    """真实存档同一球员有多条快照：缺口必须按球员数计算，而不是按快照行数。"""
+    save_id = ensure_save(db)
+    clubs = [{"uid": "fs-dup-club", "name": "Dup Club"}]
+    players = [player("1", "P One", club_uid="fs-dup-club"), player("2", "P Two", club_uid="fs-dup-club")]
+    import_payload(db, save_id, scan_payload(players, clubs=clubs, observed_at="2027-03-01T18:30:00"))
+    db.commit()
+    club = db.scalars(select(Club).where(Club.uid == "fs-dup-club")).one()
+    ClubResolver(db, save_id).set_user_club(club.id)
+    db.commit()
+    # 第二次扫描为同一批球员追加快照（真实数据常见形态）。
+    import_payload(db, save_id, scan_payload(
+        players, clubs=clubs, scan_id="club-resolver-dup-2", observed_at="2027-03-02T18:30:00",
+    ))
+    db.commit()
+    assert db.query(PlayerInstance).filter(PlayerInstance.fm_save_id == save_id).count() == 2
+
+    client.post(
+        f"/api/v1/imports/squad-csv?save_id={save_id}",
+        content="姓名,球员ID,俱乐部,阵容\nP One,1,Dup Club,一线队\n".encode("utf-8"),
+        headers={"content-type": "text/csv"},
+    )
+
+    composition = squad_overview(db, save_id)["composition"]
+    assert composition["counts"]["senior"] == 1
+    assert any("本队 1 名球员不在阵容名单里" in gap for gap in composition["gaps"])
+
+
+def test_multi_position_codes_use_primary_position() -> None:
+    """真实扫描的 "DM, DR, ..." 多位置串不能被当成未知位置。"""
+    assert slot_of("DM, DR, DL, DC, MC, WBR") == "DM"
+    assert slot_of("ST, AML, AMR") == "ST"
+    assert slot_of("DC, DL") == "CB"
+    assert position_group("DM, DR, DL, DC, MC, WBR") == "MF"
+    assert position_group("ST, AML, AMR") == "FW"
+    assert slot_of("UNKNOWN") is None
+    assert position_group(None) is None
 
 
 # ---------------------------------------------------------------- 俱乐部来源展示

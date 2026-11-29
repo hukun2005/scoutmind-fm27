@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +27,14 @@ from .api import (
     routes_quality,
     routes_career,
     routes_decision,
+    routes_decisions,
     routes_transfer_intel,
     routes_transfer_events,
     routes_transfer_history,
     routes_transfer_director,
     routes_transfer_learning,
     routes_agent,
+    routes_agent_tasks,
     routes_clubs,
     routes_core,
     routes_development,
@@ -160,10 +163,12 @@ def create_app() -> FastAPI:
         routes_performance.router,
         routes_transfers.router,
         routes_agent.router,
+        routes_agent_tasks.router,
         routes_ops.router,
         routes_compat.router,
         routes_career.router,
         routes_decision.router,
+        routes_decisions.router,
         routes_transfer_intel.router,
         routes_transfer_events.router,
         routes_transfer_history.router,
@@ -246,6 +251,15 @@ def create_app() -> FastAPI:
         resumed = background_scan.recover(SessionLocal)
         if resumed:
             logger.warning("检测到 %d 个未完成的后台任务，已按检查点恢复或安全停止", resumed)
+        # V3.3.3-01：重启后中断的 Agent 任务安全标记；等待确认的任务保留可恢复。
+        try:
+            from .agent_runtime import get_runtime
+
+            interrupted = get_runtime().recover()
+            if interrupted:
+                logger.warning("检测到 %d 个中断的 Agent 任务，已标记为失败", interrupted)
+        except Exception as exc:  # noqa: BLE001 - Runtime 不可用不能阻塞旧 Agent
+            logger.warning("Agent Runtime 恢复跳过：%s", exc)
         if not settings.api_token:
             logger.warning("SCOUTMIND_API_TOKEN 未配置：本地 API 无鉴权，只能监听 127.0.0.1")
 
@@ -302,6 +316,40 @@ def _install_frontend(app: FastAPI) -> None:
         return FileResponse(index)
 
 
+_READER_COMPATIBILITY_SEED = (
+    {
+        "app_id": "4530370",
+        "build_id": "26577676",
+        "plugin_version": "27.0.1+2503222",
+        "status": "candidate",
+        "notes": "Windows Preview 候选组合，需本机 probe 验证",
+        "verified_at": None,
+    },
+    {
+        "app_id": "4530370",
+        "build_id": "26620374",
+        "plugin_version": "27.1.0+2505117",
+        "status": "verified",
+        "notes": "已核对构建：CA/PA/身高/出生年/合同/俱乐部与游戏界面一致（见 verified-versions.json）",
+        "verified_at": datetime(2026, 11, 19, 5, 0),
+    },
+)
+
+
+def _sync_reader_compatibility(session) -> None:
+    """对齐已有兼容记录：旧版本把 26620374 存成 candidate，会让界面误报“版本不支持同步”。"""
+    existing = {(row.app_id, row.build_id): row for row in session.query(ReaderCompatibility).all()}
+    for entry in _READER_COMPATIBILITY_SEED:
+        row = existing.get((entry["app_id"], entry["build_id"]))
+        if row is None:
+            session.add(ReaderCompatibility(**entry))
+            continue
+        row.plugin_version = entry["plugin_version"]
+        row.status = entry["status"]
+        row.notes = entry["notes"]
+        row.verified_at = entry["verified_at"]
+
+
 def _seed_reference_rows() -> None:
     session = SessionLocal()
     try:
@@ -322,27 +370,7 @@ def _seed_reference_rows() -> None:
                     AlgorithmVersion(key="deal_model", version="1", description="转会总成本与投资效率"),
                 ]
             )
-        if session.query(ReaderCompatibility).count() == 0:
-            session.add_all(
-                [
-                    ReaderCompatibility(
-                        app_id="4530370",
-                        build_id="26577676",
-                        plugin_version="27.0.1+2503222",
-                        status="candidate",
-                        notes="Windows Preview 候选组合，需本机 probe 验证",
-                        verified_at=None,
-                    ),
-                    ReaderCompatibility(
-                        app_id="4530370",
-                        build_id="26620374",
-                        plugin_version="27.1.0+2505117",
-                        status="candidate",
-                        notes="本机实测观测（2026-11-18），未配置扫描器、未 probe，读取器仍会拒绝",
-                        verified_at=None,
-                    ),
-                ]
-            )
+        _sync_reader_compatibility(session)
         session.commit()
     finally:
         session.close()

@@ -10,12 +10,15 @@ import argparse
 import json
 import logging
 import os
+import shutil
 import socket
+import sqlite3
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 APP_TITLE = "ScoutMind FM27"
@@ -71,18 +74,77 @@ def configure_environment(base: Path, resources: Path) -> None:
     )
     os.environ.setdefault("SCOUTMIND_FRONTEND_DIST", str(resources / "frontend" / "dist"))
     os.environ.setdefault("SCOUTMIND_HOST", "127.0.0.1")
+    os.environ.setdefault("SCOUTMIND_READER_PATH", str(resources / "live-reader" / "ScoutMind.LiveReader.exe"))
     if not is_frozen():
         sys.path.insert(0, str(resources / "backend"))
 
 
-def upgrade_database(resources: Path, logger: logging.Logger) -> None:
+def _database_revision(db_path: Path) -> str | None:
+    """已建库时返回 Alembic 版本号；没有库或没有版本表时返回 None。"""
+    if not db_path.exists():
+        return None
+    try:
+        with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as conn:
+            row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+            return str(row[0]) if row else None
+    except sqlite3.Error:
+        # 旧库/损坏库都按“需要迁移”处理，迁移前的备份会保护原始文件。
+        return None
+
+
+def backup_database(db_path: Path, logger: logging.Logger, keep: int = 5) -> Path | None:
+    """迁移前备份 SQLite：升级失败时原始数据库仍可恢复；只保留最近 ``keep`` 份。"""
+    if not db_path.exists():
+        return None
+    backups = db_path.parent / "backups"
+    backups.mkdir(parents=True, exist_ok=True)
+    target = backups / f"scoutmind-{datetime.now():%Y%m%d-%H%M%S}.db"
+    shutil.copy2(db_path, target)
+    for stale in sorted(backups.glob("scoutmind-*.db"))[:-keep]:
+        stale.unlink(missing_ok=True)
+    logger.info("迁移前已备份数据库：%s", target)
+    return target
+
+
+def _sqlite_path(fallback: Path) -> Path:
+    """实际数据库路径：优先跟随 SCOUTMIND_DATABASE_URL（桌面端与测试环境可能不同）。"""
+    url = os.environ.get("SCOUTMIND_DATABASE_URL", "")
+    prefix = "sqlite:///"
+    if url.startswith(prefix):
+        raw = url[len(prefix) :]
+        if raw and not raw.startswith(":memory:"):
+            return Path(raw)
+    return fallback
+
+
+def upgrade_database(resources: Path, data_dir: Path, logger: logging.Logger) -> None:
     from alembic import command
     from alembic.config import Config
+    from alembic.script import ScriptDirectory
 
     config = Config(str(resources / "backend" / "alembic.ini"))
     config.set_main_option("script_location", str(resources / "backend" / "alembic"))
-    logger.info("执行数据库迁移")
-    command.upgrade(config, "head")
+
+    db_path = _sqlite_path(data_dir / "scoutmind.db")
+    target = ScriptDirectory.from_config(config).get_current_head()
+    current = _database_revision(db_path)
+    if current == target:
+        logger.info("数据库已是最新版本 %s，跳过迁移", target)
+        return
+
+    logger.info("执行数据库迁移：%s → %s", current or "空库", target)
+    backup = backup_database(db_path, logger)
+    try:
+        command.upgrade(config, "head")
+    except Exception:
+        logger.exception("数据库迁移失败")
+        if backup is not None:
+            logger.error("原始数据库未删除，备份位于：%s；可用备份覆盖 scoutmind.db 回滚", backup)
+        raise RuntimeError(
+            "数据库迁移失败，已保留原始数据库"
+            + (f"（备份：{backup}）" if backup else "")
+            + "。请查看 logs/desktop.log。"
+        )
 
 
 def free_port() -> int:
@@ -224,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
             open_window(f"http://127.0.0.1:{existing['port']}", logger)
             return 0
 
-        upgrade_database(resources, logger)
+        upgrade_database(resources, base / "data", logger)
         # alembic 的 fileConfig 会重置日志配置，这里重新挂回文件日志
         logger = setup_logging(base)
         port = args.port or free_port()

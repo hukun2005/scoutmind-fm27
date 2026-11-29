@@ -76,6 +76,23 @@ def test_multipart_upload_over_limit_is_rejected(monkeypatch: pytest.MonkeyPatch
     assert response.json()["error"]["code"] == "payload_too_large"
 
 
+def test_multipart_file_uses_import_limit_not_text_field_limit() -> None:
+    """真实扫描报文约 90 MB：multipart 文件上限必须是 max_import_bytes，而不是文本字段的 1 MB。"""
+    import io
+
+    payload = b"x" * (2 * 1024 * 1024)
+
+    class _Upload:
+        def __init__(self, data: bytes) -> None:
+            self._buffer = io.BytesIO(data)
+
+        async def read(self, size: int) -> bytes:
+            return self._buffer.read(size)
+
+    data = asyncio.run(uploads.read_upload_limited(_Upload(payload)))
+    assert len(data) == len(payload)
+
+
 def test_multipart_too_many_fields_is_rejected(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "max_multipart_fields", 2)
     data = {"a": "1", "b": "2", "c": "3"}
