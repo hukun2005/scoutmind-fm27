@@ -20,7 +20,9 @@
 
 ### 测试
 
-- 新增 `backend/tests/test_v431_identity_and_diagnostics.py` 13 项；相关回归 24 项通过。
+- 新增 `backend/tests/test_v431_identity_and_diagnostics.py` 17 项；相关回归 63 项通过；全量 973 项（970 passed / 3 skipped / 0 failed）。
+- **状态机修复**：`CHANGED` 作为正式状态返回；旧俱乐部证据不再串入新任期；手动来源正确记为 `manual`；
+  切换信号不再被 `manager_identified` 覆盖；俱乐部 UID 字符串比较；俱乐部一致性纳入冲突判定。
 - 前端 `npm run build` 与 `vue-tsc --noEmit` 通过。
 - 真实 FM27 经理读取、真实 A/B/A、Playwright、真实界面中文名抽查：`BLOCKED` / `NOT_RUN`。
 

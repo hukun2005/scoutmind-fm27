@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.clubs import ClubResolver
 from app.localization import resolve_player_name_info
@@ -25,6 +25,7 @@ from app.services.squad_diagnostics import (
     diagnosis_history,
     latest_diagnostic,
 )
+from app.utils import utcnow
 from tests.helpers import club_row, import_document, player_row, scan_document
 
 CLUBS = [
@@ -193,6 +194,83 @@ def test_career_api_includes_identity_state(client, db, save: FmSave) -> None:
     body = client.get("/api/v1/squad/career").json()
     assert body["identity"]["state"] == IDENTITY_UNAVAILABLE
     assert body["identity"]["transition"] in {"UNCHANGED", IDENTITY_CHANGED}
+
+
+def test_manual_manager_source_is_recorded_as_manual(db, save: FmSave) -> None:
+    _import(db, save, [player_row("P1", "Zhang Wei")])
+    result = sync_career(db, save.id, trigger="manual", manager_name="Alex Chen")
+    assert result["spell"]["source"] == "manual"
+    state = manager_identity_state(db, save.id)
+    assert state["state"] == IDENTITY_PENDING
+    assert state["evidence"]["spell_source"] == "manual"
+
+
+def test_stale_evidence_is_not_carried_to_the_new_club(db, save: FmSave) -> None:
+    _import(db, save, [player_row("P1", "Zhang Wei")])
+    c1 = _club(db, save, "Northbridge United")
+    c2 = _club(db, save, "Kingsport City")
+    db.add(
+        SaveEvidence(
+            save_identity_id=1,
+            fm_save_id=save.id,
+            evidence_type="reader_identity",
+            evidence_source="reader",
+            evidence_hash="v431-old-club-manager",
+            confidence="high",
+            observed_at=utcnow() - timedelta(minutes=5),
+            metadata_json=json.dumps(
+                {"detail": {"manager_name": "Old Club Boss", "club_uid": c1.uid}},
+                ensure_ascii=False,
+            ),
+        )
+    )
+    db.commit()
+
+    ClubResolver(db, save.id).set_user_club(c2.id, source="manual")
+    db.commit()
+    result = sync_career_with_context(db, save.id, trigger="club_switch", source="manual")
+
+    assert result["action"] == "switched"
+    assert result["spell"]["manager_name"] is None, "旧俱乐部经理不能继承到新俱乐部"
+    state = result["identity"]
+    assert state["state"] == IDENTITY_CHANGED
+    assert state["transition"] == IDENTITY_CHANGED
+    assert state["manager"]["name"] is None
+    assert state["manager"]["verified"] is False
+
+
+def test_fresh_evidence_after_switch_verifies_new_club(db, save: FmSave) -> None:
+    _import(db, save, [player_row("P1", "Zhang Wei")])
+    c2 = _club(db, save, "Kingsport City")
+    ClubResolver(db, save.id).set_user_club(c2.id, source="manual")
+    db.commit()
+    sync_career_with_context(db, save.id, trigger="club_switch", source="manual")
+
+    db.add(
+        SaveEvidence(
+            save_identity_id=1,
+            fm_save_id=save.id,
+            evidence_type="reader_identity",
+            evidence_source="reader",
+            evidence_hash="v431-new-club-manager",
+            confidence="high",
+            observed_at=utcnow() + timedelta(seconds=5),
+            metadata_json=json.dumps(
+                {"detail": {"manager_name": "New Club Boss", "club_uid": c2.uid}},
+                ensure_ascii=False,
+            ),
+        )
+    )
+    db.commit()
+
+    updated = sync_career(db, save.id, trigger="import")
+    assert updated["action"] == "manager_updated"
+    state = manager_identity_state(db, save.id)
+    assert state["state"] == IDENTITY_VERIFIED
+    assert state["manager"]["name"] == "New Club Boss"
+    # 切换信号不能因为追加 manager_identified 事件而丢失。
+    assert state["transition"] == IDENTITY_CHANGED
+    assert state["switched"] is True
 
 
 # -- 俱乐部切换上下文 ---------------------------------------------------------------------------------------------

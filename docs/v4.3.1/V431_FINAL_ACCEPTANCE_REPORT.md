@@ -19,7 +19,7 @@ V4.3.1 的**可验证部分已完成**：真实游戏数据中文名接入、身
 | Phase 3 | 俱乐部切换与任期历史 | PASS（自动化）/ BLOCKED（真实 A/B/A） | A→B→A 三段区间、切换自动重建诊断 |
 | Phase 4 | 持续阵容诊断 | PASS（合同/工资/能力/位置/战术）/ PARTIAL（伤病） | `squad-diagnostics-2` 内容指纹 |
 | Phase 5 | AI 总监前端 | PASS（构建）/ NOT_RUN（浏览器） | `npm run build` + `vue-tsc --noEmit` 通过 |
-| Phase 6 | 回归、真实数据、文档 | PASS（自动化）/ PARTIAL（真实环境项） | 全量 962 passed、3 skipped、0 failed |
+| Phase 6 | 回归、真实数据、文档 | PASS（自动化）/ PARTIAL（真实环境项） | 全量 973 项：970 passed、3 skipped、0 failed |
 
 ## 三、真实数据验收（原库只读，写操作仅在副本）
 
@@ -79,9 +79,9 @@ V4.3.1 的**可验证部分已完成**：真实游戏数据中文名接入、身
 | 项目 | 结果 |
 | --- | --- |
 | 基线（改动前，`24d9372` + V4.3） | 951 collected / 948 passed / 3 skipped |
-| 新增测试 | `test_v431_identity_and_diagnostics.py` 14 passed（含战术变更） |
-| 相关回归 | `test_v43_manager_career.py`、`test_v43_diagnostics.py`、`test_v429_player_name_zh.py`、迁移往返 24 passed |
-| 全量 V4.3.1（重跑） | **965 collected / 962 passed / 3 skipped / 0 failed**（退出码 0） |
+| 新增测试 | `test_v431_identity_and_diagnostics.py` 17 passed（含状态机修复）；`test_v429_player_name_zh.py` 5 passed |
+| 相关回归 | `test_v43_manager_career.py`、`test_v43_diagnostics.py`、迁移往返等 63 passed |
+| 全量 V4.3.1（状态机修复后） | **973 collected / 970 passed / 3 skipped / 0 failed**（退出码 0） |
 | 前端构建 | `npm run build` PASS |
 | 前端类型检查 | `vue-tsc --noEmit` PASS |
 | Playwright | NOT_RUN |

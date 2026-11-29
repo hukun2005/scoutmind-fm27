@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -49,30 +49,63 @@ def _season_of(game_date: str | None) -> str | None:
     return f"{year}/{str(year + 1)[-2:]}" if month >= 7 else f"{year - 1}/{str(year)[-2:]}"
 
 
-def resolve_manager_from_evidence(session: Session, save_id: int) -> dict[str, Any]:
-    """从已有存档身份证据读取经理名；只认 Reader 明确上报的字段，绝不推断。"""
-    row = session.scalar(
+def resolve_manager_from_evidence(
+    session: Session,
+    save_id: int,
+    *,
+    not_before: datetime | None = None,
+    club_uid: int | str | None = None,
+) -> dict[str, Any]:
+    """从已有存档身份证据读取经理名；只认 Reader 明确上报的字段，绝不推断。
+
+    ``not_before`` 与 ``club_uid`` 用于把证据限定在当前任期：俱乐部切换后，
+    切换前的旧证据不能用来证明新俱乐部的经理，否则会把前任经理错误归到新球队。
+    """
+    rows = session.scalars(
         select(SaveEvidence)
         .where(SaveEvidence.fm_save_id == save_id)
         .order_by(SaveEvidence.observed_at.desc(), SaveEvidence.id.desc())
-        .limit(1)
-    )
-    if row is not None:
+        .limit(20)
+    ).all()
+    for row in rows:
+        if not_before is not None and row.observed_at is not None and row.observed_at < not_before:
+            continue
         try:
             detail = json.loads(row.metadata_json or "{}").get("detail") or {}
         except json.JSONDecodeError:
             detail = {}
-        if isinstance(detail, dict):
-            for key in ("manager_name", "manager", "human_manager"):
-                value = detail.get(key)
-                if isinstance(value, str) and value.strip():
-                    return {
-                        "status": MANAGER_KNOWN,
-                        "name": value.strip(),
-                        "source": f"save_evidence:{row.evidence_type}",
-                        "confidence": "low",
-                    }
-    return {"status": MANAGER_UNKNOWN, "name": None, "source": "not_available", "confidence": "none"}
+        if not isinstance(detail, dict):
+            continue
+        if club_uid is not None:
+            evidence_club = next(
+                (
+                    detail.get(key)
+                    for key in ("club_uid", "user_club_uid", "club_id", "user_club_id")
+                    if detail.get(key) is not None
+                ),
+                None,
+            )
+            if evidence_club is not None:
+                # 俱乐部 UID 在不同来源可能是数字或字符串（如 "C2"），统一按字符串比较。
+                if str(evidence_club).strip().casefold() != str(club_uid).strip().casefold():
+                    continue
+        for key in ("manager_name", "manager", "human_manager"):
+            value = detail.get(key)
+            if isinstance(value, str) and value.strip():
+                return {
+                    "status": MANAGER_KNOWN,
+                    "name": value.strip(),
+                    "source": f"save_evidence:{row.evidence_type}",
+                    "confidence": "low",
+                    "observed_at": iso(row.observed_at),
+                }
+    return {
+        "status": MANAGER_UNKNOWN,
+        "name": None,
+        "source": "not_available",
+        "confidence": "none",
+        "observed_at": None,
+    }
 
 
 def _current_spell_row(session: Session, save_id: int) -> ManagerCareerSpell | None:
@@ -172,7 +205,14 @@ def sync_career(
     club = _club_snapshot(session, save_id)
     game_date = _game_date(session, save_id)
     now = utcnow()
-    source_value = source or ("manual" if trigger == "club_switch" else "import")
+    current = _current_spell_row(session, save_id)
+
+    if source:
+        source_value = source
+    elif manager_name is not UNSET or trigger == "manual":
+        source_value = "manual"
+    else:
+        source_value = "import"
     if source_value not in SPELL_SOURCES:
         source_value = "import"
 
@@ -189,8 +229,20 @@ def sync_career(
             if name
             else {"status": MANAGER_UNKNOWN, "name": None, "source": "manual", "confidence": "none"}
         )
+    elif current is not None:
+        # 同一任期内，只接受当前区间开始之后、且俱乐部匹配的 Reader 证据，
+        # 这样经理在任期内变化时可以更新，旧俱乐部的证据不会串到新任期。
+        reader = resolve_manager_from_evidence(
+            session,
+            save_id,
+            not_before=current.start_observed_at,
+            club_uid=current.club_uid,
+        )
+        if reader["status"] == MANAGER_KNOWN:
+            manager = reader
+    if source_value == "import" and str(manager.get("source") or "").startswith("save_evidence"):
+        source_value = "reader"
 
-    current = _current_spell_row(session, save_id)
     if club is None:
         if current is not None:
             current.is_current = False
@@ -214,6 +266,11 @@ def sync_career(
 
     if current is None or current.club_id != club["club_id"]:
         previous = _serialize(current) if current is not None else None
+        if previous is not None and manager_name is UNSET:
+            # 俱乐部切换：旧任期/旧证据不能证明新俱乐部的经理，必须重新读取。
+            manager = resolve_manager_from_evidence(session, save_id, not_before=now)
+            if source_value == "reader":
+                source_value = "import"
         if current is not None:
             current.is_current = False
             current.end_observed_at = now
@@ -242,6 +299,7 @@ def sync_career(
                             "event": "opened",
                             "trigger": trigger,
                             "club_source": club["source"],
+                            "previous_club_id": previous.get("club_id") if previous else None,
                             "at": iso(now),
                         }
                     ]
@@ -268,6 +326,10 @@ def sync_career(
         current.manager_name = manager["name"]
         current.manager_status = MANAGER_KNOWN
         current.confidence = str(manager.get("confidence") or "low")
+        if manager.get("source") == "manual":
+            current.source = "manual"
+        elif str(manager.get("source") or "").startswith("save_evidence"):
+            current.source = "reader"
         _append_evidence(current, {"event": "manager_identified", "source": manager.get("source"), "trigger": trigger})
         session.commit()
         session.refresh(current)
@@ -311,9 +373,8 @@ def manager_identity_state(session: Session, save_id: int) -> dict[str, Any]:
     ``UNAVAILABLE``；区间记录与最新证据经理名不同为 ``CONFLICT``。
     ``transition=CHANGED`` 表示当前区间由俱乐部切换开启，用于前端提示，不代替身份证据。
     """
-    manager = resolve_manager_identity(session, save_id)
-    reader = resolve_manager_from_evidence(session, save_id)
-    spell = current_spell(session, save_id)
+    row = _current_spell_row(session, save_id)
+    spell = _serialize(row) if row is not None else None
     club = _club_snapshot(session, save_id)
     clock = game_clock.resolve(session, save_id)
     game_date = None if clock.is_fallback else clock.game_date.isoformat()
@@ -325,46 +386,91 @@ def manager_identity_state(session: Session, save_id: int) -> dict[str, Any]:
         )
         or 0
     )
+
     evidence = (spell or {}).get("evidence") or {}
     events = evidence.get("events") if isinstance(evidence, dict) else []
     events = events if isinstance(events, list) else []
-    last_event = events[-1] if events else {}
-    transition = (
-        IDENTITY_CHANGED
-        if last_event.get("event") == "opened" and last_event.get("trigger") == "club_switch"
-        else "UNCHANGED"
+    opened = next(
+        (event for event in events if isinstance(event, dict) and event.get("event") == "opened"),
+        {},
     )
+    # 只要当前区间是由俱乐部切换开启的，就持续标记为“已变化”，
+    # 不能在追加 manager_identified 事件后丢失该信号。
+    switched = bool(opened.get("previous_club_id") is not None or opened.get("trigger") == "club_switch")
+    transition = IDENTITY_CHANGED if switched else "UNCHANGED"
 
-    source = str(manager.get("source") or (spell or {}).get("source") or "not_available")
+    # 切换后的任期只承认切换之后产生、且俱乐部匹配的证据；手动确认的任期也只承认
+    # 确认之后的证据（避免更早的旧证据把人工确认“洗成”自动验证）；初始自动任期允许已有证据。
+    manual_spell = spell is not None and spell.get("source") == "manual"
+    reader = resolve_manager_from_evidence(
+        session,
+        save_id,
+        not_before=row.start_observed_at if (row is not None and (switched or manual_spell)) else None,
+        club_uid=row.club_uid if row is not None else None,
+    )
+    if spell is not None and spell.get("manager_status") == MANAGER_KNOWN and spell.get("manager_name"):
+        manager = {
+            "status": MANAGER_KNOWN,
+            "name": spell["manager_name"],
+            "source": f"career_spell:{spell['id']}",
+            "confidence": spell.get("confidence"),
+            "observed_at": spell.get("start_observed_at"),
+        }
+    elif reader["status"] == MANAGER_KNOWN:
+        manager = reader
+    else:
+        manager = {
+            "status": MANAGER_UNKNOWN,
+            "name": None,
+            "source": "not_available",
+            "confidence": "none",
+            "observed_at": None,
+        }
     manager_verified = (
         manager["status"] == MANAGER_KNOWN
         and reader["status"] == MANAGER_KNOWN
         and bool(reader.get("name"))
-        and reader.get("name") == manager.get("name")
+        and str(reader["name"]).casefold() == str(manager.get("name")).casefold()
     )
+
     conflicts: list[str] = []
     if (
         spell is not None
         and spell.get("manager_name")
         and reader["status"] == MANAGER_KNOWN
         and reader.get("name")
-        and reader["name"] != spell["manager_name"]
+        and str(reader["name"]).casefold() != str(spell["manager_name"]).casefold()
     ):
         conflicts.append("区间经理名与 Reader 最新证据不一致")
+    if spell is not None and club is not None and spell.get("club_id") != club.get("club_id"):
+        conflicts.append("当前任期俱乐部与存档任教俱乐部不一致")
 
-    if manager["status"] != MANAGER_KNOWN:
-        state = IDENTITY_UNAVAILABLE
-    elif conflicts:
+    if conflicts:
         state = IDENTITY_CONFLICT
+    elif switched and not manager_verified:
+        state = IDENTITY_CHANGED
+    elif manager["status"] != MANAGER_KNOWN:
+        state = IDENTITY_UNAVAILABLE
     elif club is None or not manager_verified:
         state = IDENTITY_PENDING
     else:
         state = IDENTITY_VERIFIED
 
+    blocked_reasons: list[str] = []
+    if state == IDENTITY_CONFLICT:
+        blocked_reasons = ["检测到相互冲突的经理/俱乐部证据，禁止自动切换与自动归因"]
+    elif state == IDENTITY_CHANGED:
+        blocked_reasons = ["已检测到执教俱乐部变化，新俱乐部身份尚未验证"]
+    elif state == IDENTITY_UNAVAILABLE:
+        blocked_reasons = ["Reader 未提供可靠的经理身份，涉及经理的结论标记为数据缺失"]
+    elif state == IDENTITY_PENDING:
+        blocked_reasons = ["经理身份尚未验证，请确认后继续"]
+
     return {
         "save_id": save_id,
         "state": state,
         "transition": transition,
+        "switched": switched,
         "manager": {
             "name": manager.get("name"),
             "status": manager["status"],
@@ -379,13 +485,14 @@ def manager_identity_state(session: Session, save_id: int) -> dict[str, Any]:
         "career_spell_id": (spell or {}).get("id"),
         "spell_count": spell_count,
         "observed_at": iso(utcnow()),
-        "evidence": {"source": source, "last_event": last_event},
+        "evidence": {
+            "source": reader.get("source"),
+            "spell_source": (spell or {}).get("source"),
+            "reader_observed_at": reader.get("observed_at"),
+            "last_event": events[-1] if events else {},
+        },
         "conflicts": conflicts,
-        "blocked_reasons": (
-            []
-            if state == IDENTITY_VERIFIED
-            else ["身份未达到 VERIFIED，不自动切换俱乐部，也不把结果当作自动识别"]
-        ),
+        "blocked_reasons": blocked_reasons,
     }
 
 
@@ -416,8 +523,10 @@ def sync_career_with_context(
 
 def career_status(session: Session, save_id: int) -> dict[str, Any]:
     """用户可见的「当前经理/俱乐部 + 是否可归因」。"""
+    identity = manager_identity_state(session, save_id)
     spell = current_spell(session, save_id)
-    manager = resolve_manager_identity(session, save_id)
+    # 使用状态机作用域内的经理身份，避免俱乐部切换后回退到旧俱乐部的 Reader 证据。
+    manager = identity["manager"]
     spell_count = int(
         session.scalar(
             select(func.count())
@@ -428,8 +537,13 @@ def career_status(session: Session, save_id: int) -> dict[str, Any]:
     )
     blocked: list[dict[str, Any]] = []
     warnings: list[str] = []
+    club = identity.get("club")
     if spell is None:
-        warnings.append("执教俱乐部未确认，尚未建立经理任期")
+        # 俱乐部已识别但经理身份未验证时，不能笼统说“俱乐部未确认”。
+        if club is not None:
+            warnings.append("已识别执教俱乐部，但尚未建立经理任期（经理身份未验证）")
+        else:
+            warnings.append("执教俱乐部未确认，尚未建立经理任期")
     if manager["status"] != MANAGER_KNOWN:
         blocked.append(
             {
@@ -440,7 +554,7 @@ def career_status(session: Session, save_id: int) -> dict[str, Any]:
         warnings.append("经理身份未知：只使用俱乐部与阵容证据，不做经理归因")
     return {
         "save_id": save_id,
-        "club_status": "resolved" if spell is not None else "unresolved",
+        "club_status": "resolved" if club is not None else "unresolved",
         "manager": manager,
         "manager_verdict": "resolved" if manager["status"] == MANAGER_KNOWN else "blocked",
         "current_spell": spell,
