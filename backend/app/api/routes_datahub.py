@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..datahub import AutomaticDataImportEngine
+from ..datahub import AutomaticDataImportEngine, live_scan
 from ..datahub.audit import list_repairs, repair_summary
 from ..datahub.detection import SUPPORTED_MAJOR, DetectionError
 from ..datahub.game_detection import detect_game
@@ -224,6 +224,29 @@ def data_hub_capabilities() -> dict[str, Any]:
         "auto_detection": True,
         "repair_levels": [1, 2, 3],
     }
+
+
+@router.post("/data-hub/live-scan", status_code=202, summary="一键扫描：调用本机读取器并自动导入")
+def start_live_scan(save: FmSave = Depends(get_active_save)) -> dict[str, Any]:
+    """桌面端「同步游戏数据」：后台运行读取器，扫描成功后自动导入当前存档。"""
+    if live_scan.reader_executable() is None:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "reader_not_found", "message": "未找到本机读取器，请重新安装完整安装包"},
+        )
+    outcome = live_scan.start(save.id)
+    if not outcome["started"]:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "scan_in_progress", "message": "已有扫描任务在进行中", "job": outcome["job"]},
+        )
+    return outcome["job"]
+
+
+@router.get("/data-hub/live-scan", summary="一键扫描进度")
+def live_scan_status() -> dict[str, Any]:
+    """前端轮询：idle / starting / scanning / importing / done / failed。"""
+    return live_scan.status()
 
 
 @router.post("/data-hub/import", status_code=201, summary="一键导入（自动识别 / 校验 / 修复 / 去重 / 验证）")

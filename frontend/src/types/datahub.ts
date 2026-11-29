@@ -10,6 +10,8 @@ export interface DataHubGame {
   detected: boolean
   pid: number | null
   version: string | null
+  /** Steam 构建号（`appmanifest` 的 `buildid`）；兼容性按它判断。 */
+  build_id?: string | null
   exe_path: string | null
   message: string | null
   /** `supported` | `unknown` | `unsupported` */
@@ -109,6 +111,10 @@ export interface DataHubCounts {
   repaired: number
   quarantined: number
   rejected: number
+  players?: number
+  snapshots?: number
+  clubs?: number
+  transfers?: number
 }
 
 /** 导入后自检结果。 */
@@ -151,4 +157,19 @@ export interface DataHubCapabilities {
   formats: Array<{ id: string; label: string }>
   auto_detection: boolean
   repair_levels: number[]
+}
+
+/** 一键扫描任务状态（`GET/POST /data-hub/live-scan`）。 */
+export interface LiveScanJob {
+  /** `idle` | `starting` | `scanning` | `importing` | `done` | `failed` */
+  state: string
+  stage: string
+  message: string | null
+  save_id: number | null
+  started_at: string | null
+  finished_at: string | null
+  status: string | null
+  elapsed_seconds?: number | null
+  dump_path?: string | null
+  counts?: DataHubCounts | null
 }

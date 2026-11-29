@@ -74,6 +74,7 @@ def configure_environment(base: Path, resources: Path) -> None:
     )
     os.environ.setdefault("SCOUTMIND_FRONTEND_DIST", str(resources / "frontend" / "dist"))
     os.environ.setdefault("SCOUTMIND_HOST", "127.0.0.1")
+    os.environ.setdefault("SCOUTMIND_READER_PATH", str(resources / "live-reader" / "ScoutMind.LiveReader.exe"))
     if not is_frozen():
         sys.path.insert(0, str(resources / "backend"))
 

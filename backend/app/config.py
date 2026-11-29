@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     # 发布包用：指向已构建的前端 dist 目录，由后端同端口托管（不需要 Node 运行时）。
     frontend_dist: str | None = None
 
+    # 一键扫描：本机读取器路径。桌面端启动时显式注入，未注入时按打包/仓库结构自动探测。
+    reader_path: str | None = None
+
     api_token: str | None = None
     cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8000"
 

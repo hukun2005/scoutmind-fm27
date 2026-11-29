@@ -1,11 +1,11 @@
 /** 数据与诊断：扫描上传、导入历史、覆盖度、兼容性与真实数据获取说明。 */
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import type { UploadRequestOptions } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
-import { getDataHubStatus, importDataFile } from '../api/datahub'
+import { getDataHubStatus, getLiveScanStatus, importDataFile, startLiveScan } from '../api/datahub'
 import { getCompatibility, getOverview } from '../api/analytics'
 import { listImports, uploadScan } from '../api/imports'
 import { getFmscoutAdapter, importFmscoutDump, previewFmscoutDump } from '../api/fmscout'
@@ -34,7 +34,7 @@ import type {
   FmscoutSamplePlayer,
 } from '../types/fmscout'
 import type { ValidationResponse } from '../types/status'
-import type { DataHubImportResponse, DataHubStatus } from '../types/datahub'
+import type { DataHubImportResponse, DataHubStatus, LiveScanJob } from '../types/datahub'
 import type { SaveSummary } from '../types/bootstrap'
 import type { TableColumn } from '../types/table'
 import type { InsightItem, StatItem } from '../types/ui'
@@ -63,6 +63,23 @@ const hubStageCursor = ref(0)
 const hubFileInput = ref<HTMLInputElement | null>(null)
 const devOpen = ref<string[]>([])
 let hubStageTimer: ReturnType<typeof setInterval> | null = null
+
+// ---------- D-03：一键扫描（后端调用本机读取器并自动导入） ----------
+const liveScan = ref<LiveScanJob | null>(null)
+const liveScanStarting = ref(false)
+let liveScanTimer: ReturnType<typeof setInterval> | null = null
+
+const liveScanning = computed<boolean>(
+  () => liveScan.value !== null && ['starting', 'scanning', 'importing'].includes(liveScan.value.state),
+)
+const liveScanLabel = computed<string>(() => {
+  if (liveScanStarting.value) return '正在启动'
+  const job = liveScan.value
+  if (!job || job.state === 'idle') return '同步游戏数据'
+  if (job.state === 'done') return '同步完成'
+  if (job.state === 'failed') return '重新同步'
+  return job.stage || '正在扫描'
+})
 
 const HUB_STAGES = [
   '正在识别数据',
@@ -175,8 +192,8 @@ async function runHubImport(file: File): Promise<void> {
   }
 }
 
-/** "同步游戏数据": honest connection check; the reader performs the actual scan. */
-function runHubSync(): void {
+/** "同步游戏数据": 后端调用本机读取器扫描，成功后自动导入。 */
+async function runHubSync(): Promise<void> {
   const status = hub.value
   if (!status) {
     ElMessage.warning('正在读取游戏状态，请稍候再试')
@@ -195,10 +212,67 @@ function runHubSync(): void {
     ElMessage.error(status.save.message || '当前存档不能安全同步')
     return
   }
-  ElMessage.success('已连接到 FM27。读取器完成扫描后会自动导入，也可以直接点「导入数据」选择扫描文件')
+  if (liveScanning.value) return
+  liveScanStarting.value = true
+  try {
+    liveScan.value = await startLiveScan()
+    ElMessage.success('已启动扫描：读取器会先读取游戏内存，完成后自动导入')
+    startLiveScanPolling()
+  } catch (caught) {
+    const error = asApiError(caught)
+    ElMessage.error(error.message || '无法启动扫描')
+  } finally {
+    liveScanStarting.value = false
+  }
 }
 
+function startLiveScanPolling(): void {
+  if (liveScanTimer) return
+  liveScanTimer = setInterval(() => {
+    void pollLiveScan()
+  }, 2000)
+}
+
+function stopLiveScanPolling(): void {
+  if (liveScanTimer) {
+    clearInterval(liveScanTimer)
+    liveScanTimer = null
+  }
+}
+
+async function pollLiveScan(): Promise<void> {
+  try {
+    const job = await getLiveScanStatus()
+    liveScan.value = job
+    if (job.state === 'done') {
+      stopLiveScanPolling()
+      const players = job.counts?.players ?? 0
+      ElMessage.success(`扫描与导入完成：${formatInt(players)} 名球员`)
+      await Promise.all([loadHubStatus(), loadDataset(), loadDataHealth(), session.load()])
+    } else if (job.state === 'failed') {
+      stopLiveScanPolling()
+      ElMessage.error(job.message || '扫描失败')
+    }
+  } catch {
+    stopLiveScanPolling()
+  }
+}
+
+/** 页面重新进入时恢复仍在运行的任务，避免重复点击。 */
+async function initLiveScan(): Promise<void> {
+  try {
+    const job = await getLiveScanStatus()
+    liveScan.value = job
+    if (['starting', 'scanning', 'importing'].includes(job.state)) startLiveScanPolling()
+  } catch {
+    liveScan.value = null
+  }
+}
+
+onUnmounted(stopLiveScanPolling)
+
 void loadHubStatus()
+void initLiveScan()
 
 // ---------- V3.3.2-07 数据健康卡片：概览、检查与安全修复 ----------
 
@@ -907,11 +981,23 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
             </div>
           </dl>
           <el-alert v-if="hub.save.message" type="warning" :closable="false" show-icon :title="hub.save.message" />
-          <el-button type="primary" :disabled="!hub.save.can_sync" :loading="hubLoading" @click="runHubSync">
-            同步游戏数据
+          <el-button
+            type="primary"
+            :disabled="!hub.save.can_sync || liveScanning"
+            :loading="liveScanStarting || liveScanning"
+            @click="runHubSync"
+          >
+            {{ liveScanLabel }}
           </el-button>
-          <p class="sm-text-2xs sm-text-faint">
-            同步使用本机读取器；如果当前安装包没有读取器，可以直接用右侧「导入数据」选择扫描文件。
+          <p v-if="liveScan && liveScan.state !== 'idle'" class="sm-text-2xs sm-text-faint">
+            {{ liveScan.stage }}
+            <span v-if="liveScan.state === 'importing' && liveScan.elapsed_seconds">
+              · 已用 {{ Math.round(liveScan.elapsed_seconds / 60) }} 分钟
+            </span>
+            <span v-else-if="liveScan.state === 'failed' && liveScan.message"> · {{ liveScan.message }}</span>
+          </p>
+          <p v-else class="sm-text-2xs sm-text-faint">
+            同步会用本机读取器扫描当前存档并自动导入；也可以点右侧「导入数据」手动选择扫描文件。
           </p>
         </template>
       </SectionCard>
