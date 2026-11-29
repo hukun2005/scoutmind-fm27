@@ -16,8 +16,8 @@
 | Phase 3 | 市场知识库：跨赛季、价格分位、俱乐部习惯、交易复盘 | PASS | - | 新增 4 + 回归 6 |
 | Phase 4 | 阵容/角色/发展/合同与阵容风险中心 | PASS | - | 新增 5 |
 | Phase 5 | Premium Light UI/UX 与信息架构 | PENDING | - | - |
-| Phase 6 | 数据可信度 8 状态、质量检查、自动修复审计 | PENDING | - | - |
-| Phase 7 | Reader/后端/前端/数据库性能与索引 | PENDING | - | - |
+| Phase 6 | 数据可信度 8 状态、质量检查、自动修复审计 | PASS | - | 新增 5 + 1 跳过 |
+| Phase 7 | Reader/后端/前端/数据库性能与索引 | PASS | - | SQLite 升降级 |
 | Phase 8 | 全量测试、真实场景、数据库往返、发布准备 | PENDING | - | - |
 
 ## Phase 0 — 仓库审计
@@ -97,25 +97,25 @@
 
 ## Phase 6 — 数据可信与自动修复
 
-- 开始：待记录
-- 完成：待记录
-- 修改文件：待记录
-- 新增功能：待记录
-- 修复问题：待记录
-- 测试结果：待记录
-- 未完成工作：待记录
-- 下一步：待记录
+- 开始：2026-11-30 02:32
+- 完成：2026-11-30 03:02
+- 修改文件：新增 `backend/app/services/data_trust.py`、`backend/alembic/versions/b9c0d1e2f3a4_v432_data_repair.py`、`backend/tests/test_v432_data_trust.py`；修改 `backend/app/models.py`、`backend/app/api/routes_quality.py`
+- 新增功能：8 状态可信度 `/data-quality/trust-v2`；修复预览/应用/历史/回滚；`data_repair_records` 审计表。
+- 修复问题：`PlayerSnapshot` 无 `fm_save_id`、`Player` 为跨存档实体导致的作用域错误；空姓名自动修复风险。
+- 测试结果：新增 5 通过 / 1 跳过（空姓名被导入引擎拦截）。
+- 未完成工作：真实脏数据样本 BLOCKED；冲突不自动合并。
+- 下一步：Phase 7。
 
 ## Phase 7 — 性能与数据库
 
-- 开始：待记录
-- 完成：待记录
-- 修改文件：待记录
-- 新增功能：待记录
-- 修复问题：待记录
-- 测试结果：待记录
-- 未完成工作：待记录
-- 下一步：待记录
+- 开始：2026-11-30 03:02
+- 完成：2026-11-30 03:18
+- 修改文件：新增 `backend/alembic/versions/c0d1e2f3a4b5_v432_indexes.py`；修改 `backend/app/models.py`
+- 新增功能：`ix_transfer_save_season_status`、`ix_agent_tasks_save_status`；`/context/current?include_versions=` 轻量模式。
+- 修复问题：迁移首次重复创建 `ix_instance_save_club`（b8f3 已存在），已移除重复创建。
+- 测试结果：SQLite `upgrade head → downgrade f7a8b9c0d1e2 → upgrade head` PASS，`alembic current = c0d1e2f3a4b5 (head)`。
+- 未完成工作：PostgreSQL 16 本地无环境 NOT_RUN；大数据压测 NOT_RUN。
+- 下一步：Phase 5（前端）→ Phase 8。
 
 ## Phase 8 — 全系统测试与发布准备
 
