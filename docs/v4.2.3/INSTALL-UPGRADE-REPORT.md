@@ -22,8 +22,8 @@
 | 项目 | 值 |
 |---|---|
 | 安装包 | `ScoutMind-FM27-Setup-x64.exe` |
-| 大小 | 160.9 MB（168,670,997 字节） |
-| SHA256 | `f03adc91d597481ca552551f05c60523b2c1c984359b07e336bb944b000cd7bb`（最终构建见第 6 节） |
+| 大小 | 160.9 MB（168,671,864 字节） |
+| SHA256 | `5381b4f9913a2ca315540387d42fe65978e356cdceb07e45e72b33c3b48eabbc` |
 | 签名 | **未签名**（`Get-AuthenticodeSignature` = NotSigned；无证书，构建脚本仅告警） |
 | 安装方式 | NSIS，`oneClick=false`、`perMachine=false`、可选择安装目录、创建桌面/开始菜单快捷方式 |
 | 卸载 | 保留用户数据（`deleteAppDataOnUninstall: false`） |
