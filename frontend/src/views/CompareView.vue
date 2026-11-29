@@ -5,14 +5,15 @@
  */
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
 import { getPlayer } from '../api/players'
 import { searchAll } from '../api/search'
 import ChartCard from '../components/ChartCard.vue'
-import EChart from '../components/EChart.vue'
+// 图表与 echarts 只在真正需要绘制时加载，页面框架先渲染。
+const EChart = defineAsyncComponent(() => import('../components/EChart.vue'))
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'

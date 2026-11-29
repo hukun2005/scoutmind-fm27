@@ -170,7 +170,7 @@ test('第一屏：规模、最快、停滞、重点关注与样本时间窗', as
   await expect(insight).toBeVisible()
   await expect(insight).toContainText('成长结论')
   await expect(insight).toContainText('覆盖与规模')
-  await expect(insight).toContainText('共 57 名球员至少有 2 个快照')
+  await expect(insight).toContainText('共 57 名球员在两个以上游戏日期有观测')
   await expect(insight).toContainText('2025-01-01 → 2026-09-01')
   await expect(insight).toContainText('成长最快')
   await expect(insight).toContainText('Marco Rossi')

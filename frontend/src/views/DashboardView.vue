@@ -7,7 +7,7 @@
  */
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { asApiError, type ApiError } from '../api/client'
 import { getOverview } from '../api/analytics'
@@ -21,7 +21,8 @@ import AppIcon from '../components/AppIcon.vue'
 import ChartCard from '../components/ChartCard.vue'
 import CoverageBar from '../components/CoverageBar.vue'
 import DataTable from '../components/DataTable.vue'
-import EChart from '../components/EChart.vue'
+// 首页先渲染简报与卡片，图表库在图表真正挂载时才下载。
+const EChart = defineAsyncComponent(() => import('../components/EChart.vue'))
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import KpiCard from '../components/KpiCard.vue'

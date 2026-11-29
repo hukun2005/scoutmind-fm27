@@ -3,7 +3,7 @@
  */
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
@@ -22,7 +22,7 @@ import ChartCard from '../components/ChartCard.vue'
 import ConfidenceTag from '../components/ConfidenceTag.vue'
 import AppTag from '../components/AppTag.vue'
 import DataTable from '../components/DataTable.vue'
-import EChart from '../components/EChart.vue'
+const EChart = defineAsyncComponent(() => import('../components/EChart.vue'))
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'

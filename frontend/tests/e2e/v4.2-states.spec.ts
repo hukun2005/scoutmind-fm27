@@ -84,7 +84,14 @@ test('状态 C · Insufficient：发展页说明快照要求、样本数与下�
   await mockApi(page, {
     '/api/v1/development/board': (route) =>
       route.fulfill({
-        json: { items: [], total: 0, min_age: 23, algorithm_version: 'test', note: '' },
+        json: {
+          items: [],
+          total: 0,
+          min_age: 23,
+          algorithm_version: 'test',
+          note: '',
+          empty_reason: { code: 'single_game_date', message: '全部快照都落在同一个游戏日期（2026-07-14）。' },
+        },
       }),
   })
 
@@ -92,7 +99,9 @@ test('状态 C · Insufficient：发展页说明快照要求、样本数与下�
   const state = page.locator('.empty-state')
   await expect(state).toContainText('还没有可分析的成长样本')
   await expect(state).toContainText('快照要求')
-  await expect(state).toContainText('同一球员至少 2 个时间点')
+  await expect(state).toContainText('同一球员至少 2 个游戏日期')
+  // 后端给出的真实原因必须显示，而不是通用文案。
+  await expect(state).toContainText('全部快照都落在同一个游戏日期')
   await expect(state).toContainText('下一步')
   await expect(page.getByRole('link', { name: '同步游戏数据' })).toBeVisible()
 })
