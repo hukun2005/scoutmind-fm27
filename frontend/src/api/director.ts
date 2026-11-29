@@ -1,6 +1,6 @@
 /** AI 足球总监 endpoints：工作台上下文与结构化分析。 */
 
-import type { DirectorAnswer, DirectorContext } from '../types/director'
+import type { DirectorAnswer, DirectorBrief, DirectorContext } from '../types/director'
 import { apiGet, apiPost } from './client'
 
 /**
@@ -25,4 +25,9 @@ export function askDirector(
     { question, instance_id: options.instanceId },
     { params: { save_id: options.saveId ?? undefined }, timeout: 180000 },
   )
+}
+
+/** `GET /director/brief` — 九段式结论；未知字段保持 unknown，不做前端补值。 */
+export function getDirectorBrief(saveId?: number | null): Promise<DirectorBrief> {
+  return apiGet<DirectorBrief>('/director/brief', { save_id: saveId ?? undefined })
 }

@@ -15,7 +15,7 @@
 | Phase 2 | 转会智能：需求、候选、七维评分、雷达、买卖租续 | PASS | - | 新增 6 + 回归 |
 | Phase 3 | 市场知识库：跨赛季、价格分位、俱乐部习惯、交易复盘 | PASS | - | 新增 4 + 回归 6 |
 | Phase 4 | 阵容/角色/发展/合同与阵容风险中心 | PASS | - | 新增 5 |
-| Phase 5 | Premium Light UI/UX 与信息架构 | PENDING | - | - |
+| Phase 5 | Premium Light UI/UX 与信息架构 | PASS | - | build + vue-tsc + 22 e2e |
 | Phase 6 | 数据可信度 8 状态、质量检查、自动修复审计 | PASS | - | 新增 5 + 1 跳过 |
 | Phase 7 | Reader/后端/前端/数据库性能与索引 | PASS | - | SQLite 升降级 |
 | Phase 8 | 全量测试、真实场景、数据库往返、发布准备 | PENDING | - | - |
@@ -86,14 +86,14 @@
 
 ## Phase 5 — UI/UX
 
-- 开始：待记录
-- 完成：待记录
-- 修改文件：待记录
-- 新增功能：待记录
-- 修复问题：待记录
-- 测试结果：待记录
-- 未完成工作：待记录
-- 下一步：待记录
+- 开始：2026-11-30 03:18
+- 完成：2026-11-30 03:50
+- 修改文件：新增 `frontend/src/components/DirectorBrief.vue`、`frontend/tests/e2e/v432-director-brief.spec.ts`；修改 `views/DirectorView.vue`、`views/DashboardView.vue`、`components/AgentTaskPanel.vue`、`types/{director,agentTask}.ts`、`api/director.ts`
+- 新增功能：九段式简报组件（证据折叠、置信度、gaps、空/错/加载态）；总监页接入；首页入口；`stale_context` 任务状态展示。
+- 修复问题：mock 环境 `/director/brief` 返回 `{}` 导致 `warnings.length` 渲染异常（已改为可选链）。
+- 测试结果：`npm run build` PASS；`vue-tsc` PASS；Playwright 相关 22 条 PASS（含新增九段式用例）。
+- 未完成工作：三档分辨率人工视觉走查 NOT_RUN；全页面翻新不在本轮范围。
+- 下一步：Phase 8。
 
 ## Phase 6 — 数据可信与自动修复
 

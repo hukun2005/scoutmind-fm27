@@ -10,13 +10,14 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import EmptyState from '../components/EmptyState.vue'
+import DirectorBrief from '../components/DirectorBrief.vue'
 import InsightPanel from '../components/InsightPanel.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PlayerName from '../components/PlayerName.vue'
 import StatStrip from '../components/StatStrip.vue'
 import { asApiError, type ApiError } from '../api/client'
-import { askDirector, getDirectorContext } from '../api/director'
+import { askDirector, getDirectorBrief, getDirectorContext } from '../api/director'
 import {
   getCareerContext,
   getSquadDiagnostics,
@@ -28,6 +29,7 @@ import { useCompareStore } from '../stores/compare'
 import { useSessionStore } from '../stores/session'
 import type {
   DirectorAnswer,
+  DirectorBrief as DirectorBriefData,
   DirectorContext,
   DirectorRecommendation,
   DirectorSection,
@@ -79,6 +81,10 @@ const contextError = ref<ApiError | null>(null)
 /** 经理/俱乐部身份状态与最近诊断；辅助信息加载失败不影响总监问答。 */
 const career = ref<CareerResponse | null>(null)
 const diagnosis = ref<SquadDiagnosticsResponse | null>(null)
+/** V4.3.2：九段式简报；失败不影响总监问答。 */
+const brief = ref<DirectorBriefData | null>(null)
+const briefLoading = ref(false)
+const briefError = ref<ApiError | null>(null)
 const question = ref('')
 const asking = ref(false)
 const error = ref<ApiError | null>(null)
@@ -204,13 +210,30 @@ const nextSteps = computed<string[]>(() => {
   return steps
 })
 
+async function loadBrief(): Promise<void> {
+  briefLoading.value = true
+  briefError.value = null
+  try {
+    brief.value = await getDirectorBrief(session.activeSaveId)
+  } catch (caught) {
+    briefError.value = asApiError(caught)
+  } finally {
+    briefLoading.value = false
+  }
+}
+
 async function loadAux(): Promise<void> {
-  const [careerResult, diagnosisResult] = await Promise.allSettled([
+  const [careerResult, diagnosisResult, briefResult] = await Promise.allSettled([
     getCareerContext(),
     getSquadDiagnostics(),
+    loadBrief(),
   ])
   if (careerResult.status === 'fulfilled') career.value = careerResult.value
   if (diagnosisResult.status === 'fulfilled') diagnosis.value = diagnosisResult.value
+  if (briefResult.status === 'rejected') {
+    // loadBrief 已把错误写入 briefError；这里只保证页面继续可用。
+    void briefResult
+  }
 }
 
 async function loadContext(): Promise<void> {
@@ -338,6 +361,13 @@ onMounted(() => {
       <span v-else-if="identity.state === 'UNAVAILABLE'">Reader 尚未提供可靠的经理身份，涉及经理的结论会标注为数据缺失。</span>
       <span v-else>检测到任职信息变化，但尚未获得可靠的俱乐部身份，请确认后继续。</span>
     </div>
+
+    <DirectorBrief
+      :brief="brief"
+      :loading="briefLoading"
+      :error="briefError"
+      @retry="loadBrief"
+    />
 
     <InsightPanel
       title="总监简报"
