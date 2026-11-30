@@ -156,10 +156,11 @@ def scan_document(
     transfers: list[dict] | None = None,
     clubs: list[dict] | None = None,
     source: str = "fm27_live_reader",
+    manager: dict | None = None,
 ) -> dict:
     """Build a complete scan document."""
     observed = when or datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
-    return {
+    document = {
         "schema_version": "1.0",
         "source": source,
         "reader_version": "0.1.0",
@@ -178,6 +179,9 @@ def scan_document(
         "players": players or [],
         "transfers": transfers or [],
     }
+    if manager is not None:
+        document["manager"] = manager
+    return document
 
 
 def ensure_save(db: Session) -> int:

@@ -111,6 +111,7 @@ MAPPED_FIELDS = (
     "attrs.InjuryProneness",
     "ownerClub / ownerTeamType / teamType",
     "transferTo / transferDate",
+    "manager",
 )
 
 #: Scan-protocol fields the dump has no source for, so every dependent feature reports them unavailable.
@@ -130,7 +131,6 @@ ABSENT_FIELDS = (
 IGNORED_FIELDS: dict[str, str] = {
     "staff": "教练与职员数据：ScoutMind 当前没有职员模型",
     "staffAttrs": "职员属性，不属于球员模型",
-    "manager": "存档主教练身份，仅用于确定「我的俱乐部」",
     "adaptability": "隐藏性格属性，ScoutMind 未建模",
     "ambition": "隐藏性格属性，ScoutMind 未建模",
     "controversy": "隐藏性格属性，ScoutMind 未建模",
@@ -354,6 +354,7 @@ def convert_document(
     report.scan_id = scan_id
 
     user_club_name = _text(meta.get("myClub")) or _text(meta.get("myClubName"))
+    manager_name = _text(meta.get("manager"))
     report.user_club = user_club_name
 
     clubs: dict[str, dict[str, Any]] = {}
@@ -526,6 +527,11 @@ def convert_document(
             "game_date": game_date.isoformat() if game_date else None,
             "user_club_uid": _club_uid(user_club_name) if user_club_name else None,
         },
+        "manager": (
+            {"name": manager_name, "source": "upstream_meta", "confidence": "low"}
+            if manager_name
+            else None
+        ),
         "coverage": {
             "players": True,
             "identity": bool(rows),

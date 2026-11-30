@@ -134,6 +134,22 @@ public sealed partial class UpstreamDumpMapper
             warnings.Add("上游没有提供主执教俱乐部（meta.myClub 为空）：需要在 ScoutMind 里手动指定本队。");
         }
 
+        var managerName = ReadString(meta, "manager");
+        JsonObject? manager = null;
+        if (!string.IsNullOrWhiteSpace(managerName))
+        {
+            manager = new JsonObject
+            {
+                ["name"] = managerName.Trim(),
+                ["source"] = "upstream_meta",
+                ["confidence"] = "low",
+            };
+        }
+        else
+        {
+            warnings.Add("上游没有提供经理名（meta.manager 为空）：经理身份保持未知。");
+        }
+
         var gameDate = ReadString(meta, "gameDate");
         var generated = ReadString(meta, "generated");
         var rowIndex = 0;
@@ -189,6 +205,11 @@ public sealed partial class UpstreamDumpMapper
             ["players"] = playerNodes,
             ["transfers"] = new JsonArray(),
         };
+
+        if (manager is not null)
+        {
+            payload["manager"] = manager;
+        }
 
         return new MappedPayload(
             payload.ToJsonString(new JsonSerializerOptions { WriteIndented = false }),

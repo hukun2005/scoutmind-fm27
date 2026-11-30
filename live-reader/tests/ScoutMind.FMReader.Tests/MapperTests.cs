@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ScoutMind.FMReader.Integration;
 
 namespace ScoutMind.FMReader.Tests;
@@ -28,6 +29,18 @@ internal static class MapperTests
             TestHarness.True(players.Count > 0, "应映射出球员");
             TestHarness.True(root.GetProperty("transfers").ValueKind == JsonValueKind.Array, "transfers 必须是数组");
             TestHarness.Equal(0, root.GetProperty("transfers").GetArrayLength(), "上游没有转会，必须是空数组");
+        });
+
+        harness.Run("协议：meta.manager 原样透传为低置信度经理证据", () =>
+        {
+            var node = JsonNode.Parse(dump)!;
+            node["meta"]!["manager"] = "kun hu";
+            var withManager = mapper.Map(node.ToJsonString(), Game, "0.1.0");
+            using var document = JsonDocument.Parse(withManager.Payload);
+            var manager = document.RootElement.GetProperty("manager");
+            TestHarness.Equal("kun hu", manager.GetProperty("name").GetString(), "经理名应原样透传");
+            TestHarness.Equal("upstream_meta", manager.GetProperty("source").GetString(), "证据来源");
+            TestHarness.Equal("low", manager.GetProperty("confidence").GetString(), "上游经理名不是验证结论");
         });
 
         harness.Run("协议：game.build 与插件版本来自读取器检测，不编造", () =>

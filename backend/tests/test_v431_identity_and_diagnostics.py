@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.clubs import ClubResolver
 from app.localization import resolve_player_name_info
-from app.models import Club, FmSave, SaveEvidence, TacticalProfile
+from app.models import Club, FmSave, SaveEvidence, SaveIdentity, TacticalProfile
 from app.services.manager_career import (
     IDENTITY_CHANGED,
     IDENTITY_CONFLICT,
@@ -164,6 +164,41 @@ def test_reader_evidence_promotes_identity_to_verified(db, save: FmSave) -> None
     sync_career(db, save.id, trigger="import")
     state = manager_identity_state(db, save.id)
     assert state["state"] == IDENTITY_VERIFIED
+    assert state["manager"]["verified"] is True
+
+
+def test_payload_manager_is_recorded_as_evidence_and_verifies(db, save: FmSave) -> None:
+    db.add(
+        SaveIdentity(
+            fm_save_id=save.id,
+            identity_fingerprint="v431-payload-manager-identity",
+            identity_kind="unresolved",
+            identity_status="unknown",
+        )
+    )
+    db.commit()
+    import_document(
+        db,
+        scan_document(
+            scan_id="v431-payload-manager",
+            clubs=CLUBS,
+            players=[player_row("P1", "Zhang Wei")],
+            manager={"name": "kun hu", "source": "upstream_meta", "confidence": "low"},
+        ),
+    )
+    db.commit()
+
+    evidence = (
+        db.query(SaveEvidence)
+        .filter(SaveEvidence.fm_save_id == save.id, SaveEvidence.evidence_type == "PAYLOAD_MANAGER")
+        .one()
+    )
+    assert json.loads(evidence.metadata_json)["detail"]["manager_name"] == "kun hu"
+    assert evidence.evidence_source == "payload"
+
+    state = manager_identity_state(db, save.id)
+    assert state["state"] == IDENTITY_VERIFIED
+    assert state["manager"]["name"] == "kun hu"
     assert state["manager"]["verified"] is True
 
 

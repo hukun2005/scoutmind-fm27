@@ -10,9 +10,10 @@ Guarantees that the API and tests rely on:
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
 from uuid import uuid4
@@ -37,6 +38,8 @@ from ..models import (
     PlayerInstance,
     PlayerSnapshot,
     PlayerStatistic,
+    SaveEvidence,
+    SaveIdentity,
     Transfer,
     TransferCandidate,
     TransferFeeComponent,
@@ -337,6 +340,12 @@ class ScanImporter:
             },
         )
         self.session.commit()
+        # 上游扫描里明确给出的经理名只作为低置信度证据落库；
+        # 是否升级为“已验证”仍由经理身份状态机判断，不在这里直接赋值。
+        try:
+            self._record_manager_evidence(save_id, payload, job)
+        except Exception:  # noqa: BLE001 - 经理证据是旁路能力
+            self.session.rollback()
         # V4.3 Phase 5：先同步经理任期（俱乐部未变则不新增区间），
         # 再刷新诊断，使诊断输入指纹与当前区间一致；两者失败都不影响导入结果。
         try:
@@ -587,6 +596,50 @@ class ScanImporter:
         )
         self.session.commit()
         cancellation.clear(job_id)
+
+    def _record_manager_evidence(self, save_id: int, payload: ScanPayload, job: ImportJob) -> None:
+        """把上游明确给出的经理名落成低置信度证据。
+
+        只有 ``payload.manager.name`` 存在时才写；不根据俱乐部、存档名或进程推断。
+        证据绑定到该存档当前的身份；没有身份行时跳过，绝不新建一个假身份。
+        """
+        manager = payload.manager
+        if manager is None or not manager.name.strip():
+            return
+        identity_id = job.save_identity_id
+        if identity_id is None:
+            identity = self.session.scalar(
+                select(SaveIdentity)
+                .where(SaveIdentity.fm_save_id == save_id)
+                .order_by(SaveIdentity.id.desc())
+            )
+            if identity is None:
+                return
+            identity_id = identity.id
+        observed_at = payload.scan.observed_at
+        if observed_at.tzinfo is not None:
+            observed_at = observed_at.astimezone(timezone.utc).replace(tzinfo=None)
+        detail: dict[str, object] = {"manager_name": manager.name.strip()}
+        if payload.scan.user_club_uid:
+            detail["user_club_uid"] = payload.scan.user_club_uid
+        confidence = manager.confidence if manager.confidence in {"high", "medium", "low", "none"} else "low"
+        self.session.add(
+            SaveEvidence(
+                save_identity_id=identity_id,
+                fm_save_id=save_id,
+                evidence_type="PAYLOAD_MANAGER",
+                evidence_source="payload",
+                evidence_hash=hashlib.sha256(
+                    f"manager:{manager.name.casefold()}:{payload.scan.scan_id}".encode("utf-8")
+                ).hexdigest(),
+                evidence_version=payload.reader_version,
+                confidence=confidence,
+                observed_at=observed_at,
+                session_id=job.save_session_id,
+                metadata_json=json.dumps({"detail": detail}, ensure_ascii=False),
+            )
+        )
+        self.session.commit()
 
     def _audit(self, job: ImportJob, event_type: str, summary: dict[str, object]) -> None:
         record_audit(

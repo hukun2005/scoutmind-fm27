@@ -510,6 +510,20 @@ class TransferRecord(BaseModel):
     fee_components: list[FeeComponentRecord] = Field(default_factory=list)
 
 
+class ScanManager(BaseModel):
+    """Manager identity reported by the reader or an upstream dump.
+
+    Only a name the source explicitly provided is accepted; nothing is inferred from the save
+    or the club. It becomes low-confidence evidence, never an automatic verification.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=128)
+    source: str | None = Field(default=None, max_length=40)
+    confidence: str | None = Field(default=None, max_length=16)
+
+
 class ScanPayload(BaseModel):
     """A complete scan document.
 
@@ -533,6 +547,7 @@ class ScanPayload(BaseModel):
     reader_version: str | None = None
     game: ScanGame = Field(default_factory=ScanGame)
     scan: ScanMeta
+    manager: ScanManager | None = None
     coverage: dict[str, Any] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
     clubs: list[dict[str, Any]] = Field(default_factory=list)

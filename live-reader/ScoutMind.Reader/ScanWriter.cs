@@ -94,7 +94,8 @@ public static class ScanEnvelopeBuilder
             Warnings: warnings,
             Clubs: payload.Clubs,
             Players: payload.Players,
-            Transfers: payload.Transfers);
+            Transfers: payload.Transfers,
+            Manager: payload.Manager);
 
         return new EnvelopeBuild(envelope, notes);
     }
