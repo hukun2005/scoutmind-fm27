@@ -23,25 +23,36 @@
 
 状态口径：`PASS` / `PARTIAL` / `FAIL` / `NOT_RUN` / `BLOCKED` / `SIMULATED`。`SIMULATED` 不计入真实环境验收。
 
-## Phase 1 变更清单
+## Phase 1-3 变更清单
 
 | 文件 | 变更 |
 | --- | --- |
 | `frontend/src/views/PlayersView.vue` | 数字筛选（年龄、CA、PA、身价、周薪）由 `@change` 改为 `@input`，依赖既有 200ms 防抖 |
 | `frontend/vite.config.ts` | `optimizeDeps.include` 预打包 vue/pinia/axios/dayjs/element-plus/echarts，消除开发服务器运行时依赖优化导致的整页重载 |
 | `frontend/playwright.config.ts` | `workers: 1`，避免冷启动并发争抢导致无关超时 |
-| `frontend/tests/e2e/v4.0-03-players.spec.ts` | 新增：返回上一页保留 CA 下限；多条件翻页保留；快速连续修改只提交最终值 |
+| `frontend/tests/e2e/v4.0-03-players.spec.ts` | 新增：返回上一页保留 CA 下限；多条件翻页保留；快速连续修改只提交最终值；中文姓名默认隐藏英文 |
 | `backend/app/agent_runtime/nodes.py` | `finalize_report` 在 completed / stale_context 两个分支同事务写入 `final_result_json` |
+| `live-reader/ScoutMind.FMReader/Integration/UpstreamDumpMapper.cs` | `transferTo/transferDate` → `agreed_transfer`，历史 `transfers` 仍为空 |
+| `live-reader/tests/ScoutMind.FMReader.Tests/MapperTests.cs` | 新增“pending 不进入历史数组”用例 |
+| `tools/build_player_names_zh.py` | 可移植、双目录、审计、非球员/歧义过滤、词典继承、备份与原子写入 |
+| `backend/app/localization/data/player_names_zh.json.gz` | 真实重建：exact 6,259（含 1,556 继承） |
+| `frontend/src/{components/PlayerName.vue,PlayerDetailDrawer.vue}`、`views/{PlayerDetailView,CompareView}.vue`、`utils/format.ts` | 默认只显示中文，详情显式 `show-original` |
 
 ## 本地验证结果
 
 | 检查 | 结果 | 备注 |
 | --- | --- | --- |
 | `pytest tests/test_v333_runtime_api.py` | 5 passed | 覆盖原 CI 失败用例 |
-| `pytest`（全量 1014） | 运行中/见最终报告 | 以最终日志为准 |
-| `npm run build`（vue-tsc + vite build） | PASS | 13.66s |
-| `playwright 球员探索 spec` | 27 passed | 含 3 条新增用例 |
-| 全量 Playwright | 见 `V433_CI_STABILITY_REPORT.md` | 串行后复跑 |
+| `pytest tests/test_v429_player_name_zh.py tests/test_v431_identity_and_diagnostics.py` | 24 passed | 词典修复后 |
+| `pytest`（全量 1014，修复前） | 1010 passed / 1 failed / 3 skipped | 唯一失败为词典条目缺失，已用“继承”修复 |
+| `pytest`（全量最终） | **1011 passed / 3 skipped / 0 failed** | exit 0 |
+| `npm run build`（vue-tsc + vite build） | PASS | |
+| Playwright 全量（串行） | **158 passed** | 3.0 min |
+| .NET Reader | **57 passed** | |
+| .NET FMReader | **337 passed** | |
+| SQLite 迁移 up→down→up | PASS | head `c0d1e2f3a4b5` |
+| PostgreSQL 迁移 | NOT_RUN（本地） | CI `postgres-migrations` job 覆盖 |
+| Windows 发布 / 安装包 | PASS / PASS（未签名） | 172.4 MB |
 
 ## 待决事项
 

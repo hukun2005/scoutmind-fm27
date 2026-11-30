@@ -57,7 +57,8 @@
 
 ### 3.1 后端全量最终结果
 
-（运行中，完成后填入；首次全量为 1010 passed / 1 failed / 3 skipped，唯一失败为词典数据条目，已通过“词典继承”修复且相关测试 24/24 通过。）
+`pytest -q --timeout=180 --timeout-method=thread` → **exit 0：1011 passed / 3 skipped / 0 failed**（1014 collected）。
+首轮曾出现 1 条失败（`test_dictionary_uses_save_render_cache`，词典条目随存档删除而缺失），通过“词典继承”机制修复且断言未改。
 
 ## 4. 15 个真实业务场景核对
 

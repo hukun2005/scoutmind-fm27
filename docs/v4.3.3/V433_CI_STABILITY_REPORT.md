@@ -62,7 +62,7 @@
 | 套件 | 结果 |
 | --- | --- |
 | Playwright 全量（`workers: 1`） | **158 passed / 0 failed（3.0 min）** |
-| 后端全量（词典修复后重跑） | 见最终发布报告（以日志为准） |
+| 后端全量（词典修复后重跑） | **1011 passed / 3 skipped / 0 failed**（exit 0） |
 
 ## 6. 远程 CI
 
