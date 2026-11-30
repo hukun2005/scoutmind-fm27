@@ -13,7 +13,7 @@
 | 2 | 历史转会数据源 | BLOCKED（历史）/ PARTIAL（pending 接入） | `V433_HISTORICAL_TRANSFER_SOURCE_RESEARCH.md` |
 | 3 | 中文姓名来源 | PARTIAL | `V433_CHINESE_NAME_SOURCE_REPORT.md`；真实重建 38.60% / 37.30% |
 | 4 | 经理 / 俱乐部身份 | PASS（代码+模拟） | `V433_MANAGER_CLUB_IDENTITY_REPORT.md`；真实埃弗顿俱乐部 BLOCKED |
-| 5 | AI 总监闭环 | PARTIAL | `V433_AI_SPORTING_DIRECTOR_REPORT.md`；LLM live 未配置 → NOT_RUN |
+| 5 | AI 总监闭环 | PARTIAL | `V433_AI_SPORTING_DIRECTOR_REPORT.md`；LLM live 已用 `glm-4-flash` 联调通过 |
 | 6 | 智能转会决策 | PARTIAL | `V433_TRANSFER_DECISION_REPORT.md` |
 | 7 | 数据质量与可信度 | PASS（规则/审计） | `V433_DATA_QUALITY_AND_TRUST_REPORT.md` |
 | 8 | 性能与数据库 | PARTIAL | `V433_PERFORMANCE_DATABASE_REPORT.md`；18.6k/74.5k 实测，10k/30k/100k NOT_RUN |
@@ -57,4 +57,4 @@
 ## 待决事项
 
 - 远程 CI 结果以 push 后 GitHub Actions 为准，不在本地虚报。
-- 历史转会、真实埃弗顿俱乐部身份、真实 LLM 联调：证据不足，标记 BLOCKED / NOT_RUN。
+- 历史转会、真实埃弗顿俱乐部身份：证据不足，标记 BLOCKED；LLM 已于 2026-11-30 完成真实联调（见 AI 总监报告）。

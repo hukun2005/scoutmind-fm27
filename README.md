@@ -14,7 +14,8 @@ LLM 只负责理解问题与组织解释，所有数字来自数据库和算法�
 > 并在真实 FM27 环境重建词典：save 2 覆盖率 **39.36%**、save 3 **38.54%**，缺失回退英文、无 AI 翻译；
 > `PlayerName` 默认只显示中文，英文原名仅在详情核对区显示。
 > **历史已完成转会仍为 BLOCKED**（上游只扫 AGREED，存档/运行时无可验证布局）；PostgreSQL 本地迁移、
-> 真实 LLM 联调、干净 Windows 安装验证为 `NOT_RUN`。报告见 [docs/v4.3.3/](docs/v4.3.3/V433_FINAL_RELEASE_REPORT.md)。
+> 干净 Windows 安装验证为 `NOT_RUN`。LLM 已用智谱 GLM `glm-4-flash` 完成真实联调（`mode=llm-planned`）。
+> 报告见 [docs/v4.3.3/](docs/v4.3.3/V433_FINAL_RELEASE_REPORT.md)。
 >
 > **V4.3.2（2026-11-30）：统一当前俱乐部上下文、Agent 任务隔离与九段式 AI 总监。**
 > 新增 `GET /context/current` 统一上下文；`agent_tasks` 绑定 `club_id/career_spell_id/context_version/data_version`，

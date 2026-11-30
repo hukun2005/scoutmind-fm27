@@ -66,7 +66,7 @@
 ### 3.5 AI 总监 / 引援 / 可信度
 
 - `/director/brief` 九段式、`/recruitment/needs`、七维适配、`/transfer/fit/{id}`、`/transfer/renewal/{id}`、`data_repair_records` 已存在。
-- 缺口：LLM 默认关闭，真实 Provider 联调只能 `NOT_RUN`；历史转会缺失时不得生成确定性历史结论。
+- 缺口（已收敛）：LLM 默认关闭；V4.3.3 已在本地配置智谱 `glm-4-flash` 并完成真实联调（见 AI 总监报告）。历史转会缺失时不得生成确定性历史结论。
 
 ## 4. Frontend 架构事实与缺口
 

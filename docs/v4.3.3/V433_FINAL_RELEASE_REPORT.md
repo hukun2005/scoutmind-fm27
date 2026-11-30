@@ -16,7 +16,7 @@
 | 5 | `V433_HISTORICAL_TRANSFER_SOURCE_RESEARCH.md` | BLOCKED（历史）/ PARTIAL（pending） |
 | 6 | `V433_CHINESE_NAME_SOURCE_REPORT.md` | PARTIAL（来源 PASS，覆盖 39.36%/38.54%） |
 | 7 | `V433_MANAGER_CLUB_IDENTITY_REPORT.md` | PASS（代码/自动化） |
-| 8 | `V433_AI_SPORTING_DIRECTOR_REPORT.md` | PARTIAL（LLM live NOT_RUN） |
+| 8 | `V433_AI_SPORTING_DIRECTOR_REPORT.md` | PARTIAL（结构与证据 PASS；LLM live 已联调 PASS） |
 | 9 | `V433_TRANSFER_DECISION_REPORT.md` | PARTIAL（历史数据 BLOCKED） |
 | 10 | `V433_DATA_QUALITY_AND_TRUST_REPORT.md` | PASS（规则/审计） |
 | 11 | `V433_PERFORMANCE_DATABASE_REPORT.md` | PARTIAL（18.6k/74.5k 实测） |
@@ -54,6 +54,7 @@
 | PostgreSQL 迁移 | **NOT_RUN（本地）** | 交由 CI |
 | 前端类型检查 + 构建 | PASS | |
 | 远程 CI（6 jobs） | **success**（run `46377586843`，36m37s） | Backend / Playwright / Frontend / .NET / 隔离回归 / PostgreSQL 全绿 |
+| 真实 LLM 联调 | **PASS**（2026-11-30） | 智谱 GLM `glm-4-flash`；直连 200 + Agent 任务 `mode=llm-planned` |
 | Windows 发布 / 安装包 | PASS / PASS（未签名） | 172.4 MB |
 
 ### 3.1 后端全量最终结果
@@ -87,7 +88,6 @@
 | --- | --- | --- |
 | 历史已完成转会 | BLOCKED | 上游只扫 AGREED；存档/运行时无可验证布局 |
 | 真实埃弗顿俱乐部阵容 | BLOCKED | 上游 `versionOk=false` 时 `club=null` |
-| 真实 LLM 联调 | NOT_RUN | 未配置 API Key |
 | 干净 Windows 安装/升级/卸载 | NOT_RUN | 无干净虚拟机 |
 | 代码签名 | 未签名 | 无证书 |
 | PostgreSQL 迁移（本地） | NOT_RUN | 交由 CI |

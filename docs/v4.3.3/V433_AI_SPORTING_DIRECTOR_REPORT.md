@@ -1,7 +1,7 @@
 # V4.3.3 AI Sporting Director 报告
 
 日期：2026-11-30  
-状态：**九段式简报 = PASS（结构与证据，自动化）**；**真实 LLM 联调 = NOT_RUN（未配置 Key）**；**真实游戏上下文 = PARTIAL（埃弗顿俱乐部上游缺失）**。
+状态：**九段式简报 = PASS（结构与证据，自动化）**；**真实 LLM 联调 = PASS（2026-11-30，智谱 GLM `glm-4-flash`）**；**真实游戏上下文 = PARTIAL（埃弗顿俱乐部上游缺失）**。
 
 ## 1. 数据输入统一
 
@@ -48,8 +48,8 @@
 
 **区分**：
 - Provider implemented：是；
-- Provider configured：否（本机未配置 Key）；
-- Live API tested：**NOT_RUN**。
+- Provider configured：是（本地 `backend/.env`，智谱 OpenAI 兼容端点 `https://open.bigmodel.cn/api/paas/v4`，模型 `glm-4-flash`；`glm-4.7-flash` 当前返回 429/1305，已降级为可用模型）；
+- Live API tested：**PASS**。直连探针返回 200 且 JSON 模式可用（usage 87/22）；真实 Agent 任务 `628bade6-0ff1-4f35-b705-558516d09768` 完成，`mode=llm-planned`、`model_id=glm-4-flash`、2 次工具调用、报告含 evidence/citations，未走规则降级。
 
 ## 5. 专业分析与交叉验证
 
@@ -64,4 +64,4 @@
 ## 7. 结论
 
 - 建议可以基于当前真实存档上下文；无俱乐部/无历史转会时，`market` 与 `contract_finance` 明确标注缺失与 `not_a_quote`。
-- 真实埃弗顿阵容因上游不提供俱乐部字段仍 BLOCKED；LLM live 未配置，保持 NOT_RUN，不写成完成。
+- 真实埃弗顿阵容因上游不提供俱乐部字段仍 BLOCKED；LLM 已完成真实联调（`glm-4-flash`），由于当前激活存档未确认本队，联调报告正确标注“俱乐部未确认/经理未知”，未编造结论。

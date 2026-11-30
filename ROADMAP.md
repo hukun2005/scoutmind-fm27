@@ -25,7 +25,7 @@
 | 中文姓名覆盖率 | PARTIAL | save 2 39.36% / save 3 38.54%；缺失回退英文 |
 | 全局中文优先 / 默认隐藏英文 | PASS | `PlayerName.showOriginal` 默认关闭 |
 | 经理 / 俱乐部身份与上下文隔离 | PASS（自动化） | 真实埃弗顿俱乐部仍 BLOCKED |
-| AI 总监 / 转会决策 | PARTIAL | 结构与证据 PASS；真实 LLM 联调 NOT_RUN |
+| AI 总监 / 转会决策 | PARTIAL | 结构与证据 PASS；LLM 已用智谱 `glm-4-flash` 真实联调通过 |
 | 性能（18.6k / 74.5k） | PASS | P50 20–363 ms；10k/30k/100k NOT_RUN |
 | Windows 发布构建 | PASS（本机未签名） | 安装/升级/卸载 NOT_RUN |
 | PostgreSQL 迁移 | NOT_RUN（本地） | 交由 CI |
