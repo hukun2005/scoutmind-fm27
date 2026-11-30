@@ -64,7 +64,7 @@ internal static class StabilityTests
 
     private static string Dump() => System.Text.Json.JsonSerializer.Serialize(new
     {
-        meta = new { game = "FM27", gameVersion = "27.1", gameDate = "2026-07-14", versionOk = false, myClub = (string?)null },
+        meta = new { game = "FM27", gameVersion = "27.1", gameDate = "2026-07-14", versionOk = false, myClub = (string?)null, generated = "2026-11-30T00:00:00" },
         players = new object[]
         {
             new

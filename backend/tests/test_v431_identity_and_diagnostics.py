@@ -202,6 +202,38 @@ def test_payload_manager_is_recorded_as_evidence_and_verifies(db, save: FmSave) 
     assert state["manager"]["verified"] is True
 
 
+def test_manager_placeholder_is_not_recorded_as_evidence(db, save: FmSave) -> None:
+    db.add(
+        SaveIdentity(
+            fm_save_id=save.id,
+            identity_fingerprint="v431-manager-placeholder-identity",
+            identity_kind="unresolved",
+            identity_status="unknown",
+        )
+    )
+    db.commit()
+    import_document(
+        db,
+        scan_document(
+            scan_id="v431-manager-placeholder",
+            clubs=CLUBS,
+            players=[player_row("P1", "Zhang Wei")],
+            manager={"name": "(260273002)", "source": "upstream_meta", "confidence": "low"},
+        ),
+    )
+    db.commit()
+
+    assert (
+        db.query(SaveEvidence)
+        .filter(SaveEvidence.fm_save_id == save.id, SaveEvidence.evidence_type == "PAYLOAD_MANAGER")
+        .count()
+        == 0
+    )
+    state = manager_identity_state(db, save.id)
+    assert state["state"] != IDENTITY_VERIFIED
+    assert state["manager"].get("name") != "(260273002)"
+
+
 def test_conflicting_manager_sources_are_not_switched(db, save: FmSave) -> None:
     _import(db, save, [player_row("P1", "Zhang Wei")])
     sync_career(db, save.id, trigger="manual", manager_name="Alex Chen")

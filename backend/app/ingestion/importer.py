@@ -606,6 +606,12 @@ class ScanImporter:
         manager = payload.manager
         if manager is None or not manager.name.strip():
             return
+        manager_name = manager.name.strip()
+        # 某些存档的上游只给经理 ID（如 "(260273002)"），那不是姓名，不能当作身份证据。
+        if manager_name.isdigit() or (
+            manager_name.startswith("(") and manager_name.endswith(")") and manager_name[1:-1].isdigit()
+        ):
+            return
         identity_id = job.save_identity_id
         if identity_id is None:
             identity = self.session.scalar(
@@ -619,7 +625,7 @@ class ScanImporter:
         observed_at = payload.scan.observed_at
         if observed_at.tzinfo is not None:
             observed_at = observed_at.astimezone(timezone.utc).replace(tzinfo=None)
-        detail: dict[str, object] = {"manager_name": manager.name.strip()}
+        detail: dict[str, object] = {"manager_name": manager_name}
         if payload.scan.user_club_uid:
             detail["user_club_uid"] = payload.scan.user_club_uid
         confidence = manager.confidence if manager.confidence in {"high", "medium", "low", "none"} else "low"
@@ -630,7 +636,7 @@ class ScanImporter:
                 evidence_type="PAYLOAD_MANAGER",
                 evidence_source="payload",
                 evidence_hash=hashlib.sha256(
-                    f"manager:{manager.name.casefold()}:{payload.scan.scan_id}".encode("utf-8")
+                    f"manager:{manager_name.casefold()}:{payload.scan.scan_id}".encode("utf-8")
                 ).hexdigest(),
                 evidence_version=payload.reader_version,
                 confidence=confidence,

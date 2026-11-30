@@ -44,7 +44,8 @@
   - 后端 `ScanPayload` 接受 `manager`，导入时落成 `PAYLOAD_MANAGER` 低置信度 `SaveEvidence`，仍由身份状态机裁决，不直接赋值；
   - FMSuperScout 适配层同样映射 `meta.manager`。
 - 真实复测（导入任务 #12，56,513 名球员，游戏日期 2027-02-14）：证据行 `PAYLOAD_MANAGER(confidence=low)`，`detail.manager_name="kun hu"`；`/context/current` 返回 `name="kun hu"`、`status="known"`、`verified=true`、`identity_state=VERIFIED`。
-- 回归：后端相关 29 项用例通过；C# Reader 57 项、FMReader 335 项全部通过。
+- 回归：后端相关 62 项用例通过；C# Reader 57 项、FMReader 336 项全部通过。
+- 占位 ID 防御：北京国安存档的上游只给 `(260273002)`，Reader 与后端都拒绝把它当经理姓名，身份保持 `UNAVAILABLE`。
 - **经理身份：PASS（Reader 自动验证已打通）**。
 
 ## 4. 真实数据上的 A→B→A
@@ -79,15 +80,36 @@
 - `/data-quality/trust-v2`：CA/PA 覆盖 100%，属性 verified；俱乐部归属 0.36%，统计与转会缺失；`overall_state=stale`（经理身份 CHANGED）。
 - 阵容诊断 `unavailable_signals` 明确包含 `injury` 与 `suspension`，伤病/停赛保持 unknown，没有被当作健康。
 
-**状态：PASS（不伪造市场报价与伤病状态）**；**真实转会知识：BLOCKED（0 样本）**。
+**状态：PASS（不伪造市场报价与伤病状态）**；**真实转会读取：BLOCKED（上游只扫未执行协议，不导出历史转会；本次 0 deal-records）**。
+
+### 补充：北京国安存档复测（独立 save 3）
+
+- 加载北京国安真实存档后重新扫描：18,614 名球员、7,824 staff、游戏日期 2026-02-03。
+- 上游日志仍为 `Transferakkoorden: 0 spelers (van 0 deal-records)`；导入任务 #13 `transfers_created=0`。
+- `/transfers/stats?save_id=3`：`availability.transfer_history=false`；`/market/knowledge`：`not_a_quote=true`、`historical_reference=true`。没有把空样本当报价。
+- 结论：两个真实存档都没有可读转会记录，**真实转会读取仍为 BLOCKED**；需要上游暴露 deal-records 或换有转会历史的存档再验。
+- 存档隔离：北京国安落到独立 save 3（18,614 球员），埃弗顿 save 2 数据未被混入。
+- 经理身份：该存档上游只给 `(260273002)`（无姓名）。读取器识别为占位 ID，不写 `manager` 块并给出警告；后端二次防御，不落证据；`/context/current` 保持 `UNAVAILABLE`，没有伪造成 `VERIFIED`。
+
+### 转会读取的根因（用户确认埃弗顿存档有转会记录）
+
+- 用户确认埃弗顿存档内有转会记录；重新扫描（59,130 名球员、游戏日期 2027-05-01）上游仍报 `Transferakkoorden: 0 spelers (van 0 deal-records)`，报文 `transfers=0`。
+- 源码定位：
+  - `third_party/FMSuperScout/src/Dumper.cs` 的 `ScanAgreedTransfers` 只扫描“已达成但尚未执行”的转会协议，并按记录形状识别 deal 表，不导出已完成的历史转会；
+  - `UpstreamDumpMapper.cs` 固定输出 `transfers=[]`，`coverage.transfers=false`、`coverage.agreed_transfers=false`；
+  - 因此 ScoutMind 协议层从未收到真实历史转会。
+- 结论：真实转会读取 **BLOCKED 属于数据源缺口**（上游只可能提供未来协议，且本次 0 条），不是市场知识模块误判；`/market/knowledge` 的 `not_a_quote=true` 是正确行为。
 
 ## 7. 中文姓名
 
 - 数据库中 115,389 名球员，114,562 条有名字，**含中日韩汉字的姓名 0 条**。
 - 扫描报文中的国籍、位置是中文（如“巴西”“中后卫”），球员姓名是拉丁字母（如 `Edin Višća`）。
-- 结论：游戏当前显示语言下，读取路径拿不到中文球员姓名；V4.3.1 的中文姓名管线在本次真实数据上 **未得到验证**。
+- 用户在游戏界面确认：球员姓名**显示为简体中文**，说明游戏本身有中文姓名，但当前读取路径没有取到。
+- 全量 dump 中只有 227 个不同的中日韩字符串，全部是国籍；`曼城`、`皇家马德里`、`埃弗顿`、`梅西`、`武磊` 等姓名/队名均为 0 命中。
+- 检查 `data/game_simulation/languages.fmf`（209 MB，zstd 压缩的翻译目录）：解压约 776 MB 后，唯一一次“梅西”出现在解说语“过人如梅西”，不是姓名映射；其余中文串是界面术语。
+- 结论：当前读取路径没有中文姓名来源。要满足“游戏内简体中文姓名”，需要新增本地化姓名数据源，或在 27.1 内存布局中读取显示名字段；这属于新功能/格式逆向，不是本次验证能直接修复的缺陷。
 
-**状态：NOT_VERIFIED**。
+**状态：BLOCKED（游戏有中文姓名，读取器/协议只提供拉丁姓名）**。
 
 ## 8. 三档分辨率 UI 走查
 
@@ -107,10 +129,10 @@
 | 经理身份（手动确认） | PASS | 手动路径仍保留，`PENDING_CONFIRMATION` 语义不变 |
 | A→B→A 任期/诊断隔离 | PASS | 4 任期、3 次切换、诊断不继承 |
 | Agent stale_context | PASS | 切队后任务置 `stale_context` |
-| 真实转会读取 | BLOCKED | 本次存档 0 条 |
+| 真实转会读取 | BLOCKED | 用户确认存档有转会，上游仍 0 deal-records；只扫未执行协议，不导出历史 |
 | 伤病/停赛 | PASS（unknown） | 诊断明确标记不可用 |
 | 市场知识不作为报价 | PASS | `not_a_quote=true` |
-| 中文球员姓名 | NOT_VERIFIED | 0/114,562 含汉字 |
+| 中文球员姓名 | BLOCKED | 游戏显示中文，读取器只提供拉丁姓名；无本地化姓名数据源 |
 | 三档分辨率 UI | PASS | 无溢出/无报错；本队显示缺陷已修复并回归 |
 | PostgreSQL 16 迁移 | PASS（CI） | 本机未重复执行 |
 
@@ -119,3 +141,4 @@
 1. 已修复：`SquadView.vue` 本队信息首次加载不刷新（分支 `fix/v432-squad-user-club-refresh`，待合并）。
 2. 已修复：Reader/协议透传 `meta.manager`，真实复测经理身份达到 `VERIFIED`（同分支，待合并）。
 3. 俱乐部归属依赖上游 FMSuperScout 对 27.1 的内存布局支持；在 `versionOk=false` 期间只能维持 BLOCKED，不应在前端伪装成已有阵容数据。
+4. 中文球员姓名需要新的本地化姓名数据源（或 27.1 显示名字段读取）；`languages.fmf` 是界面/解说翻译，不包含球员姓名映射。

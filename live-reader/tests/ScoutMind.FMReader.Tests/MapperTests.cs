@@ -43,6 +43,23 @@ internal static class MapperTests
             TestHarness.Equal("low", manager.GetProperty("confidence").GetString(), "上游经理名不是验证结论");
         });
 
+        harness.Run("协议：meta.manager 只有 ID 时不当作姓名", () =>
+        {
+            var node = JsonNode.Parse(dump)!;
+            node["meta"]!["manager"] = "(260273002)";
+            var withPlaceholder = mapper.Map(node.ToJsonString(), Game, "0.1.0");
+            using var document = JsonDocument.Parse(withPlaceholder.Payload);
+            TestHarness.True(
+                !document.RootElement.TryGetProperty("manager", out _),
+                "只有经理 ID 时不应输出 manager 块");
+            var warnings = document.RootElement.GetProperty("warnings").EnumerateArray()
+                .Select(item => item.GetString() ?? string.Empty)
+                .ToList();
+            TestHarness.True(
+                warnings.Any(item => item.Contains("没有姓名", StringComparison.Ordinal)),
+                "应记录“经理 ID 不是姓名”的警告");
+        });
+
         harness.Run("协议：game.build 与插件版本来自读取器检测，不编造", () =>
         {
             var game = root.GetProperty("game");
