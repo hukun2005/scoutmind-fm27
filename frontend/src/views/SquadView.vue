@@ -566,7 +566,12 @@ function contractRows(entries: ContractEntry[]): ContractEntry[] {
   return [...entries].sort((a, b) => (a.contract_end ?? '9999').localeCompare(b.contract_end ?? '9999'))
 }
 
-watch(() => session.activeSaveId, () => void load())
+watch(() => session.activeSaveId, () => {
+  // 存档由 bootstrap 异步解析：首次进入 /squad 时 activeSaveId 仍为空，
+  // 此时本队请求会被跳过，必须在存档确定后重新加载，否则“当前本队”一直显示“尚未指定”。
+  void loadUserClub()
+  void load()
+})
 
 onMounted(async () => {
   // Profiles, the saved club and the club picker are independent; only the overview waits on them.
