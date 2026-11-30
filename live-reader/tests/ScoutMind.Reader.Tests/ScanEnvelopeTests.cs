@@ -8,7 +8,7 @@ public static class ScanEnvelopeTests
 {
     private static readonly string[] CamelCaseFields =
     {
-        "schemaVersion", "source", "readerVersion", "game", "scan", "coverage", "warnings", "clubs", "players", "transfers",
+        "schemaVersion", "source", "readerVersion", "game", "scan", "manager", "coverage", "warnings", "clubs", "players", "transfers",
     };
 
     /// <summary>注册并执行序列化用例。</summary>
@@ -65,6 +65,7 @@ public static class ScanEnvelopeTests
                 root.GetProperty("scan").GetProperty("scan_id").GetString(),
                 "scan.scan_id 应存在");
             Assert.Equal("2026-11-18T03:00:00Z", root.GetProperty("scan").GetProperty("observed_at").GetString(), "observed_at 应存在");
+            Assert.Equal("kun hu", root.GetProperty("manager").GetProperty("name").GetString(), "manager.name 应透传");
             Assert.Equal(1, root.GetProperty("players").GetArrayLength(), "players 数组应保留");
         });
 
@@ -81,6 +82,7 @@ public static class ScanEnvelopeTests
         {
             const string json = "{\"schema_version\":\"1.1\",\"source\":\"fm27_live_reader\","
                 + "\"scan\":{\"scan_id\":\"scan-1\",\"observed_at\":\"2026-11-23T10:00:00\"},"
+                + "\"manager\":{\"name\":\"kun hu\",\"source\":\"upstream_meta\",\"confidence\":\"low\"},"
                 + "\"players\":[],\"clubs\":[],\"transfers\":[],\"warnings\":[],\"coverage\":{}}";
             var payload = ScanPayloadParser.Parse(json);
             var build = ScanEnvelopeBuilder.Build(
@@ -92,6 +94,7 @@ public static class ScanEnvelopeTests
 
             Assert.Equal("1.1", build.Envelope.SchemaVersion, "信封必须沿用扫描器声明的 1.1，而不是固定写回 1.0");
             Assert.Equal("scan-1", build.Envelope.Scan.ScanId, "scan_id 应保留");
+            Assert.Equal("kun hu", build.Envelope.Manager?.Name, "manager 应从扫描器报文进入信封");
         });
 
         harness.Case("ReaderStatus 的时间戳序列化为 Z 形式", () =>
@@ -130,6 +133,7 @@ public static class ScanEnvelopeTests
             Warnings: new List<string> { "扫描器未提供伤病字段" },
             Clubs: new List<JsonElement>(),
             Players: new List<JsonElement> { playerDocument.RootElement.Clone() },
-            Transfers: new List<JsonElement>());
+            Transfers: new List<JsonElement>(),
+            Manager: new ScanManager("kun hu", "upstream_meta", "low"));
     }
 }

@@ -22,6 +22,7 @@
     "game_date": "2027-03-01",
     "user_club_uid": "1001"
   },
+  "manager": {"name": "kun hu", "source": "upstream_meta", "confidence": "low"},
   "coverage": {"players": true, "transfers": true, "attributes": true, "finances": false},
   "warnings": ["扫描器未提供伤病字段"],
   "clubs": [],
@@ -32,6 +33,10 @@
 
 必填：`schema_version`、`source`、`scan.scan_id`、`scan.observed_at`。
 `scan_id` 是幂等键：同一 `scan_id` 成功导入后再次提交，后端返回 `duplicate=true` 且不写入任何数据。
+
+可选：`manager`。只有上游明确给出经理名时才出现，`name` 必填，`source` / `confidence` 可选。
+后端把它落成低置信度 `PAYLOAD_MANAGER` 证据；是否升级为“已验证”由经理身份状态机判断，
+读取器与后端都不会根据俱乐部、存档名或进程推断经理身份。缺失时经理身份保持未知。
 
 ## 3. 实体
 

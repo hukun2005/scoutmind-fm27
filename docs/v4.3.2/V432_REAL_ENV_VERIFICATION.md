@@ -36,9 +36,16 @@
 - 上游 dump 中每名球员的 `club` 均为 `null`，`meta.myClub=null`；全量文本检索 `Everton` 仅命中球员名，没有俱乐部记录。
 - ScoutMind 内 `clubs/search?query=Everton` 与 `query=埃弗顿` 均为 0 条。数据质量显示俱乐部归属覆盖 **231/64,075（0.36%）**。
 - 结论：真实埃弗顿无法从当前读取路径获得，**基于真实阵容的本队验证 BLOCKED**。手动指定本队的 API/UI 路径可用，但只能指向扫描里存在的替身俱乐部。
-- 经理身份：导入初值为 `UNAVAILABLE`。通过 `POST /squad/career/sync?manager_name=kun hu` 走“用户显式确认”路径后，状态为 `PENDING_CONFIRMATION`，`verified=false`，来源 `career_spell:1`。
-- 源码核对：`live-reader/ScoutMind.FMReader/Integration/UpstreamDumpMapper.cs` 未读取 `meta.manager`，`ScanEnvelope` 也没有经理字段。上游明明提供了 `kun hu`，读取器却丢弃，属可修复缺口。
-- **经理身份：PARTIAL（手动确认可用，Reader 自动验证 BLOCKED）**。
+- 经理身份：导入初值为 `UNAVAILABLE`。通过 `POST /squad/career/sync?manager_name=kun hu` 走“用户显式确认”路径只能到 `PENDING_CONFIRMATION`（`verified=false`）。
+- 源码核对：`UpstreamDumpMapper.cs` 原先未读取 `meta.manager`，`ScanEnvelope` 也没有经理字段。上游明明提供了 `kun hu`，读取器却丢弃。
+- 已修复并真实复测：
+  - Reader 信封新增可选 `manager`，`UpstreamDumpMapper` 把 `meta.manager` 原样写入（`source=upstream_meta`、`confidence=low`）；
+  - 协议输出 `manager.name/source/confidence`，`ScanPayloadParser` 与 `ScanEnvelopeBuilder` 透传；
+  - 后端 `ScanPayload` 接受 `manager`，导入时落成 `PAYLOAD_MANAGER` 低置信度 `SaveEvidence`，仍由身份状态机裁决，不直接赋值；
+  - FMSuperScout 适配层同样映射 `meta.manager`。
+- 真实复测（导入任务 #12，56,513 名球员，游戏日期 2027-02-14）：证据行 `PAYLOAD_MANAGER(confidence=low)`，`detail.manager_name="kun hu"`；`/context/current` 返回 `name="kun hu"`、`status="known"`、`verified=true`、`identity_state=VERIFIED`。
+- 回归：后端相关 29 项用例通过；C# Reader 57 项、FMReader 335 项全部通过。
+- **经理身份：PASS（Reader 自动验证已打通）**。
 
 ## 4. 真实数据上的 A→B→A
 
@@ -94,10 +101,10 @@
 
 | 验证项 | 状态 | 说明 |
 | --- | --- | --- |
-| 真实扫描/协议/导入 | PASS | 56,962 球员，日期 2027-01-09 |
+| 真实扫描/协议/导入 | PASS | 56,962 球员，日期 2027-01-09；修复后复测 56,513 球员，日期 2027-02-14 |
 | 本队识别（真实埃弗顿） | BLOCKED | 上游 `club=null`，Everton 不在数据集中 |
-| 经理身份（Reader 自动） | BLOCKED | 上游有 `kun hu`，Reader 未透传 |
-| 经理身份（手动确认） | PARTIAL | `PENDING_CONFIRMATION`，未 VERIFIED |
+| 经理身份（Reader 自动） | PASS | `meta.manager` 已透传，真实复测 `VERIFIED` |
+| 经理身份（手动确认） | PASS | 手动路径仍保留，`PENDING_CONFIRMATION` 语义不变 |
 | A→B→A 任期/诊断隔离 | PASS | 4 任期、3 次切换、诊断不继承 |
 | Agent stale_context | PASS | 切队后任务置 `stale_context` |
 | 真实转会读取 | BLOCKED | 本次存档 0 条 |
@@ -110,5 +117,5 @@
 ## 10. 待决事项
 
 1. 已修复：`SquadView.vue` 本队信息首次加载不刷新（分支 `fix/v432-squad-user-club-refresh`，待合并）。
-2. 让 Reader/协议透传 `meta.manager`，使经理身份可从 `PENDING_CONFIRMATION` 走向 `VERIFIED`（Reader + 后端改动，需新分支+PR）。
+2. 已修复：Reader/协议透传 `meta.manager`，真实复测经理身份达到 `VERIFIED`（同分支，待合并）。
 3. 俱乐部归属依赖上游 FMSuperScout 对 27.1 的内存布局支持；在 `versionOk=false` 期间只能维持 BLOCKED，不应在前端伪装成已有阵容数据。

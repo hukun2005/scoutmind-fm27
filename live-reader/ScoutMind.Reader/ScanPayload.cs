@@ -41,6 +41,7 @@ public sealed class ScanOutputException : Exception
 /// <param name="Clubs">俱乐部记录原始 JSON。</param>
 /// <param name="Players">球员记录原始 JSON。</param>
 /// <param name="Transfers">转会记录原始 JSON。</param>
+/// <param name="Manager">扫描器提供的经理身份；未提供时为 <c>null</c>。</param>
 public sealed record ScanPayload(
     string SchemaVersion,
     string? Source,
@@ -54,7 +55,8 @@ public sealed record ScanPayload(
     List<string> Warnings,
     List<JsonElement> Clubs,
     List<JsonElement> Players,
-    List<JsonElement> Transfers);
+    List<JsonElement> Transfers,
+    ScanManager? Manager = null);
 
 /// <summary>
 /// 解析并校验外部扫描器写出的 JSON。只接受「根节点是对象、含 <c>schema_version</c> 字符串、
@@ -123,12 +125,28 @@ public static class ScanPayloadParser
                 Warnings: ReadWarnings(root, warnings),
                 Clubs: ReadOptionalArray(root, "clubs", warnings),
                 Players: playersElement.EnumerateArray().Select(static element => element.Clone()).ToList(),
-                Transfers: ReadOptionalArray(root, "transfers", warnings));
+                Transfers: ReadOptionalArray(root, "transfers", warnings),
+                Manager: ReadManager(root));
         }
     }
 
-    private static ScanGame ReadGame(JsonElement root)
+    private static ScanManager? ReadManager(JsonElement root)
     {
+        if (!root.TryGetProperty("manager", out var element) || element.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var name = ReadOptionalString(element, "name");
+        if (name is null)
+        {
+            return null;
+        }
+
+        return new ScanManager(name, ReadOptionalString(element, "source"), ReadOptionalString(element, "confidence"));
+    }
+
+    private static ScanGame ReadGame(JsonElement root)    {
         if (!root.TryGetProperty("game", out var gameElement) || gameElement.ValueKind != JsonValueKind.Object)
         {
             return new ScanGame(null, null, null);

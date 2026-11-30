@@ -28,6 +28,17 @@ public sealed record ScanMetadata(
     string? UserClubUid);
 
 /// <summary>
+/// 扫描时上游提供的经理身份。只有上游明确给出名字时才存在，读取器不推断。
+/// </summary>
+/// <param name="Name">经理名，例如 <c>kun hu</c>。</param>
+/// <param name="Source">证据来源标记，例如 <c>upstream_meta</c>。</param>
+/// <param name="Confidence">上游给出的可信度；没有时为 <c>null</c>。</param>
+public sealed record ScanManager(
+    string Name,
+    string? Source,
+    string? Confidence);
+
+/// <summary>
 /// 读取器落盘的原始扫描信封，未经任何清洗或补值。
 /// <c>clubs</c> / <c>players</c> / <c>transfers</c> 保留扫描器输出的原始 JSON 元素，
 /// 读取器不解释字段语义，只负责计数与转发。
@@ -42,6 +53,7 @@ public sealed record ScanMetadata(
 /// <param name="Clubs">俱乐部记录原始 JSON。</param>
 /// <param name="Players">球员记录原始 JSON。</param>
 /// <param name="Transfers">转会记录原始 JSON。</param>
+/// <param name="Manager">上游提供的经理身份；未提供时为 <c>null</c>。</param>
 public sealed record ScanEnvelope(
     string SchemaVersion,
     string Source,
@@ -52,7 +64,8 @@ public sealed record ScanEnvelope(
     List<string> Warnings,
     List<JsonElement> Clubs,
     List<JsonElement> Players,
-    List<JsonElement> Transfers);
+    List<JsonElement> Transfers,
+    ScanManager? Manager = null);
 
 /// <summary>
 /// 把 <see cref="ScanEnvelope"/> 转换为 <c>docs/DATA_PROTOCOL.md</c> 定义的线上形态（snake_case）。
@@ -93,6 +106,24 @@ public static class ScanProtocolSerializer
             writer.WriteString("game_date", envelope.Scan.GameDate);
             writer.WriteString("user_club_uid", envelope.Scan.UserClubUid);
             writer.WriteEndObject();
+
+            if (envelope.Manager is { } manager)
+            {
+                writer.WritePropertyName("manager");
+                writer.WriteStartObject();
+                writer.WriteString("name", manager.Name);
+                if (manager.Source is not null)
+                {
+                    writer.WriteString("source", manager.Source);
+                }
+
+                if (manager.Confidence is not null)
+                {
+                    writer.WriteString("confidence", manager.Confidence);
+                }
+
+                writer.WriteEndObject();
+            }
 
             writer.WritePropertyName("coverage");
             writer.WriteStartObject();
