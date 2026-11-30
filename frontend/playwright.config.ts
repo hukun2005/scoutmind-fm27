@@ -5,6 +5,8 @@ export default defineConfig({
   timeout: 30_000,
   fullyParallel: false,
   retries: 0,
+  // 串行执行：并发 worker 会在冷启动的 Vite 上争抢依赖优化/编译，导致与代码无关的超时失败。
+  workers: 1,
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:5173',
