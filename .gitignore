@@ -65,6 +65,10 @@ dist-release/
 /.build-venv/
 /dist-desktop/
 
+# Generated localization build artifacts (keep the dictionary itself in git)
+backend/app/localization/data/*.bak
+backend/app/localization/data/*.audit.json
+
 # Desktop (Electron) build inputs and outputs
 /backend-build/
 /backend-dist/

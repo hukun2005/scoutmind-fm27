@@ -10,16 +10,16 @@
 | --- | --- | --- | --- |
 | 0 | 仓库审计与计划 | PASS | 本文件 + `V433_ARCHITECTURE_AUDIT.md` + `V433_TECH_DEBT_REGISTER.md` |
 | 1 | CI / Playwright 回归 | PASS（本地） | 修复 TD-433-01/02/13；`V433_CI_STABILITY_REPORT.md`；远程 CI `PENDING` |
-| 2 | 历史转会数据源 | BLOCKED | `V433_HISTORICAL_TRANSFER_SOURCE_RESEARCH.md` |
-| 3 | 中文姓名来源 | PARTIAL | `V433_CHINESE_NAME_SOURCE_REPORT.md`（来源已存在，工具已便携化，真实重建视环境） |
+| 2 | 历史转会数据源 | BLOCKED（历史）/ PARTIAL（pending 接入） | `V433_HISTORICAL_TRANSFER_SOURCE_RESEARCH.md` |
+| 3 | 中文姓名来源 | PARTIAL | `V433_CHINESE_NAME_SOURCE_REPORT.md`；真实重建 38.60% / 37.30% |
 | 4 | 经理 / 俱乐部身份 | PASS（代码+模拟） | `V433_MANAGER_CLUB_IDENTITY_REPORT.md`；真实埃弗顿俱乐部 BLOCKED |
 | 5 | AI 总监闭环 | PARTIAL | `V433_AI_SPORTING_DIRECTOR_REPORT.md`；LLM live 未配置 → NOT_RUN |
 | 6 | 智能转会决策 | PARTIAL | `V433_TRANSFER_DECISION_REPORT.md` |
-| 7 | 数据质量与可信度 | PARTIAL | 见最终报告 |
-| 8 | 性能与数据库 | PARTIAL | `V433_PERFORMANCE_DATABASE_REPORT.md`（实测规模为准） |
+| 7 | 数据质量与可信度 | PASS（规则/审计） | `V433_DATA_QUALITY_AND_TRUST_REPORT.md` |
+| 8 | 性能与数据库 | PARTIAL | `V433_PERFORMANCE_DATABASE_REPORT.md`；18.6k/74.5k 实测，10k/30k/100k NOT_RUN |
 | 9 | UI/UX 收口 | PARTIAL | `V433_UI_UX_REPORT.md` |
-| 10 | 完整系统测试 | PASS/PARTIAL | `V433_FINAL_RELEASE_REPORT.md`（模拟 PASS 与真实 BLOCKED 分开） |
-| 11 | Windows 发布准备 | PARTIAL | `V433_WINDOWS_RELEASE_READINESS.md` |
+| 10 | 完整系统测试 | 见最终报告 | 后端全量 / Playwright / .NET / 迁移 |
+| 11 | Windows 发布准备 | PARTIAL | `V433_WINDOWS_RELEASE_READINESS.md`；安装包已构建未签名，安装验证 NOT_RUN |
 
 状态口径：`PASS` / `PARTIAL` / `FAIL` / `NOT_RUN` / `BLOCKED` / `SIMULATED`。`SIMULATED` 不计入真实环境验收。
 

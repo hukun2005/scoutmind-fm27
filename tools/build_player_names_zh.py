@@ -522,6 +522,27 @@ def main(argv: list[str] | None = None) -> None:
 
     first_map = merge(first_evidence)
     last_map = merge(last_evidence)
+
+    # 词典是游戏数据的累积知识：旧版本里已被证实的姓名，不应因为玩家删除/覆盖存档而消失。
+    # 仅当旧条目与新词表对姓氏的译法一致时才继承，避免把历史错误条目永久保留。
+    carried_over = 0
+    previous = Path(args.output)
+    if previous.exists():
+        try:
+            with gzip.open(previous, "rt", encoding="utf-8") as handle:
+                old_payload = json.load(handle)
+        except (OSError, ValueError):
+            old_payload = {}
+        for english, chinese in (old_payload.get("exact") or {}).items():
+            if english in exact or re.search(r"[\u4e00-\u9fff]", english):
+                continue
+            tokens = english.split()
+            if len(tokens) < 2:
+                continue
+            expected_last = last_map.get(tokens[-1]) or first_map.get(tokens[-1])
+            if expected_last and chinese.endswith(expected_last):
+                exact[english] = chinese
+                carried_over += 1
     # 绝大多数词条在「名/姓」两个位置译法一致，合并成一张表可显著减小发布包体积；
     # 只有译法确实不同的词条才保留在 first / last 覆盖表中。
     shared: dict[str, str] = {}
@@ -548,7 +569,8 @@ def main(argv: list[str] | None = None) -> None:
         "first": dict(sorted(first_only.items())),
         "last": dict(sorted(last_only.items())),
     }
-    coverage = (len(exact) / len(observed_names)) if observed_names else 0.0
+    observed_exact = sum(1 for english in exact if english in observed_names)
+    coverage = (observed_exact / len(observed_names)) if observed_names else 0.0
     by_chinese: dict[str, list[str]] = defaultdict(list)
     for english, chinese in exact.items():
         by_chinese[chinese].append(english)
@@ -569,10 +591,12 @@ def main(argv: list[str] | None = None) -> None:
         },
         "observed_full_names": len(observed_names),
         "exact_full_names": len(exact),
+        "observed_exact_matches": observed_exact,
         "exact_coverage": round(coverage, 4),
         "conflicts_omitted": len(conflicts),
         "conflict_samples": [{"name": key, "candidates": value} for key, value in list(conflicts.items())[:20]],
         "ambiguous_chinese_removed": ambiguous_removed,
+        "carried_over_entries": carried_over,
         "duplicate_chinese_names": len(duplicate_chinese),
         "duplicate_chinese_samples": [
             {"chinese": name, "english": names} for name, names in list(duplicate_chinese.items())[:20]
@@ -594,7 +618,8 @@ def main(argv: list[str] | None = None) -> None:
     print(
         f"duplicate_chinese={audit['duplicate_chinese_names']} "
         f"empty={audit['empty_chinese_values']} non_cjk={audit['non_cjk_chinese_values']} "
-        f"ambiguous_removed={audit['ambiguous_chinese_removed']}"
+        f"ambiguous_removed={audit['ambiguous_chinese_removed']} "
+        f"carried_over={audit['carried_over_entries']}"
     )
     if args.dry_run:
         print("dry-run：未写入任何文件")
