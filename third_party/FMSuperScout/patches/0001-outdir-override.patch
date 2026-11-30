@@ -1,7 +1,6 @@
-diff --git "a/.tmp-orig\\Dumper.cs" "b/src\\Dumper.cs"
-index b69df8e..9431a24 100644
---- "a/.tmp-orig\\Dumper.cs"
-+++ "b/src\\Dumper.cs"
+diff --git a/core/Dumper.cs b/third_party/FMSuperScout/src/Dumper.cs
+--- a/core/Dumper.cs
++++ b/third_party/FMSuperScout/src/Dumper.cs
 @@ -5,8 +5,11 @@ namespace FMSuperScout;
  internal static class Dumper
  {
@@ -15,3 +14,25 @@ index b69df8e..9431a24 100644
  
      // Diagnose-data (histogram van alle voorkomende class-offsets, gezet tijdens de scan).
      internal static Dictionary<int, long> AllOffHist = new();
+@@ -1278,16 +1281,18 @@ internal static class Dumper
+     // controleert (issue #38). Beide zijn tijdelijk: ca. 15 s opnieuw proberen met oplopende
+     // pauzes. Daarna een melding die zegt wat er aan de hand is in plaats van alleen de
+     // Windows-tekst.
+-    private static void ReplaceWithRetry(string src, string dst)
++    // ScoutMind 本地修改：attempts/delayCapMs 参数化（默认值与上游一致，12 次 / 2 s 上限），
++    // 便于在单元测试里验证最终失败路径而不必等待约 15 秒。
++    internal static void ReplaceWithRetry(string src, string dst, int attempts = 12, int delayCapMs = 2000)
+     {
+-        const int attempts = 12;
++        if (attempts < 1) attempts = 1;
+         for (int i = 1; ; i++)
+         {
+             try { File.Move(src, dst, true); return; }
+             catch (Exception e) when ((e is UnauthorizedAccessException || e is IOException) && i < attempts)
+             {
+                 if (i == 1) Host.Warn($"{Path.GetFileName(dst)} is in gebruik ({e.Message}); opnieuw proberen…");
+-                Thread.Sleep(Math.Min(250 * i, 2000));
++                Thread.Sleep(Math.Min(250 * i, Math.Max(0, delayCapMs)));
+             }
+             catch (Exception e) when (e is UnauthorizedAccessException || e is IOException)
+             {

@@ -9,10 +9,10 @@ ScoutMind 内置的只读读取引擎（`live-reader/ScoutMind.FMReader`）复�
 | --- | --- |
 | 仓库 | https://github.com/mavarobli/FMSuperScout |
 | 许可证 | MIT（见同目录 `LICENSE`） |
-| 固定 commit | `6cf8f87af24108d17667e415bb43f1c99eb6995e` |
-| commit 时间 | 2026-11-18 14:01:06 +0000 |
-| commit 标题 | `stats: dagelijkse download-tellers` |
-| 上游版本（dump 自报） | FMSuperScout 1.7.3 |
+| 固定 commit | `323da84646db723f0da1cbf115b151cb17bedec2`（轻量标签 `v1.7.4`） |
+| commit 时间 | 2026-11-20 17:40:59 +0100 |
+| commit 标题 | `Release notes 1.7.4: SHA-256 van de downloads` |
+| 上游版本（dump 自报） | FMSuperScout 1.7.4 |
 
 升级步骤：`git clone` 上游 → `git checkout <新 SHA>` → 用下面的文件清单覆盖 `src/` → 重新应用 `patches/` →
 更新本文件的 SHA → 跑 `dotnet test`（见 `live-reader/tests/ScoutMind.FMReader.Tests`）。
@@ -35,11 +35,32 @@ ScoutMind 内置的只读读取引擎（`live-reader/ScoutMind.FMReader`）复�
 
 ## 本地修改
 
-只有一处，且可逐行复核：`patches/0001-outdir-override.patch`
+两处，均可逐行复核：`patches/0001-outdir-override.patch`
 
 - `Dumper.cs` 的输出目录 `OutDir` 支持用环境变量 `SCOUTMIND_FMREADER_OUTDIR` 覆盖，未设置时行为与上游一致；
 - 目的：把 dump 写到 ScoutMind 自己的临时目录，不污染用户的 `%LOCALAPPDATA%\FMSuperScout`，
   也不依赖 FMSuperScout 是否安装。
+- `Dumper.ReplaceWithRetry` 增加 `attempts` / `delayCapMs` 参数（默认值 12 次 / 2 s 上限，与上游一致），
+  仅为单元测试可在不等约 15 秒的情况下验证最终失败路径；生产调用点仍使用默认值。
+
+## 升级记录：1.7.3 → 1.7.4
+
+升级日期：2026-11-30（V4.3.4）。
+
+只同步与 ScoutMind 读取内核实际相关的两项，未整体合并上游 15 个提交：
+
+| 文件 | 纳入的改动 | 未纳入 |
+| --- | --- | --- |
+| `Fields.cs` | `SupportedMinor` → `VerifiedMinors[]` + `IsVerified(minor)`；FM27 登记 `{0, 1}`（27.1 布局经上游复核未变） | — |
+| `Dumper.cs` | `VersionOk` 改用 `IsVerified(minor)`；`ReplaceWithRetry` 文件替换有限重试与可读错误信息；repin 文案改为 `VerifiedMinors` | 上游 `stats:` 计数、Mac 工作流、发布说明等非内核提交 |
+
+本地保留/新增的适配：
+
+- `OutDir` 环境变量覆盖（原有补丁，继续保留）；
+- `ReplaceWithRetry` 参数化（新增，见上）。
+
+验证：`dotnet test` 结果与版本兼容/映射/布局测试见 `docs/v4.3.4/V434_TEST_REPORT.md`；
+`docs/v4.3.4/V434_UPSTREAM_UPGRADE_REPORT.md` 记录了逐项对比与回滚条件。
 
 ## 使用方式与约束
 
