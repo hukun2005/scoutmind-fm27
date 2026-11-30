@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
 from ..models import AgentTask, FmSave, User
+from ..services import club_context
 from ..utils import utcnow
 from . import persistence
 from .approval import ApprovalService, current_generation
@@ -29,6 +30,7 @@ from .state import (
     STATUS_PAUSED,
     STATUS_QUEUED,
     STATUS_RUNNING,
+    STATUS_STALE_CONTEXT,
     STATUS_WAITING_APPROVAL,
     AgentTaskState,
     Limits,
@@ -116,6 +118,7 @@ class AgentRuntime:
             raise TaskConflict("任务目标不能为空")
         if len(text) > 2000:
             raise TaskConflict("任务目标过长（最多 2000 字）")
+        identity = club_context.identity_snapshot(session, save.id)
         task = persistence.create_task(
             session,
             user_id=user.id,
@@ -126,6 +129,11 @@ class AgentRuntime:
             conversation_id=conversation_id,
             provider_id=getattr(self.provider, "provider_id", None),
             model_id=getattr(self.provider, "model_id", None),
+            club_id=identity.get("club_id"),
+            career_spell_id=identity.get("career_spell_id"),
+            context_version=club_context.context_version_from(identity),
+            data_version=club_context.latest_data_version(session, save.id),
+            manager_identity_status=identity.get("manager_status"),
         )
         TaskEventBus(buffer_size=self.limits.event_buffer).append(
             session,
@@ -168,6 +176,25 @@ class AgentRuntime:
     def resume(self, task_id: str, *, decision: str) -> dict[str, Any]:
         """恢复被 interrupt 挂起的任务；``decision`` 为 approve/reject。"""
         task = self._load(task_id)
+        # V4.3.2 Phase 1.3：恢复前必须重新校验上下文，避免旧俱乐部的确认单在切换后继续执行。
+        guard = self.session_factory()
+        try:
+            live = guard.get(AgentTask, task_id)
+            if live is not None and live.context_version and club_context.is_stale(
+                guard, live.fm_save_id, live.context_version
+            ):
+                message = "执教俱乐部或任务上下文已变化，已取消恢复"
+                live.status = STATUS_STALE_CONTEXT
+                live.error_code = "AGENT_CONTEXT_STALE"
+                live.error_summary = message
+                live.finished_at = utcnow()
+                guard.commit()
+                TaskEventBus(buffer_size=self.limits.event_buffer).append(
+                    guard, live.id, "task_stale_context", {"code": "AGENT_CONTEXT_STALE", "message": message}
+                )
+                return {"execution_status": STATUS_STALE_CONTEXT, "error": {"code": "AGENT_CONTEXT_STALE", "message": message}}
+        finally:
+            guard.close()
         from langgraph.types import Command
 
         config = {
@@ -192,7 +219,7 @@ class AgentRuntime:
                 self._mark_failed(task_id, "AGENT_RUNTIME_ERROR", "任务恢复失败，请重试")
 
     def cancel(self, session: Session, task: AgentTask, *, reason: str = "用户取消") -> AgentTask:
-        if task.status in {"completed", "failed", "cancelled"}:
+        if task.status in {"completed", "failed", "cancelled", "stale_context"}:
             raise TaskConflict(f"任务状态为 {task.status}，不能取消")
         task.cancel_requested = True
         if task.status in {STATUS_QUEUED, STATUS_WAITING_APPROVAL, STATUS_PAUSED}:

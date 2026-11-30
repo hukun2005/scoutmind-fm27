@@ -30,6 +30,11 @@ def create_task(
     conversation_id: int | None = None,
     provider_id: str | None = None,
     model_id: str | None = None,
+    club_id: int | None = None,
+    career_spell_id: int | None = None,
+    context_version: str | None = None,
+    data_version: str | None = None,
+    manager_identity_status: str | None = None,
 ) -> AgentTask:
     task = AgentTask(
         id=new_task_id(),
@@ -38,6 +43,11 @@ def create_task(
         user_id=user_id,
         fm_save_id=save_id,
         save_generation=save_generation,
+        club_id=club_id,
+        career_spell_id=career_spell_id,
+        context_version=context_version,
+        data_version=data_version,
+        manager_identity_status=manager_identity_status,
         task_type=task_type,
         user_goal=user_goal,
         status=STATUS_QUEUED,
@@ -79,7 +89,7 @@ def apply_state(session: Session, task: AgentTask, state: AgentTaskState) -> Age
         task.mode = str(report.get("mode") or task.mode or "deterministic")[:24]
     if status == "running" and task.started_at is None:
         task.started_at = utcnow()
-    if status in {"completed", "failed", "cancelled"}:
+    if status in {"completed", "failed", "cancelled", "stale_context"}:
         task.finished_at = utcnow()
     session.commit()
     return task
@@ -138,6 +148,13 @@ def serialize_task(task: AgentTask, *, pending_approvals: int = 0) -> dict[str, 
         "step_count": task.step_count,
         "tool_call_count": task.tool_call_count,
         "pending_approvals": pending_approvals,
+        "context": {
+            "club_id": task.club_id,
+            "career_spell_id": task.career_spell_id,
+            "context_version": task.context_version,
+            "data_version": task.data_version,
+            "manager_identity_status": task.manager_identity_status,
+        },
         "report": report,
         "error": {"code": task.error_code, "message": task.error_summary} if task.error_code else None,
         "created_at": iso(task.created_at),

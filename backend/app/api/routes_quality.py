@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from ..quality.review import (
     history as review_history, review_queue,
 )
 from ..quality.rules import rule_catalog, run_quality_rules
+from ..services import data_trust as trust_service
 from .deps import get_active_save, get_current_user
 
 router = APIRouter()
@@ -174,3 +175,58 @@ def canonical_detail_route(
         return canonical_detail(db, save.id, canonical_id)
     except ReviewError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.get("/data-quality/trust-v2", summary="数据可信度 8 状态视图")
+def data_trust_v2_route(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """Verified/Observed/Calculated/Estimated/Inferred/Unknown/Conflict/Stale。"""
+    return trust_service.trust_v2(db, save_id or save.id)
+
+
+@router.get("/data-quality/repairs/preview", summary="可安全修复项预览")
+def repairs_preview(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """只读；被阻断项（如空姓名）永远不会自动修复。"""
+    return trust_service.repair_preview(db, save_id or save.id)
+
+
+@router.post("/data-quality/repairs/apply", summary="应用格式类修复并写审计")
+def repairs_apply(
+    body: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+    user=Depends(get_current_user),
+) -> dict[str, Any]:
+    """默认只应用可安全修复项；显式传入 candidate_ids 时仅处理这些项。"""
+    ids = body.get("candidate_ids")
+    if ids is not None and not isinstance(ids, list):
+        raise HTTPException(status_code=422, detail={"code": "invalid_candidate_ids", "message": "candidate_ids 必须是数组"})
+    return trust_service.apply_repairs(db, save.id, ids, actor=f"user:{user.id}")
+
+
+@router.get("/data-quality/repairs/history", summary="修复审计历史")
+def repairs_history(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    return trust_service.repair_history(db, save.id, limit=limit)
+
+
+@router.post("/data-quality/repairs/{record_id}/revert", summary="回滚单条修复")
+def repairs_revert(
+    record_id: int,
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    try:
+        return trust_service.revert_repair(db, save.id, record_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "repair_revert_rejected", "message": str(exc)}) from exc

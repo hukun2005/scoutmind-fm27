@@ -1,6 +1,6 @@
 # ScoutMind FM27 Roadmap
 
-当前版本：**V4.3.1**（2026-11-29）
+当前版本：**V4.3.2**（2026-11-30）
 
 ## 已交付
 
@@ -11,6 +11,22 @@
 | V4.2.1–V4.2.8 | 真实数据性能、存档时钟、全局货币 | DONE |
 | V4.3 | LangGraph AI 总监、专业 Agent、市场知识、阵容诊断、经理任期、决策复盘 | DONE |
 | V4.3.1 | 游戏内官方中文名、经理身份状态机、俱乐部切换、内容指纹持续诊断 | PARTIAL（真实 FM27 经理/A-B-A 为 BLOCKED） |
+| V4.3.2 | 统一上下文、任务隔离、九段式总监、转会需求/七维适配/续约、角色与风险中心、可信度 8 状态、索引 | PASS（真实环境验证项见下） |
+
+## V4.3.2 状态明细
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| 统一 Current Club Context | PASS | `/context/current` |
+| Agent 任务上下文隔离 | PASS（自动化） | `stale_context`；三处校验；旧报告不写当前 AiReport |
+| 九段式 AI 总监 | PASS | `/director/brief` + 前端工作台 |
+| 引援需求 / 七维评分 / 续约方案 | PASS | 预算未知保持 unknown |
+| 阵容角色 / 发展 / 风险中心 | PASS | 未知可用性/预算显式 unknown |
+| 数据可信度 8 状态 / 修复审计 | PASS | 冲突不自动修复；可回滚 |
+| SQLite 迁移升降级 | PASS | 新增 3 个迁移 |
+| 真实 FM27 A→B→A / 真实转会 | BLOCKED | 无真实游戏环境 |
+| PostgreSQL 16 迁移 | NOT_RUN（本地） | 交由 CI job |
+| 三档分辨率人工视觉走查 | NOT_RUN | 无逐像素评审环境 |
 
 ## V4.3.1 状态明细
 
@@ -26,13 +42,16 @@
 ## 下一步
 
 1. 在真实 FM27 中验证经理姓名读取路径（需定位经过验证的内存实体/显示名函数），消除 `BLOCKED`。
-2. 完成真实 A→B、B→A 操作验收与截图。
-3. 补齐伤病/停赛字段来源后接入诊断指纹。
-4. 为 Agent 任务增加 `context_version`，完成旧任务结果发布级强隔离。
-5. Playwright 回归与真实界面中文姓名抽查。
+2. 完成真实 A→B、B→A 操作验收与截图（V4.3.2 已提供 stale 隔离，但仍需真实证据）。
+3. 补齐伤病/停赛字段来源后接入诊断指纹与可用性评分。
+4. 在 PostgreSQL 16 与 10 万级球员数据上完成迁移/压测（本轮 NOT_RUN）。
+5. 完成 1920/1600/1366 三档人工视觉走查与真实界面中文姓名抽查。
 
 ## 相关文档
 
+- [V4.3.2 最终发布准备](docs/v4.3.2/V432_FINAL_RELEASE_READINESS_REPORT.md)
+- [V4.3.2 架构审计](docs/v4.3.2/V432_ARCHITECTURE_AUDIT.md)
+- [V4.3.2 技术债](docs/v4.3.2/V432_TECH_DEBT_REGISTER.md)
 - [V4.3.1 基线审查](docs/v4.3.1/V431_BASELINE_AND_INTEGRATION_AUDIT.md)
 - [V4.3.1 PR 整合](docs/v4.3.1/V431_PR_INTEGRATION_REPORT.md)
 - [V4.3.1 中文姓名](docs/v4.3.1/V431_CHINESE_PLAYER_NAME_REPORT.md)

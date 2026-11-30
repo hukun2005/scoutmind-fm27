@@ -179,6 +179,14 @@ def _collect_inputs(session: Session, save_id: int) -> dict[str, Any]:
     return overview_inputs
 
 
+def collect_context_inputs(session: Session, save_id: int) -> dict[str, Any]:
+    """V4.3.2：对外暴露诊断输入信号，供统一俱乐部上下文与任务隔离复用。
+
+    只返回内容摘要与计数，不返回球员明细；调用方不得把该结果当作诊断结论。
+    """
+    return _collect_inputs(session, save_id)
+
+
 def _confidence(overview: dict[str, Any]) -> str:
     if overview.get("club") is None or not overview.get("squad_size"):
         return "low"

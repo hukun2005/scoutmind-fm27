@@ -65,6 +65,7 @@ const STATUS_LABELS: Record<string, string> = {
   completed: '已完成',
   failed: '失败',
   cancelled: '已取消',
+  stale_context: '上下文已变化',
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -95,6 +96,7 @@ const statusType = computed(() => {
   if (status === 'completed') return 'success'
   if (status === 'failed') return 'danger'
   if (status === 'cancelled') return 'info'
+  if (status === 'stale_context') return 'warning'
   if (status === 'waiting_approval') return 'warning'
   return 'primary'
 })

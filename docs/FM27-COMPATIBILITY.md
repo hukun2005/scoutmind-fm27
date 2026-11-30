@@ -61,3 +61,14 @@ curl http://127.0.0.1:8000/api/v1/compatibility/evidence
 1. 新增 Build：先加注册表（字段证据），再加闸门条目，最后 `configcheck` 通过。
 2. 提升字段状态必须附证据（UI 截图/导出对比），不允许"整体允许扫描"顺带升级字段。
 3. 历史验收文档不覆盖，只追加新记录。
+
+## 7. V4.3.2 Reader 兼容性（2026-11-30）
+
+V4.3.2 **没有修改读取协议、版本闸门、扫描信封或字段偏移**：
+
+- Reader / Desktop Agent 的 C# 代码与 `compatibility.json` 未变；
+- 新增能力全部在后端读库/分析层（上下文、任务隔离、九段式简报、需求/角色/风险、可信度与修复）；
+- 后端仍按既有 `scan_id` / `save_generation` / `write_fence` 协议接收扫描结果；
+- Reader 只读边界不变，不新增未验证内存偏移。
+
+因此 V4.3.2 不引入新的 Reader 兼容性风险；真实 FM27 扫描与 A/B/A 验证状态沿用 V4.3.1 的 `BLOCKED` 标记。

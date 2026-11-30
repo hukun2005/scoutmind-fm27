@@ -21,7 +21,7 @@ from ..agents import planner, service as agent_service
 from ..agents.tools import ToolCall
 from ..analytics import squad as squad_analytics
 from ..models import AgentTask, AiReport, AgentMessage, FmSave
-from ..services import game_clock, manager_career
+from ..services import club_context, game_clock, manager_career
 from ..utils import iso, utcnow
 from .approval import ApprovalService, current_generation
 from .events import TaskEventBus
@@ -36,10 +36,12 @@ from .state import (
     EVIDENCE_INSUFFICIENT,
     EVIDENCE_PENDING,
     EVIDENCE_SUFFICIENT,
+    FAILURE_STATUSES,
     STATUS_CANCELLED,
     STATUS_COMPLETED,
     STATUS_FAILED,
     STATUS_RUNNING,
+    STATUS_STALE_CONTEXT,
     STATUS_WAITING_APPROVAL,
     AgentTaskState,
     Limits,
@@ -91,6 +93,21 @@ class AgentNodes:
                 return {
                     "execution_status": STATUS_FAILED,
                     "error": {"code": "AGENT_SCOPE_VIOLATION", "message": "存档已切换，任务失效"},
+                }
+            # V4.3.2 Phase 1.3：任务创建时绑定了俱乐部上下文；切换俱乐部/任期后不得继续执行或发布。
+            if task.context_version and club_context.is_stale(session, task.fm_save_id, task.context_version):
+                message = "执教俱乐部或任务上下文已变化，旧任务结果不作为当前结论"
+                task.status = STATUS_STALE_CONTEXT
+                task.error_code = "AGENT_CONTEXT_STALE"
+                task.error_summary = message
+                task.current_step = "上下文已变化"
+                task.finished_at = utcnow()
+                session.commit()
+                self._emit(session, task.id, "task_stale_context", {"code": "AGENT_CONTEXT_STALE", "message": message})
+                return {
+                    "execution_status": STATUS_STALE_CONTEXT,
+                    "error": {"code": "AGENT_CONTEXT_STALE", "message": message},
+                    "updated_at": iso(utcnow()),
                 }
             task.status = STATUS_RUNNING
             if task.started_at is None:
@@ -863,6 +880,13 @@ class AgentNodes:
 
         session = self.ctx.session_factory()
         try:
+            task = session.get(AgentTask, str(state["task_id"]))
+            stale_reason: str | None = None
+            live_context_version: str | None = None
+            if task is not None and task.context_version:
+                live_context_version = club_context.context_version(session, task.fm_save_id)
+                if live_context_version != task.context_version:
+                    stale_reason = "任务绑定的俱乐部上下文已变化（俱乐部/任期/存档代次），结果仅保留为历史"
             report = agent_service.compose_tool_answer(
                 session,
                 int(state["save_id"]),
@@ -889,13 +913,20 @@ class AgentNodes:
             if bound_spell_id is not None and (live_spell is None or live_spell.get("id") != bound_spell_id):
                 warnings.append("任务执行期间执教俱乐部已变更，本报告基于旧俱乐部，请重新分析")
                 final_level = min_confidence(final_level, CONFIDENCE_LOW)
+            if stale_reason:
+                warnings.append(stale_reason)
+                final_level = min_confidence(final_level, CONFIDENCE_LOW)
             warnings = list(dict.fromkeys(warnings))
             report["orchestrator"] = {
                 "manager_identity": state.get("manager_identity") or {},
-                "career_spell": live_spell or state.get("career_spell") or {},
+                "career_spell": (state.get("career_spell") or {}) if stale_reason else (live_spell or state.get("career_spell") or {}),
                 "club_identity": state.get("club_identity") or {},
                 "game_date": state.get("game_date"),
                 "game_date_source": state.get("game_date_source"),
+                "context_version": task.context_version if task is not None else None,
+                "live_context_version": live_context_version,
+                "data_version": task.data_version if task is not None else None,
+                "stale_context": bool(stale_reason),
                 "analysis_plan": state.get("analysis_plan") or [],
                 "selected_agents": state.get("selected_agents") or [],
                 "evidence": evidence,
@@ -920,8 +951,29 @@ class AgentNodes:
                 "warnings": warnings,
             }
             report["final_recommendation"] = final_recommendation
-            task = session.get(AgentTask, str(state["task_id"]))
-            if task is not None:
+            if stale_reason:
+                report["stale_context"] = {
+                    "stale": True,
+                    "reason": stale_reason,
+                    "bound_context_version": task.context_version if task is not None else None,
+                    "live_context_version": live_context_version,
+                }
+            if task is not None and stale_reason:
+                # 旧俱乐部报告保留在 final_result_json 作为历史，但不写入当前 AiReport/会话，
+                # 避免 A 俱乐部的旧任务覆盖 B 俱乐部的分析结果。
+                task.status = STATUS_STALE_CONTEXT
+                task.error_code = "AGENT_CONTEXT_STALE"
+                task.error_summary = stale_reason
+                task.current_step = "上下文已变化"
+                task.finished_at = utcnow()
+                session.commit()
+                self._emit(
+                    session,
+                    task.id,
+                    "task_stale_context",
+                    {"code": "AGENT_CONTEXT_STALE", "message": stale_reason},
+                )
+            elif task is not None:
                 task.status = STATUS_COMPLETED
                 task.current_step = "生成报告"
                 session.add(
@@ -964,12 +1016,13 @@ class AgentNodes:
                 except Exception:  # noqa: BLE001 - 决策追踪是旁路能力
                     session.rollback()
             return {
-                "execution_status": STATUS_COMPLETED,
+                "execution_status": STATUS_STALE_CONTEXT if stale_reason else STATUS_COMPLETED,
                 "final_report": report,
                 "final_recommendation": final_recommendation,
                 "confidence_level": final_level,
                 "warnings": warnings,
-                "current_step": "生成报告",
+                "error": {"code": "AGENT_CONTEXT_STALE", "message": stale_reason} if stale_reason else None,
+                "current_step": "上下文已变化" if stale_reason else "生成报告",
                 "updated_at": iso(utcnow()),
             }
         finally:
@@ -978,28 +1031,30 @@ class AgentNodes:
     # -- 节点：失败 -----------------------------------------------------------------------------
     def fail(self, state: AgentTaskState) -> dict[str, Any]:
         error = state.get("error") or {"code": "AGENT_RUNTIME_ERROR", "message": "任务失败"}
+        stale = error.get("code") == "AGENT_CONTEXT_STALE" or state.get("execution_status") == STATUS_STALE_CONTEXT
+        status = STATUS_STALE_CONTEXT if stale else STATUS_FAILED
         session = self.ctx.session_factory()
         try:
             task = session.get(AgentTask, str(state.get("task_id") or ""))
             if task is not None:
-                task.status = STATUS_FAILED
+                task.status = status
                 task.error_code = str(error.get("code"))[:64]
                 task.error_summary = str(error.get("message"))[:1000]
                 session.commit()
-                self._emit(session, task.id, "task_failed", error)
+                self._emit(session, task.id, "task_stale_context" if stale else "task_failed", error)
         finally:
             session.close()
-        return {"execution_status": STATUS_FAILED, "error": error}
+        return {"execution_status": status, "error": error}
 
     # -- 条件边 ---------------------------------------------------------------------------------
     def route_after_scope(self, state: AgentTaskState) -> str:
-        return "fail" if state.get("execution_status") == STATUS_FAILED else "load_context"
+        return "fail" if state.get("execution_status") in FAILURE_STATUSES else "load_context"
 
     def route_after_plan(self, state: AgentTaskState) -> str:
-        return "fail" if state.get("execution_status") == STATUS_FAILED else "validate_plan"
+        return "fail" if state.get("execution_status") in FAILURE_STATUSES else "validate_plan"
 
     def route_after_validate_plan(self, state: AgentTaskState) -> str:
-        if state.get("execution_status") == STATUS_FAILED:
+        if state.get("execution_status") in FAILURE_STATUSES:
             return "fail"
         if not state.get("execution_plan"):
             return "cross_validate"
@@ -1007,7 +1062,7 @@ class AgentNodes:
 
     def route_after_review(self, state: AgentTaskState) -> str:
         status = state.get("execution_status")
-        if status == STATUS_FAILED:
+        if status in FAILURE_STATUSES:
             return "fail"
         if status == STATUS_CANCELLED:
             return "cancelled"
@@ -1021,17 +1076,17 @@ class AgentNodes:
         return "continue"
 
     def route_after_assess(self, state: AgentTaskState) -> str:
-        if state.get("execution_status") == STATUS_FAILED:
+        if state.get("execution_status") in FAILURE_STATUSES:
             return "fail"
         if state.get("supplement_requested"):
             return "supplement"
         return "cross_validate"
 
     def route_after_cross(self, state: AgentTaskState) -> str:
-        return "fail" if state.get("execution_status") == STATUS_FAILED else "specialist_analysis"
+        return "fail" if state.get("execution_status") in FAILURE_STATUSES else "specialist_analysis"
 
     def route_after_approval(self, state: AgentTaskState) -> str:
-        if state.get("execution_status") == STATUS_FAILED:
+        if state.get("execution_status") in FAILURE_STATUSES:
             return "fail"
         pending = list(state.get("pending_steps") or [])
         plan = list(state.get("execution_plan") or [])

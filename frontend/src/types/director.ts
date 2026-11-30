@@ -85,3 +85,40 @@ export interface DirectorAnswer {
   director?: boolean
   generated_at: string
 }
+
+/** V4.3.2 九段式总监简报：结论 + 证据 + 置信度 + 缺失说明。 */
+export type BriefConfidence = 'none' | 'low' | 'medium' | 'high'
+
+export interface DirectorBriefItem {
+  label: string
+  detail: string
+  evidence: string[]
+  confidence: BriefConfidence
+}
+
+export interface DirectorBriefSection {
+  key: string
+  title: string
+  items: DirectorBriefItem[]
+  confidence: BriefConfidence
+  gaps: string[]
+}
+
+export interface DirectorBrief {
+  save_id: number
+  generated_at: string
+  algorithm_version: string
+  context_version: string | null
+  data_version: string | null
+  context: {
+    club: { id?: number; name?: string; league?: string | null } | null
+    manager: { name?: string | null; identity_state?: string | null } | null
+    season: string | null
+    game_date: string | null
+    diagnostics: { has_baseline?: boolean; stale?: boolean; last_analyzed_at?: string | null } | null
+  }
+  sections: DirectorBriefSection[]
+  confidence: BriefConfidence
+  warnings: string[]
+  note: string
+}

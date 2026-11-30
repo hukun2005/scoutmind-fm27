@@ -21,6 +21,7 @@ from ..analytics.recruitment import (
 from ..db import get_db
 from ..models import FmSave
 from ..schemas import CompareRequest, RecruitmentSearchRequest, ShortlistRequest
+from ..services import recruitment_needs, transfer_fit
 from .deps import (
     get_active_save,
     get_current_user,
@@ -40,6 +41,46 @@ def model() -> dict[str, Any]:
         "dimension_weights": DIMENSION_WEIGHTS,
         "note": "属性权重是初始模型，需结合 FM27 实际字段与角色职责校准，不是官方评分公式",
     }
+
+
+@router.get("/recruitment/needs", summary="由当前阵容自动生成引援需求")
+def needs(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """位置短板、合同到期、高薪低贡献与人员过剩都会生成需求；预算未知不补 0。"""
+    return recruitment_needs.build(db, save_id or save.id)
+
+
+@router.get("/transfer/fit/{instance_id}", summary="七维引援适配评分")
+def fit(
+    instance_id: int,
+    budget: float | None = Query(default=None, ge=0),
+    wage_cap: float | None = Query(default=None, ge=0),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """Ability/Tactical/Squad Need/Financial/Development/Availability/Data Confidence。"""
+    instance_in_save_or_404(db, instance_id, save)
+    try:
+        return transfer_fit.score(db, save.id, instance_id, budget=budget, wage_cap=wage_cap)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail={"code": "player_not_found", "message": str(exc)}) from exc
+
+
+@router.get("/transfer/renewal/{instance_id}", summary="续约 vs 出售方案")
+def renewal(
+    instance_id: int,
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """给出方向、证据与成本未知说明；不自动报价或签约。"""
+    instance_in_save_or_404(db, instance_id, save)
+    try:
+        return transfer_fit.renewal_plan(db, save.id, instance_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail={"code": "player_not_found", "message": str(exc)}) from exc
 
 
 @router.post("/recruitment/search")

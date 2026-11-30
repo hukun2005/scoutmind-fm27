@@ -27,7 +27,7 @@ from .deps import get_active_save, get_current_user
 
 router = APIRouter()
 
-TERMINAL = {"completed", "failed", "cancelled"}
+TERMINAL = {"completed", "failed", "cancelled", "stale_context"}
 
 
 def _http(exc: AgentRuntimeError) -> HTTPException:

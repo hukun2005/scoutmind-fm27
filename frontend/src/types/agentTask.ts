@@ -10,6 +10,7 @@ export type AgentTaskStatus =
   | 'completed'
   | 'failed'
   | 'cancelled'
+  | 'stale_context'
 
 export interface AgentTaskDiagnostics {
   task_type?: string | null

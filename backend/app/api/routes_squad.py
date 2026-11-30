@@ -35,10 +35,31 @@ from ..services.squad_diagnostics import (
     diagnosis_status,
     latest_diagnostic,
 )
+from ..services import squad_development
 from ..utils import iso, utcnow
 from .deps import get_active_save
 
 router = APIRouter()
+
+
+@router.get("/squad/roles", summary="阵容角色分层")
+def roles(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """主力核心/重要轮换/普通轮换/年轻培养/边缘/可出售；不只依赖 CA。"""
+    return squad_development.roles(db, save_id or save.id)
+
+
+@router.get("/squad/risk-center", summary="阵容风险中心")
+def risk_center(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """位置深度、合同、年龄、关键球员依赖、可用性与财务未知项。"""
+    return squad_development.risk_center(db, save_id or save.id)
 
 
 @router.get("/squad/overview")

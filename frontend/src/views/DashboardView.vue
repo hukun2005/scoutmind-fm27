@@ -561,7 +561,10 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
           </li>
         </ol>
         <template #footer>
-          简报只使用当前存档可观测字段；缺失字段会说明原因，不会被记为 0，也不会把推测当成游戏真实属性。
+          <div class="brief-footer">
+            <span>简报只使用当前存档可观测字段；缺失字段会说明原因，不会被记为 0，也不会把推测当成游戏真实属性。</span>
+            <el-button link type="primary" size="small" @click="go('/director')">查看九段式结论 →</el-button>
+          </div>
         </template>
       </SectionCard>
 
@@ -974,6 +977,14 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 
 .brief__link:hover {
   text-decoration: underline;
+}
+
+.brief-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sm-space-2);
+  flex-wrap: wrap;
 }
 
 /* ---------- 关注点 ---------- */

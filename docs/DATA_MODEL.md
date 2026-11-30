@@ -126,3 +126,45 @@
 - 人工确认为 `resolved` 时在 `identity_matches` 追加一条 `strategy=unresolved_manual_link`，不会改写既有球员姓名，也不会补造快照。
 - 迁移 `a8c4d5e6f701` 只新增三张表与其索引/外键，不修改 `player_instances.save_local_uid`，也不触碰历史数据。
 
+
+## 7. V4.3.2 上下文隔离与修复审计（2026-11-30）
+
+### 7.1 `agent_tasks` 新增列
+
+| 列 | 类型 | 含义 |
+| --- | --- | --- |
+| `club_id` | int NULL | 任务创建时执教的俱乐部（软引用，避免循环外键） |
+| `career_spell_id` | int NULL | 任务创建时的经理任期 |
+| `context_version` | varchar(64) NULL | 身份上下文 SHA-256；俱乐部/任期/存档代次/经理状态变化即失效 |
+| `data_version` | varchar(64) NULL | 创建时最近诊断输入指纹；无基准则为 NULL |
+| `manager_identity_status` | varchar(32) NULL | 创建时经理身份状态 |
+
+索引：`ix_agent_tasks_context (fm_save_id, context_version)`、`ix_agent_tasks_save_status (fm_save_id, status)`。
+旧任务没有 `context_version` 时不做 stale 判定（兼容历史数据）。
+
+### 7.2 `data_repair_records`（新表）
+
+| 列 | 含义 |
+| --- | --- |
+| `fm_save_id` | 归属存档 |
+| `target_table` / `target_id` / `field` | 修复目标 |
+| `old_value` / `new_value` | 原始值与修复值（文本） |
+| `rule_code` | `trim_text` / `empty_to_null`；阻断项不落库 |
+| `reason` | 人类可读原因 |
+| `status` | `applied` / `reverted` |
+| `actor` | 触发者（如 `user:1`） |
+| `reverted_at` | 回滚时间 |
+
+索引：`ix_data_repair_records_fm_save_id`、`ix_data_repairs_save_created (fm_save_id, created_at)`。
+
+约束：仅记录可确定、可回滚的格式修复；身份冲突、金额未知、俱乐部不确定、空姓名等不自动修改。
+`players` 是跨存档稳定身份，姓名空白归一属于格式修复，不改变姓名内容。
+
+### 7.3 新增索引
+
+| 索引 | 表 | 列 |
+| --- | --- | --- |
+| `ix_transfer_save_season_status` | `transfer_history` | `(fm_save_id, season, status)` |
+| `ix_agent_tasks_save_status` | `agent_tasks` | `(fm_save_id, status)` |
+
+迁移 head：`c0d1e2f3a4b5`。
