@@ -19,6 +19,7 @@
 | TD-433-12 | Medium | 开放历史 PR 堆积（#2–#6/#20/#25/#34/#36/#37） | GitHub | 长期 OPEN，内容未知是否已进入 main | 明确“已合并/已被取代/仍有价值” | 审阅与合并风险 | Phase 11 逐个记录状态，不擅自关闭/合并 | 报告列出每个 PR 的处置建议 |
 | TD-433-13 | Low | 本地全量 Playwright 并发不稳定 | `frontend/playwright.config.ts` | 并发 worker 下冷启动超时 | 串行稳定 | 本地回归误报 | `workers: 1` | 本地全量 Playwright 连续两次绿 |
 | TD-433-14 | Low | `docs/` 历史报告命名不统一 | `docs/*` | 检索成本高 | V4.3.3 起统一 `V433_*` | 维护成本 | 新文档统一前缀 | 13 份交付文档齐全 |
+| TD-433-15 | High | 未知币种可能落为默认 EUR 并参与换算 | `backend/app/ingestion/protocol.py`（`currency` 默认 EUR）、前端 `utils/currency.ts` | 协议未提供币种时使用默认值 | 未知币种显式标记 `currency_unknown`，不参与折算与汇总 | 可能把非欧元金额当成欧元展示 | 在导入与展示层区分“币种未知”，未知只显示原值 | 转会/薪资未知币种不出现换算后的欧元金额 |
 
 ## 本轮明确不做（需真实环境或业务决策）
 
