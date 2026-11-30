@@ -208,7 +208,34 @@ public sealed class ScanWriter
             stream.Flush(flushToDisk: true);
         }
 
-        File.Move(temporary, path, overwrite: true);
+        ReplaceWithRetry(temporary, path);
+    }
+
+    /// <summary>
+    /// Replace the target with a bounded retry. Antivirus/indexers can briefly hold the old scan file;
+    /// the temp file is written and flushed first, so a failed replace never damages the previous file.
+    /// </summary>
+    internal static void ReplaceWithRetry(string source, string target, int attempts = 6, int delayCapMs = 250)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(source, target, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= Math.Max(1, attempts))
+                {
+                    throw new IOException(
+                        $"无法替换扫描文件 {target}：{ex.Message}。临时文件 {source} 已保留，旧文件未被破坏。",
+                        ex);
+                }
+
+                Thread.Sleep(Math.Min(50 * attempt, Math.Max(1, delayCapMs)));
+            }
+        }
     }
 
     /// <summary>把外部提供的标识安全化为文件名片段。</summary>
