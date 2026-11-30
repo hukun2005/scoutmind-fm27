@@ -33,6 +33,7 @@ StateMachineTests.Run(harness);
 VdfParserTests.Run(harness);
 CompatibilityTests.Run(harness);
 ScanEnvelopeTests.Run(harness);
+await ScanWriterTests.RunAsync(harness);
 await CliParserTests.RunAsync(harness);
 ProbeReportTests.Run(harness);
 await ScannerAdapterTests.RunAsync(harness);

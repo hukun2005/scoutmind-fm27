@@ -2,6 +2,28 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.3.4] - 2026-11-30
+
+FMSuperScout 核心专项研究与选择性升级：上游 1.7.4、快照与成长审计、Deal Table 冲突标记、Reader 文件安全、角色与身价模型研究。
+
+### 新增
+
+- **上游 1.7.4**：`Fields.VerifiedMinors {0,1}` + `IsVerified`；`Dumper` 使用 `IsVerified` 判定版本，替换重试提升为 12 次 / 间隔 ≤2s；保留 `OutDir` 环境变量覆盖补丁并参数化重试供测试。
+- **Deal Table 冲突标记**：同一球员出现第二个“已达成未执行”目标时，两条记录全部保留，并在导入结果写入“存在多条已达成未生效交易，全部保留待核实”。
+- **Reader 输出文件安全**：`ScanWriter` 增加 `ReplaceWithRetry`（6 次 / 间隔 ≤250ms），失败时保留 `.tmp` 与上一份有效文件。
+- **专项测试**：上游升级 6 项、快照/成长 4 项、Deal Table 7 项、`ScanWriter` 文件安全 4 项。
+
+### 变更
+
+- 版本闸门：FM27.1 构建 `26620374` 为 verified；`26577676` 为 candidate，拒绝扫描。
+- 桌面安装包版本元数据由 `4.2.8` 对齐到 `4.3.4`；`docs/THIRD_PARTY_NOTICES.md` 更新到上游 v1.7.4。
+- 角色评分、身价模型只输出对比研究，未替换现有模板与权重。
+
+### 验证
+
+- 详见 [docs/v4.3.4/V434_TEST_REPORT.md](docs/v4.3.4/V434_TEST_REPORT.md)：.NET 两套测试、后端全量、前端构建、Playwright。
+- 真实 FM27 存档验证、18k/60k/74k 性能为 `NOT_RUN`；历史已完成转会仍为 `BLOCKED`。
+
 ## [V4.3.3] - 2026-11-30
 
 真实数据源突破与稳定性收口：修复 CI 回归、接入“已达成未执行”转会、重建官方中文名词典并统一中文优先显示。

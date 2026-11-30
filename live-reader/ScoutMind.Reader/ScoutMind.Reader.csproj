@@ -18,6 +18,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ScoutMind.Reader.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Single source of truth for the compatibility list lives at the repo config/ folder. -->
     <Content Include="..\..\config\compatibility.json"
              Link="compatibility.json"
