@@ -66,4 +66,15 @@
 
 ## 6. 远程 CI
 
-推送分支后以 GitHub Actions 实际结果为准；本报告不在本地虚报远程状态。若远程仍红，按 job 日志继续修复，不通过放宽断言解决。
+分支 `feature/v4.3.3-real-data-intelligence` 的 CI run **`46377586843` = success（36m37s）**，6 个 job 全部通过：
+
+| Job | 结果 |
+| --- | --- |
+| Backend (pytest + migrations) | success |
+| Playwright (governance) | success |
+| Frontend (typecheck + build) | success |
+| .NET readers and agent | success |
+| Upload / identity / agent isolation regressions | success |
+| PostgreSQL migration compatibility | success |
+
+对应提交：`6a4ffb4`（本文档更新会触发新的 docs-only CI，结果以 PR 最新 run 为准；代码未变）。

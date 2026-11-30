@@ -53,6 +53,7 @@
 | SQLite 迁移 | upgrade→downgrade→upgrade PASS | head `c0d1e2f3a4b5` |
 | PostgreSQL 迁移 | **NOT_RUN（本地）** | 交由 CI |
 | 前端类型检查 + 构建 | PASS | |
+| 远程 CI（6 jobs） | **success**（run `46377586843`，36m37s） | Backend / Playwright / Frontend / .NET / 隔离回归 / PostgreSQL 全绿 |
 | Windows 发布 / 安装包 | PASS / PASS（未签名） | 172.4 MB |
 
 ### 3.1 后端全量最终结果

@@ -9,7 +9,7 @@
 | Phase | 内容 | 状态 | 证据/产出 |
 | --- | --- | --- | --- |
 | 0 | 仓库审计与计划 | PASS | 本文件 + `V433_ARCHITECTURE_AUDIT.md` + `V433_TECH_DEBT_REGISTER.md` |
-| 1 | CI / Playwright 回归 | PASS（本地） | 修复 TD-433-01/02/13；`V433_CI_STABILITY_REPORT.md`；远程 CI `PENDING` |
+| 1 | CI / Playwright 回归 | PASS | 修复 TD-433-01/02/13；`V433_CI_STABILITY_REPORT.md`；远程 CI `46377586843` 全绿 |
 | 2 | 历史转会数据源 | BLOCKED（历史）/ PARTIAL（pending 接入） | `V433_HISTORICAL_TRANSFER_SOURCE_RESEARCH.md` |
 | 3 | 中文姓名来源 | PARTIAL | `V433_CHINESE_NAME_SOURCE_REPORT.md`；真实重建 38.60% / 37.30% |
 | 4 | 经理 / 俱乐部身份 | PASS（代码+模拟） | `V433_MANAGER_CLUB_IDENTITY_REPORT.md`；真实埃弗顿俱乐部 BLOCKED |
