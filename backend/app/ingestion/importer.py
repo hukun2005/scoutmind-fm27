@@ -1144,6 +1144,17 @@ class ScanImporter:
         )
         if existing is not None:
             return
+        conflict = self.session.scalar(
+            select(Transfer.id).where(
+                Transfer.fm_save_id == job.fm_save_id,
+                Transfer.player_instance_id == instance.id,
+                Transfer.status == "agreed",
+                Transfer.source_record_id != record_id,
+            )
+        )
+        if conflict is not None:
+            # 同一球员出现第二个已达成目标：无法判断哪条作废，全部保留并在导入报告里标记冲突。
+            outcome.warnings.append(f"球员 {record.name} 存在多条已达成未生效交易，全部保留待核实")
         target = _club_by_name(clubs, agreed.to_club_uid)
         current = self.session.get(Club, instance.club_id) if instance.club_id else None
         transfer_date = agreed.transfer_date or payload.scan.game_date or payload.scan.observed_at.date()
