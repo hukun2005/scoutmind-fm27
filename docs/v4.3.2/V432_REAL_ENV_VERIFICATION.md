@@ -80,7 +80,7 @@
 - `/data-quality/trust-v2`：CA/PA 覆盖 100%，属性 verified；俱乐部归属 0.36%，统计与转会缺失；`overall_state=stale`（经理身份 CHANGED）。
 - 阵容诊断 `unavailable_signals` 明确包含 `injury` 与 `suspension`，伤病/停赛保持 unknown，没有被当作健康。
 
-**状态：PASS（不伪造市场报价与伤病状态）**；**真实转会知识：BLOCKED（0 样本）**。
+**状态：PASS（不伪造市场报价与伤病状态）**；**真实转会读取：BLOCKED（上游只扫未执行协议，不导出历史转会；本次 0 deal-records）**。
 
 ### 补充：北京国安存档复测（独立 save 3）
 
@@ -90,6 +90,15 @@
 - 结论：两个真实存档都没有可读转会记录，**真实转会读取仍为 BLOCKED**；需要上游暴露 deal-records 或换有转会历史的存档再验。
 - 存档隔离：北京国安落到独立 save 3（18,614 球员），埃弗顿 save 2 数据未被混入。
 - 经理身份：该存档上游只给 `(260273002)`（无姓名）。读取器识别为占位 ID，不写 `manager` 块并给出警告；后端二次防御，不落证据；`/context/current` 保持 `UNAVAILABLE`，没有伪造成 `VERIFIED`。
+
+### 转会读取的根因（用户确认埃弗顿存档有转会记录）
+
+- 用户确认埃弗顿存档内有转会记录；重新扫描（59,130 名球员、游戏日期 2027-05-01）上游仍报 `Transferakkoorden: 0 spelers (van 0 deal-records)`，报文 `transfers=0`。
+- 源码定位：
+  - `third_party/FMSuperScout/src/Dumper.cs` 的 `ScanAgreedTransfers` 只扫描“已达成但尚未执行”的转会协议，并按记录形状识别 deal 表，不导出已完成的历史转会；
+  - `UpstreamDumpMapper.cs` 固定输出 `transfers=[]`，`coverage.transfers=false`、`coverage.agreed_transfers=false`；
+  - 因此 ScoutMind 协议层从未收到真实历史转会。
+- 结论：真实转会读取 **BLOCKED 属于数据源缺口**（上游只可能提供未来协议，且本次 0 条），不是市场知识模块误判；`/market/knowledge` 的 `not_a_quote=true` 是正确行为。
 
 ## 7. 中文姓名
 
@@ -120,7 +129,7 @@
 | 经理身份（手动确认） | PASS | 手动路径仍保留，`PENDING_CONFIRMATION` 语义不变 |
 | A→B→A 任期/诊断隔离 | PASS | 4 任期、3 次切换、诊断不继承 |
 | Agent stale_context | PASS | 切队后任务置 `stale_context` |
-| 真实转会读取 | BLOCKED | 本次存档 0 条 |
+| 真实转会读取 | BLOCKED | 用户确认存档有转会，上游仍 0 deal-records；只扫未执行协议，不导出历史 |
 | 伤病/停赛 | PASS（unknown） | 诊断明确标记不可用 |
 | 市场知识不作为报价 | PASS | `not_a_quote=true` |
 | 中文球员姓名 | BLOCKED | 游戏显示中文，读取器只提供拉丁姓名；无本地化姓名数据源 |
