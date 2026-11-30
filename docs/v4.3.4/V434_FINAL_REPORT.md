@@ -90,7 +90,9 @@
 ### PR
 
 - 分支：`feature/v4.3.4-fmsuperscout-core-upgrade`
-- 未合并 `main`；PR 由本分支推送后创建，详见任务输出。
+- PR：**#48** — https://github.com/hukun2005/scoutmind-fm27/pull/48
+- 未合并 `main`，等待评审。
+- 说明：本机到 `github.com` 的 443 直连被重置（代理未运行），分支通过 GitHub API 以相同提交信息与相同文件树重建后推送；已校验远程最终 tree 与本地 `HEAD^{tree}` 完全一致（`a1bc9c4`）。
 
 ## 7. 复现命令
 
