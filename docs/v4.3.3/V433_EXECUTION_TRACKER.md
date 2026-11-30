@@ -1,0 +1,49 @@
+# V4.3.3 执行跟踪
+
+版本目标：真实数据源突破 + 历史转会读取 + 中文姓名定位 + 经理俱乐部身份 + CI 修复 + 发布稳定性。  
+分支：`feature/v4.3.3-real-data-intelligence`（基于 `origin/main` @ `6effa4a`）。  
+最后更新：2026-11-30。
+
+## 阶段状态总览
+
+| Phase | 内容 | 状态 | 证据/产出 |
+| --- | --- | --- | --- |
+| 0 | 仓库审计与计划 | PASS | 本文件 + `V433_ARCHITECTURE_AUDIT.md` + `V433_TECH_DEBT_REGISTER.md` |
+| 1 | CI / Playwright 回归 | PASS（本地） | 修复 TD-433-01/02/13；`V433_CI_STABILITY_REPORT.md`；远程 CI `PENDING` |
+| 2 | 历史转会数据源 | BLOCKED | `V433_HISTORICAL_TRANSFER_SOURCE_RESEARCH.md` |
+| 3 | 中文姓名来源 | PARTIAL | `V433_CHINESE_NAME_SOURCE_REPORT.md`（来源已存在，工具已便携化，真实重建视环境） |
+| 4 | 经理 / 俱乐部身份 | PASS（代码+模拟） | `V433_MANAGER_CLUB_IDENTITY_REPORT.md`；真实埃弗顿俱乐部 BLOCKED |
+| 5 | AI 总监闭环 | PARTIAL | `V433_AI_SPORTING_DIRECTOR_REPORT.md`；LLM live 未配置 → NOT_RUN |
+| 6 | 智能转会决策 | PARTIAL | `V433_TRANSFER_DECISION_REPORT.md` |
+| 7 | 数据质量与可信度 | PARTIAL | 见最终报告 |
+| 8 | 性能与数据库 | PARTIAL | `V433_PERFORMANCE_DATABASE_REPORT.md`（实测规模为准） |
+| 9 | UI/UX 收口 | PARTIAL | `V433_UI_UX_REPORT.md` |
+| 10 | 完整系统测试 | PASS/PARTIAL | `V433_FINAL_RELEASE_REPORT.md`（模拟 PASS 与真实 BLOCKED 分开） |
+| 11 | Windows 发布准备 | PARTIAL | `V433_WINDOWS_RELEASE_READINESS.md` |
+
+状态口径：`PASS` / `PARTIAL` / `FAIL` / `NOT_RUN` / `BLOCKED` / `SIMULATED`。`SIMULATED` 不计入真实环境验收。
+
+## Phase 1 变更清单
+
+| 文件 | 变更 |
+| --- | --- |
+| `frontend/src/views/PlayersView.vue` | 数字筛选（年龄、CA、PA、身价、周薪）由 `@change` 改为 `@input`，依赖既有 200ms 防抖 |
+| `frontend/vite.config.ts` | `optimizeDeps.include` 预打包 vue/pinia/axios/dayjs/element-plus/echarts，消除开发服务器运行时依赖优化导致的整页重载 |
+| `frontend/playwright.config.ts` | `workers: 1`，避免冷启动并发争抢导致无关超时 |
+| `frontend/tests/e2e/v4.0-03-players.spec.ts` | 新增：返回上一页保留 CA 下限；多条件翻页保留；快速连续修改只提交最终值 |
+| `backend/app/agent_runtime/nodes.py` | `finalize_report` 在 completed / stale_context 两个分支同事务写入 `final_result_json` |
+
+## 本地验证结果
+
+| 检查 | 结果 | 备注 |
+| --- | --- | --- |
+| `pytest tests/test_v333_runtime_api.py` | 5 passed | 覆盖原 CI 失败用例 |
+| `pytest`（全量 1014） | 运行中/见最终报告 | 以最终日志为准 |
+| `npm run build`（vue-tsc + vite build） | PASS | 13.66s |
+| `playwright 球员探索 spec` | 27 passed | 含 3 条新增用例 |
+| 全量 Playwright | 见 `V433_CI_STABILITY_REPORT.md` | 串行后复跑 |
+
+## 待决事项
+
+- 远程 CI 结果以 push 后 GitHub Actions 为准，不在本地虚报。
+- 历史转会、真实埃弗顿俱乐部身份、真实 LLM 联调：证据不足，标记 BLOCKED / NOT_RUN。
