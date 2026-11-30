@@ -636,7 +636,7 @@ onBeforeUnmount(() => {
             <span class="compare-cell compare-cell--label" role="columnheader">项目</span>
             <span v-for="detail in selected" :key="detail.summary.instance_id" class="compare-cell" role="columnheader">
               <router-link class="compare-name" :to="`/players/${detail.summary.instance_id}`">
-              <PlayerName :name="detail.summary.name" :name-zh="detail.summary.name_zh" size="md" />
+              <PlayerName :name="detail.summary.name" :name-zh="detail.summary.name_zh" size="md" show-original />
               </router-link>
               <span class="compare-club">{{ displayText(detail.summary.club) }}</span>
             </span>

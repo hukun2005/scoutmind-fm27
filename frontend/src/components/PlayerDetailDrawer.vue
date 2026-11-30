@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
             <section class="pd-identity">
               <div class="pd-avatar" aria-hidden="true">{{ initials }}</div>
               <div class="pd-identity__text">
-                <h2 class="pd-name"><PlayerName :name="summary.name" :name-zh="summary.name_zh" size="lg" /></h2>
+                <h2 class="pd-name"><PlayerName :name="summary.name" :name-zh="summary.name_zh" size="lg" show-original /></h2>
                 <p class="pd-sub">{{ identityLine }}</p>
                 <p class="pd-sub pd-sub--faint">{{ bioLine }}</p>
               </div>
