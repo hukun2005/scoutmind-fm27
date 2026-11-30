@@ -10,14 +10,16 @@ import { displayText } from '../utils/format'
 const props = withDefaults(
   defineProps<{
     name: string | null | undefined
-    /** 官方中文名；存在时主显示中文、副显示英文原名。 */
+    /** 官方中文名；存在时主显示中文。英文原名默认不显示，仅在详情等明确需要核对时开启。 */
     nameZh?: string | null
     alt?: string | null
+    /** 是否在名称旁显示英文原名（默认关闭，保持全站中文优先）。 */
+    showOriginal?: boolean
     size?: 'sm' | 'md' | 'lg'
     density?: 'inline' | 'stacked'
     as?: 'span' | 'div'
   }>(),
-  { nameZh: null, alt: null, size: 'md', density: 'stacked', as: 'span' },
+  { nameZh: null, alt: null, showOriginal: false, size: 'md', density: 'stacked', as: 'span' },
 )
 
 const localized = computed(() => (props.nameZh ?? '').trim())
@@ -25,6 +27,7 @@ const localized = computed(() => (props.nameZh ?? '').trim())
 const primary = computed(() => (localized.value ? localized.value : displayText(props.name)))
 
 const secondary = computed(() => {
+  if (!props.showOriginal) return ''
   const value = (localized.value ? props.name ?? '' : props.alt ?? '').trim()
   return value && value !== primary.value ? value : ''
 })

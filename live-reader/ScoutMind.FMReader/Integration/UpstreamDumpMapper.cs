@@ -39,6 +39,9 @@ public sealed class MappingDiagnostics
     /// <summary>id 存在但不是合法身份的球员数。</summary>
     public int InvalidUidPlayers { get; set; }
 
+    /// <summary>上游提供“已达成未执行”转会的球员数（写入 agreed_transfer，不进入历史已完成统计）。</summary>
+    public int AgreedTransfers { get; set; }
+
     /// <summary>额外告警。</summary>
     public List<string> Notes { get; } = new();
 }
@@ -329,6 +332,29 @@ public sealed partial class UpstreamDumpMapper
             diagnostics.PlayersWithTeamType++;
         }
 
+        // 上游只导出“已达成但尚未执行”的转会协议（transferTo/transferDate）。
+        // 它是真实数据，但不是历史已完成转会，因此只写 agreed_transfer（后端导入为 pending），
+        // 绝不进入 transfers 历史数组，也不计入转会支出统计。
+        var agreedTo = ReadString(player, "transferTo");
+        if (!string.IsNullOrWhiteSpace(agreedTo))
+        {
+            var agreedUid = ClubUid(agreedTo);
+            if (!clubs.ContainsKey(agreedUid))
+            {
+                clubs[agreedUid] = NewClub(agreedUid, agreedTo, isUserClub: false, reputation: null);
+            }
+
+            var agreed = new JsonObject { ["to_club_uid"] = agreedUid };
+            var agreedDate = NormalizeDate(ReadString(player, "transferDate"));
+            if (agreedDate is not null)
+            {
+                agreed["transfer_date"] = agreedDate;
+            }
+
+            node["agreed_transfer"] = agreed;
+            diagnostics.AgreedTransfers++;
+        }
+
         var attributes = MapAttributes(player, diagnostics);
         if (attributes.Count > 0)
         {
@@ -417,6 +443,7 @@ public sealed partial class UpstreamDumpMapper
         "id", "name", "age", "dob", "birthYear", "birthDoy", "nat", "natId", "club", "div", "ca", "pa",
         "wage", "expires", "pos", "posArr", "posNat", "foot", "height", "value", "askingPrice", "wageDemand",
         "listed", "loanListed", "notForSale", "setForRelease", "clubRep", "worldRep", "teamType", "attrs",
+        "transferTo", "transferDate",
         "ambition", "loyalty", "professionalism", "adaptability", "pressure", "sportsmanship", "temperament",
         "controversy", "job", "jobId", "jobPrefs", "prefJob", "state", "v", "source",
     };
@@ -450,7 +477,7 @@ public sealed partial class UpstreamDumpMapper
             ["team_tiers"] = false,
             ["loans"] = false,
             ["ownership"] = false,
-            ["agreed_transfers"] = false,
+            ["agreed_transfers"] = diagnostics.AgreedTransfers > 0,
             ["transfers"] = false,
             ["statistics"] = false,
         };
@@ -466,6 +493,13 @@ public sealed partial class UpstreamDumpMapper
         if (coverage["transfers"] is false)
         {
             warnings.Add("上游 dump 不含转会历史与逐场统计：转会与表现模块只能显示已有数据。");
+        }
+
+        if (diagnostics.AgreedTransfers > 0)
+        {
+            warnings.Add(
+                $"{diagnostics.AgreedTransfers} 名球员存在已达成但未执行的转会：按 pending 交易导入，"
+                + "不计入历史支出，也不视为已完成。");
         }
 
         if (coverage["loans"] is false)

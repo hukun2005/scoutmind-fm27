@@ -14,6 +14,22 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  // 预打包体积较大的依赖，避免开发服务器在首批页面加载时才做依赖优化并触发整页重载
+  // （整页重载会清空页面内状态，曾导致 e2e 在冷缓存 CI 上出现随机失败）。
+  optimizeDeps: {
+    include: [
+      'vue',
+      'vue-router',
+      'pinia',
+      'axios',
+      'dayjs',
+      'element-plus',
+      'echarts/core',
+      'echarts/charts',
+      'echarts/components',
+      'echarts/renderers',
+    ],
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

@@ -1,14 +1,14 @@
 """Build the offline official Chinese player-name dictionary for ScoutMind.
 
 Sources (installed Football Manager 27, read-only):
-  1. shared/data/database/db/2700/2700_fm/lang_db.dat  -> component dictionary
-  2. Documents/Sports Interactive/Football Manager 27/**/*.{rec,pkm,scm,apm}
+  1. <FM install>/shared/data/database/db/<ver>/<ver>_fm/lang_db.dat -> component dictionary
+  2. <user data>/ Sports Interactive/Football Manager 27/**/*.{rec,pkm,scm,apm}
      -> game-rendered localized full names (ground truth for both components)
-  3. Documents/Sports Interactive/Football Manager 27/games/*.fm
+  3. <user data>/Sports Interactive/Football Manager 27/games/*.fm
      -> in-save name cache: every person record stores the English name fields
         followed by the exact Chinese full name + surname the game renders.
 
-Output: backend/app/localization/data/player_names_zh.json.gz
+Output: backend/app/localization/data/player_names_zh.json.gz (overridable).
 
 The rule is deliberately conservative:
   * full name: only when the sources give a clean, single candidate;
@@ -16,9 +16,14 @@ The rule is deliberately conservative:
     or, failing any observation, when the official dictionary has exactly one
     translation. Ambiguous names are omitted so the UI can stay English-only.
   * when the save cache and the recordings disagree, the save cache wins.
+
+Portability: no absolute developer path is baked in. Install and user-data
+directories are auto-detected, and every path can be overridden with a flag.
+A failed build never overwrites the previous dictionary (temp file + replace).
 """
 from __future__ import annotations
 
+import argparse
 import gzip
 import json
 import os
@@ -26,14 +31,101 @@ import re
 import sys
 import unicodedata
 from collections import Counter, defaultdict
+from pathlib import Path
 
-LANG_DB = r"D:\steam\steamapps\common\Football Manager 27\shared\data\database\db\2700\2700_fm\lang_db.dat"
-LANG_CACHE = r"C:\Users\hukun\AppData\Local\Temp\lang_db_2700.bin"
-FM_ROOTS = [
-    r"C:\Users\hukun\Documents\Sports Interactive\Football Manager 27",
-    r"C:\Users\hukun\AppData\Local\Sports Interactive\Football Manager 27",
-]
-OUT = r"C:\Users\hukun\Desktop\FM27-v4-2\backend\app\localization\data\player_names_zh.json.gz"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_OUTPUT = REPO_ROOT / "backend" / "app" / "localization" / "data" / "player_names_zh.json.gz"
+LANG_CACHE_NAME = "lang_db_2700.bin"
+
+
+def _steam_libraries() -> list[Path]:
+    """Return Steam library roots discovered from the default Steam install."""
+    roots: list[Path] = []
+    steam_candidates = [
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Steam",
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Steam",
+    ]
+    for steam in steam_candidates:
+        vdf = steam / "steamapps" / "libraryfolders.vdf"
+        if not vdf.is_file():
+            continue
+        try:
+            text = vdf.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for match in re.finditer(r'"path"\s*"([^"]+)"', text):
+            roots.append(Path(match.group(1).replace("\\\\", "\\")))
+        roots.append(steam)
+    return roots
+
+
+def detect_fm_install(explicit: str | None) -> Path:
+    """Locate the Football Manager 27 install directory or fail with a clear message."""
+    if explicit:
+        path = Path(explicit).expanduser()
+        if not path.is_dir():
+            raise SystemExit(f"--fm-install-dir 不存在：{path}")
+        return path
+    env = os.environ.get("SCOUTMIND_FM27_DIR")
+    if env:
+        path = Path(env).expanduser()
+        if path.is_dir():
+            return path
+    candidates: list[Path] = []
+    for library in _steam_libraries():
+        candidates.append(library / "steamapps" / "common" / "Football Manager 27")
+    for drive in ("C", "D", "E", "F"):
+        candidates.append(Path(f"{drive}:\\steam\\steamapps\\common\\Football Manager 27"))
+        candidates.append(Path(f"{drive}:\\SteamLibrary\\steamapps\\common\\Football Manager 27"))
+    for path in candidates:
+        if path.is_dir():
+            return path
+    raise SystemExit(
+        "未找到 Football Manager 27 安装目录。请用 --fm-install-dir 指定，"
+        "或设置环境变量 SCOUTMIND_FM27_DIR。"
+    )
+
+
+def user_data_dirs(explicit: str | None) -> list[Path]:
+    """Return every existing FM27 user-data directory to scan.
+
+    存档/录制可能同时存在于 Documents 与 LocalAppData 两套目录；只扫其中一套会
+    明显降低中文姓名覆盖率，因此默认把存在的目录全部纳入（用户显式指定时只扫指定目录）。
+    """
+    if explicit:
+        path = Path(explicit).expanduser()
+        if not path.is_dir():
+            raise SystemExit(f"--user-data-dir 不存在：{path}")
+        return [path]
+    home = Path.home()
+    candidates = [
+        home / "Documents" / "Sports Interactive" / "Football Manager 27",
+        Path(os.environ.get("OneDrive", home / "OneDrive")) / "Documents" / "Sports Interactive" / "Football Manager 27",
+        Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local")) / "Sports Interactive" / "Football Manager 27",
+    ]
+    found: list[Path] = []
+    seen: set[str] = set()
+    for path in candidates:
+        key = str(path).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if path.is_dir():
+            found.append(path)
+    if not found:
+        raise SystemExit(
+            "未找到 FM27 用户数据目录。请用 --user-data-dir 指定（通常包含 games/ 与录制文件）。"
+        )
+    return found
+
+
+def detect_lang_db(install: Path) -> Path:
+    """Pick the newest lang_db.dat under the install's database directory."""
+    base = install / "shared" / "data" / "database" / "db"
+    matches = sorted(base.glob("*/*_fm/lang_db.dat"), reverse=True)
+    if not matches:
+        raise SystemExit(f"安装目录里没有 lang_db.dat：{base}")
+    return matches[0]
 
 
 def normalize(value: str) -> str:
@@ -42,19 +134,19 @@ def normalize(value: str) -> str:
     return " ".join(text.lower().split())
 
 
-def decompress_lang_db() -> bytes:
-    if os.path.exists(LANG_CACHE):
-        return open(LANG_CACHE, "rb").read()
+def decompress_lang_db(path: Path, cache: Path | None = None) -> bytes:
+    if cache is not None and cache.exists():
+        return cache.read_bytes()
     import zstandard as zstd
 
-    with open(LANG_DB, "rb") as handle:
+    with path.open("rb") as handle:
         head = handle.read(4096)
     offset = head.find(b"\x28\xb5\x2f\xfd")
     if offset < 0:
-        raise SystemExit("lang_db.dat: zstd frame not found")
+        raise SystemExit(f"{path}: zstd frame not found")
     chunks: list[bytes] = []
     dctx = zstd.ZstdDecompressor()
-    with open(LANG_DB, "rb") as handle:
+    with path.open("rb") as handle:
         handle.seek(offset)
         reader = dctx.stream_reader(handle, read_across_frames=True)
         try:
@@ -66,6 +158,7 @@ def decompress_lang_db() -> bytes:
         except Exception:
             pass
     return b"".join(chunks)
+
 
 
 def is_cjk(text: str) -> bool:
@@ -105,10 +198,10 @@ def read_lang_pairs(data: bytes) -> dict[str, Counter]:
     return pairs
 
 
-def read_recordings() -> dict[str, set[tuple[str, str]]]:
+def read_recordings(roots: list[Path]) -> dict[str, set[tuple[str, str]]]:
     """Return normalized English full name -> {(zh full, zh last)}."""
     files: list[str] = []
-    for root in FM_ROOTS:
+    for root in roots:
         for directory, _, names in os.walk(root):
             for name in names:
                 if name.lower().endswith((".rec", ".pkm", ".scm", ".apm")):
@@ -179,7 +272,7 @@ def read_recordings() -> dict[str, set[tuple[str, str]]]:
     return result
 
 
-def read_saves() -> dict[str, set[tuple[str, str]]]:
+def read_saves(roots: list[Path]) -> dict[str, set[tuple[str, str]]]:
     """Return normalized English full name -> {(zh full, zh last)} from saves.
 
     A Football Manager 27 ``.fm`` save is a header followed by many zstd frames.
@@ -190,8 +283,8 @@ def read_saves() -> dict[str, set[tuple[str, str]]]:
     import zstandard as zstd
 
     saves: list[str] = []
-    for root in FM_ROOTS:
-        games = os.path.join(root, "games")
+    for root in roots:
+        games = root / "games"
         if not os.path.isdir(games):
             continue
         for name in os.listdir(games):
@@ -302,26 +395,76 @@ def read_saves() -> dict[str, set[tuple[str, str]]]:
     return result
 
 
-def main() -> None:
-    lang = read_lang_pairs(decompress_lang_db())
-    save_pairs = read_saves()
-    recordings = read_recordings()
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Build the offline official Chinese player-name dictionary from a local FM27 install.",
+    )
+    parser.add_argument("--fm-install-dir", help="FM27 安装目录（自动探测常见 Steam 路径）")
+    parser.add_argument("--user-data-dir", help="Sports Interactive/Football Manager 27 用户数据目录")
+    parser.add_argument(
+        "--input",
+        action="append",
+        default=[],
+        help="额外的只读扫描目录（可重复），用于 .fm 存档与 .rec/.pkm/.scm/.apm 录制",
+    )
+    parser.add_argument("--output", default=str(DEFAULT_OUTPUT), help="输出词典路径（.json.gz）")
+    parser.add_argument("--audit-output", help="审计 JSON 输出路径（默认与输出同目录）")
+    parser.add_argument("--lang-db", help="显式指定 lang_db.dat")
+    parser.add_argument("--dry-run", action="store_true", help="只统计，不写任何文件")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    install = detect_fm_install(args.fm_install_dir)
+    user_dirs = user_data_dirs(args.user_data_dir)
+    lang_db = Path(args.lang_db) if args.lang_db else detect_lang_db(install)
+    if not lang_db.is_file():
+        raise SystemExit(f"lang_db.dat 不存在：{lang_db}")
+    roots = list(user_dirs) + [Path(item).expanduser() for item in args.input]
+
+    print(f"install     : {install}")
+    print(f"user data   : {[str(item) for item in user_dirs]}")
+    print(f"lang_db     : {lang_db}")
+    print(f"extra inputs: {[str(item) for item in roots[len(user_dirs):]] or '无'}")
+
+    cache = Path(os.environ.get("TEMP", os.environ.get("TMP", str(Path.home())))) / LANG_CACHE_NAME
+    lang = read_lang_pairs(decompress_lang_db(lang_db, cache))
+    save_pairs = read_saves(roots)
+    recordings = read_recordings(roots)
 
     exact: dict[str, str] = {}
     first_evidence: dict[str, Counter] = defaultdict(Counter)
     last_evidence: dict[str, Counter] = defaultdict(Counter)
+    conflicts: dict[str, list[str]] = {}
+    observed_names: set[str] = set()
+    cache_names: set[str] = set()
+    recording_names: set[str] = set()
 
     def ingest(source: dict[str, set[tuple[str, str]]], trusted: bool) -> None:
         for english, candidates in source.items():
             tokens = english.split()
             if len(tokens) < 2:
                 continue
+            # 录制/存档缓存里会混入俱乐部名、赛事名等非球员标签（有时“英文键”本身就是中文）；
+            # 这些条目一律不进入球员姓名词典，避免把俱乐部名显示成球员名。
+            if re.search(r"[\u4e00-\u9fff]", english):
+                continue
+            observed_names.add(english)
             if trusted:
-                # Save cache: the pairing is exactly what the game renders, so the
-                # language dictionary must not second-guess the surname.
-                clean = {(full, last) for full, last in candidates if full.endswith(last)}
+                cache_names.add(english)
             else:
-                known_last = set(lang.get(tokens[-1], {}))
+                recording_names.add(english)
+            known_last = set(lang.get(tokens[-1], set()))
+            if trusted:
+                # 存档缓存的配对即游戏渲染结果，但若官方词表明确给出该姓氏的其它译法，
+                # 说明这条配对串到了别的实体（俱乐部/另一名球员），保守丢弃。
+                clean = {
+                    (full, last)
+                    for full, last in candidates
+                    if full.endswith(last) and (not known_last or last in known_last)
+                }
+            else:
                 clean = {
                     (full, last)
                     for full, last in candidates
@@ -331,6 +474,8 @@ def main() -> None:
                     preferred = [pair for pair in clean if pair[1] in known_last]
                     clean = set(preferred) if len(preferred) == 1 else clean
             if len(clean) != 1:
+                if len(clean) > 1 and english not in conflicts:
+                    conflicts[english] = sorted({full for full, _ in clean})
                 continue
             full, last = next(iter(clean))
             exact.setdefault(english, full)
@@ -347,6 +492,21 @@ def main() -> None:
     ingest(save_pairs, trusted=True)
     ingest(recordings, trusted=False)
 
+    # 同一中文名对应多个英文名，说明存档缓存里至少有一条串到了别的实体（俱乐部/另一名球员）。
+    # 只保留同时被录制文件佐证的英文名；没有佐证时整组丢弃：宁可回退英文，也不显示错名。
+    grouped: dict[str, list[str]] = defaultdict(list)
+    for english, chinese in exact.items():
+        grouped[chinese].append(english)
+    ambiguous_removed = 0
+    for chinese, english_names in grouped.items():
+        if len(english_names) <= 1:
+            continue
+        corroborated = {english for english in english_names if english in recording_names}
+        for english in english_names:
+            if english not in corroborated:
+                exact.pop(english, None)
+                ambiguous_removed += 1
+
     def merge(evidence: dict[str, Counter]) -> dict[str, str]:
         merged: dict[str, str] = {}
         for token in set(evidence) | set(lang):
@@ -362,6 +522,27 @@ def main() -> None:
 
     first_map = merge(first_evidence)
     last_map = merge(last_evidence)
+
+    # 词典是游戏数据的累积知识：旧版本里已被证实的姓名，不应因为玩家删除/覆盖存档而消失。
+    # 仅当旧条目与新词表对姓氏的译法一致时才继承，避免把历史错误条目永久保留。
+    carried_over = 0
+    previous = Path(args.output)
+    if previous.exists():
+        try:
+            with gzip.open(previous, "rt", encoding="utf-8") as handle:
+                old_payload = json.load(handle)
+        except (OSError, ValueError):
+            old_payload = {}
+        for english, chinese in (old_payload.get("exact") or {}).items():
+            if english in exact or re.search(r"[\u4e00-\u9fff]", english):
+                continue
+            tokens = english.split()
+            if len(tokens) < 2:
+                continue
+            expected_last = last_map.get(tokens[-1]) or first_map.get(tokens[-1])
+            if expected_last and chinese.endswith(expected_last):
+                exact[english] = chinese
+                carried_over += 1
     # 绝大多数词条在「名/姓」两个位置译法一致，合并成一张表可显著减小发布包体积；
     # 只有译法确实不同的词条才保留在 first / last 覆盖表中。
     shared: dict[str, str] = {}
@@ -383,17 +564,83 @@ def main() -> None:
     payload = {
         "version": 1,
         "source": "FM27 lang_db.dat + game match recordings",
-        "exact": exact,
-        "shared": shared,
-        "first": first_only,
-        "last": last_only,
+        "exact": dict(sorted(exact.items())),
+        "shared": dict(sorted(shared.items())),
+        "first": dict(sorted(first_only.items())),
+        "last": dict(sorted(last_only.items())),
     }
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with gzip.open(OUT, "wt", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+    observed_exact = sum(1 for english in exact if english in observed_names)
+    coverage = (observed_exact / len(observed_names)) if observed_names else 0.0
+    by_chinese: dict[str, list[str]] = defaultdict(list)
+    for english, chinese in exact.items():
+        by_chinese[chinese].append(english)
+    duplicate_chinese = {name: sorted(names) for name, names in by_chinese.items() if len(names) > 1}
+    cjk_pattern = re.compile(r"[\u4e00-\u9fff]")
+    empty_exact = sorted(name for name, chinese in exact.items() if not chinese.strip())
+    non_cjk_exact = sorted({chinese for chinese in exact.values() if not cjk_pattern.search(chinese)})
+    audit = {
+        "generated_by": "tools/build_player_names_zh.py",
+        "sources": {
+            "install": str(install),
+            "user_data": [str(item) for item in user_dirs],
+            "lang_db": str(lang_db),
+            "extra_inputs": [str(item) for item in roots[len(user_dirs):]],
+            "save_files": sum(1 for root in roots for name in (
+                os.listdir(root / "games") if (root / "games").is_dir() else []
+            ) if name.lower().endswith(".fm")),
+        },
+        "observed_full_names": len(observed_names),
+        "exact_full_names": len(exact),
+        "observed_exact_matches": observed_exact,
+        "exact_coverage": round(coverage, 4),
+        "conflicts_omitted": len(conflicts),
+        "conflict_samples": [{"name": key, "candidates": value} for key, value in list(conflicts.items())[:20]],
+        "ambiguous_chinese_removed": ambiguous_removed,
+        "carried_over_entries": carried_over,
+        "duplicate_chinese_names": len(duplicate_chinese),
+        "duplicate_chinese_samples": [
+            {"chinese": name, "english": names} for name, names in list(duplicate_chinese.items())[:20]
+        ],
+        "empty_chinese_values": len(empty_exact),
+        "empty_samples": empty_exact[:20],
+        "non_cjk_chinese_values": len(non_cjk_exact),
+        "non_cjk_samples": non_cjk_exact[:20],
+        "dictionary": {
+            "exact": len(exact),
+            "shared": len(shared),
+            "first": len(first_only),
+            "last": len(last_only),
+        },
+    }
+    audit_path = Path(args.audit_output) if args.audit_output else Path(args.output).with_suffix(".audit.json")
+    print(json.dumps(audit["dictionary"], ensure_ascii=False))
+    print(f"exact_coverage={audit['exact_coverage']:.2%} conflicts_omitted={audit['conflicts_omitted']}")
+    print(
+        f"duplicate_chinese={audit['duplicate_chinese_names']} "
+        f"empty={audit['empty_chinese_values']} non_cjk={audit['non_cjk_chinese_values']} "
+        f"ambiguous_removed={audit['ambiguous_chinese_removed']} "
+        f"carried_over={audit['carried_over_entries']}"
+    )
+    if args.dry_run:
+        print("dry-run：未写入任何文件")
+        return
+
+    out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    backup = out.with_suffix(out.suffix + ".bak")
+    if out.exists():
+        backup.write_bytes(out.read_bytes())
+    # 先写临时文件再原子替换：构建中途失败不会破坏上一版词典。
+    temp = out.with_suffix(out.suffix + ".tmp")
+    with gzip.open(temp, "wt", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    os.replace(temp, out)
+    audit_path.write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8")
     print("exact", len(payload["exact"]), "shared", len(payload["shared"]),
           "first", len(payload["first"]), "last", len(payload["last"]))
-    print("bytes", os.path.getsize(OUT))
+    print("bytes", out.stat().st_size)
+    print(f"audit: {audit_path}")
 
 
 if __name__ == "__main__":

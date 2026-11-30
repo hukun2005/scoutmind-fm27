@@ -966,6 +966,8 @@ class AgentNodes:
                 task.error_summary = stale_reason
                 task.current_step = "上下文已变化"
                 task.finished_at = utcnow()
+                # 终止状态与报告必须同一事务落库：否则轮询会先看到 completed/stale 而读不到报告。
+                task.final_result_json = json.dumps(report, ensure_ascii=False, default=str)
                 session.commit()
                 self._emit(
                     session,
@@ -976,6 +978,8 @@ class AgentNodes:
             elif task is not None:
                 task.status = STATUS_COMPLETED
                 task.current_step = "生成报告"
+                # 终止状态与报告必须同一事务落库：否则轮询会先看到 completed 而读不到报告。
+                task.final_result_json = json.dumps(report, ensure_ascii=False, default=str)
                 session.add(
                     AiReport(
                         fm_save_id=task.fm_save_id,

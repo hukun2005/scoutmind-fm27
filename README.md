@@ -6,6 +6,16 @@ ScoutMind 读取 Football Manager 27 的可验证数据（游戏运行时快照�
 再用确定性统计和可解释的角色评分回答「这个球员值多少」「年轻球员该不该卖」「哪些俱乐部低买高卖」这类问题。
 LLM 只负责理解问题与组织解释，所有数字来自数据库和算法。
 
+> **V4.3.3（2026-11-30）：真实数据源、CI 回归与中文优先收口。**
+> 修复 CA 筛选在翻页/排序后丢失（数字筛选改为 `input` 即时生效 + Vite 依赖预打包 + Playwright 串行），
+> 修复 Agent 任务“已完成但报告为空”的竞态（终止状态与 `final_result_json` 同事务落库）；
+> 上游 `transferTo/transferDate` 不再丢弃，而是作为 **已达成未执行** 交易导入（pending，不计入历史支出）；
+> 中文姓名构建工具改为可跨机器运行（自动检测安装/用户目录、参数化、备份、原子写入、审计输出），
+> 并在真实 FM27 环境重建词典：save 2 覆盖率 **39.36%**、save 3 **38.54%**，缺失回退英文、无 AI 翻译；
+> `PlayerName` 默认只显示中文，英文原名仅在详情核对区显示。
+> **历史已完成转会仍为 BLOCKED**（上游只扫 AGREED，存档/运行时无可验证布局）；PostgreSQL 本地迁移、
+> 真实 LLM 联调、干净 Windows 安装验证为 `NOT_RUN`。报告见 [docs/v4.3.3/](docs/v4.3.3/V433_FINAL_RELEASE_REPORT.md)。
+>
 > **V4.3.2（2026-11-30）：统一当前俱乐部上下文、Agent 任务隔离与九段式 AI 总监。**
 > 新增 `GET /context/current` 统一上下文；`agent_tasks` 绑定 `club_id/career_spell_id/context_version/data_version`，
 > 俱乐部切换后旧任务标记 `stale_context`，不写入当前 `AiReport`；新增 `GET /director/brief` 九段式结论；

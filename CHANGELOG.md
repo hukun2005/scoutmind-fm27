@@ -2,6 +2,43 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.3.3] - 2026-11-30
+
+真实数据源突破与稳定性收口：修复 CI 回归、接入“已达成未执行”转会、重建官方中文名词典并统一中文优先显示。
+
+### 新增
+
+- **已达成未执行转会**：`UpstreamDumpMapper` 将上游 `transferTo/transferDate` 映射为协议 `agreed_transfer`，
+  后端以 `status=agreed` 导入，新增 `coverage.agreed_transfers` 与明确警告；**不计入已完成支出**。
+- **中文姓名构建工具**：`tools/build_player_names_zh.py` 支持 `--fm-install-dir/--user-data-dir/--input/
+  --output/--audit-output/--dry-run`，自动检测 Steam 与两套用户数据目录，构建前备份、原子写入、输出覆盖率/冲突/
+  未识别/来源审计 JSON。
+- **性能压测脚本**：`tools/benchmark_v433_players.py`（只读）输出 18.6k / 74.5k 真实存档的 P50/P95 延迟。
+- **回归用例**：CA 筛选返回第一页、多条件翻页、快速连续修改、中文姓名默认隐藏英文原名。
+
+### 修复
+
+- CA 筛选在翻页/排序后丢失（`@change` 改为 `@input` + 防抖；Vite `optimizeDeps.include`；Playwright `workers: 1`）。
+- Agent 任务 `completed` 但 `report=None`：`finalize_report` 在 completed / stale_context 两个分支同事务写入
+  `final_result_json`。
+- 中文姓名构建工具硬编码开发者绝对路径；同时修复“只扫 Documents 目录导致覆盖率下降”的问题。
+- 存档渲染缓存混入俱乐部/赛事名或串到他人姓名：新增 CJK 键过滤、词表冲突过滤与歧义清理。
+
+### 变更
+
+- `PlayerName.vue` / `playerDisplayName`：默认只显示中文；新增 `showOriginal`（默认 false），详情页/抽屉/对比详情开启。
+
+### 数据
+
+- 真实词典重建：exact 6,259（含 1,556 条历史继承）、shared 230,146、first 1,104、last 1,245；本次观测名覆盖率 89.85%。
+- 真实存档中文覆盖率：save 2 **39.36%**（25,546/64,900）、save 3 **38.54%**（7,032/18,247）；缺失回退英文。
+
+### 未完成
+
+- 历史已完成转会：**BLOCKED**（上游只扫 AGREED；存档/运行时无可验证布局）。
+- PostgreSQL 本地迁移、真实 LLM 联调、干净 Windows 安装/升级/卸载：**NOT_RUN**。
+- 100k 规模性能：**NOT_RUN**（仅用真实 18.6k / 74.5k 存档实测）。
+
 ## [V4.3.2] - 2026-11-30
 
 统一当前俱乐部上下文、Agent 任务隔离、九段式 AI 总监、转会需求与七维适配、阵容角色/风险中心、

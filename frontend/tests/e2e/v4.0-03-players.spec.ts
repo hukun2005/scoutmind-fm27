@@ -42,6 +42,8 @@ interface MockPlayer {
   instance_id: number
   player_id: number
   name: string
+  /** 可选：游戏内官方中文名（用于验证中文优先与英文原名隐藏）。 */
+  name_zh?: string
   age: number
   nationality: string
   position: string
@@ -181,6 +183,8 @@ interface MockOptions {
   empty?: boolean
   failPlayers?: boolean
   slowPlayers?: number
+  /** 给首位球员附加官方中文名，用于验证全站中文优先。 */
+  localized?: boolean
 }
 
 function summary(player: MockPlayer, watched: Set<number>) {
@@ -189,6 +193,7 @@ function summary(player: MockPlayer, watched: Set<number>) {
     player_id: player.player_id,
     save_local_uid: `UID-${player.instance_id}`,
     name: player.name,
+    name_zh: player.name_zh ?? null,
     age: player.age,
     birth_date: null,
     nationality: player.nationality,
@@ -237,6 +242,7 @@ async function mockApi(page: Page, options: MockOptions = {}): Promise<{ calls: 
   const calls: URL[] = []
   const watched = new Set<number>([14])
   const dataset = options.empty ? [] : basePlayers()
+  if (options.localized && dataset.length > 0) dataset[0].name_zh = '马里奥·比安奇'
   let watchItemSeq = 900
   const watchItemByInstance = new Map<number, number>([[14, 899]])
 
@@ -577,6 +583,57 @@ test('能力筛选：翻页与排序都保留 CA 下限', async ({ page }) => {
 
   await page.locator('button.pw-th', { hasText: 'CA' }).first().click()
   await expectParams(calls, { min_ca: '85', offset: '0', sort: '-ca' })
+})
+
+test('能力筛选：返回上一页仍保留 CA 下限', async ({ page }) => {
+  const { calls } = await openPage(page)
+  const minCa = page.getByLabel('当前能力下限')
+  await minCa.fill('85')
+  await minCa.press('Tab')
+  await expectParam(calls, 'min_ca', '85')
+
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expectParams(calls, { min_ca: '85', offset: '50' })
+
+  // 返回第一页时 offset 归零，但 CA 下限必须仍然存在。
+  await page.getByRole('button', { name: '上一页' }).click()
+  await expectParams(calls, { min_ca: '85', offset: '0' })
+})
+
+test('多条件筛选：翻页后 CA 与身价上限同时保留', async ({ page }) => {
+  const { calls } = await openPage(page)
+  const minCa = page.getByLabel('当前能力下限')
+  await minCa.fill('1')
+  const maxValue = page.getByLabel('身价上限，单位万')
+  await maxValue.fill('10000')
+  await expectParam(calls, 'max_value', '100000000')
+
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expectParams(calls, { min_ca: '1', max_value: '100000000', offset: '50' })
+})
+
+test('筛选：快速连续修改只提交最终条件', async ({ page }) => {
+  const { calls } = await openPage(page)
+  const minCa = page.getByLabel('当前能力下限')
+  // 两次修改落在同一个防抖窗口内，最终只应使用最后输入的值。
+  await minCa.fill('60')
+  await minCa.fill('100')
+  await expectParams(calls, { min_ca: '100', offset: '0' })
+  await expect(page.locator('.pw-chip')).toContainText('CA ≥ 100')
+})
+
+test('中文姓名：表格默认只显示中文，详情抽屉才显示英文原名', async ({ page }) => {
+  await openPage(page, { localized: true })
+  const row = page.locator('.pw-row', { hasText: '马里奥·比安奇' }).first()
+  await expect(row).toBeVisible()
+  // 全站中文优先：表格里默认不显示英文副标题。
+  await expect(row.locator('.player-name__secondary')).toHaveCount(0)
+
+  await row.getByRole('button', { name: '马里奥·比安奇', exact: true }).click()
+  const drawer = page.getByRole('dialog', { name: '球员详情' })
+  await expect(drawer.getByRole('heading', { name: /马里奥·比安奇/ })).toBeVisible()
+  // 详情区域才允许出现英文原名，用于身份核对。
+  await expect(drawer.locator('.player-name__secondary')).toContainText('Mario Bianchi')
 })
 
 test('身价筛选：万单位换算为基础单位', async ({ page }) => {

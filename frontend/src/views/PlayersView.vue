@@ -565,7 +565,7 @@ void loadClubs()
             max="60"
             placeholder="最小"
             aria-label="最小年龄"
-            @change="players.setFilter('min_age', toNumber(($event.target as HTMLInputElement).value))"
+            @input="players.setFilter('min_age', toNumber(($event.target as HTMLInputElement).value))"
           />
           <i aria-hidden="true">–</i>
           <input
@@ -575,7 +575,7 @@ void loadClubs()
             max="60"
             placeholder="最大"
             aria-label="最大年龄"
-            @change="players.setFilter('max_age', toNumber(($event.target as HTMLInputElement).value))"
+            @input="players.setFilter('max_age', toNumber(($event.target as HTMLInputElement).value))"
           />
         </label>
 
@@ -588,7 +588,7 @@ void loadClubs()
             max="400"
             placeholder="不限"
             aria-label="当前能力下限"
-            @change="players.setFilter('min_ca', toNumber(($event.target as HTMLInputElement).value))"
+            @input="players.setFilter('min_ca', toNumber(($event.target as HTMLInputElement).value))"
           />
         </label>
 
@@ -601,7 +601,7 @@ void loadClubs()
             step="100"
             placeholder="万"
             aria-label="身价上限，单位万"
-            @change="onMaxValueInput"
+            @input="onMaxValueInput"
           />
           <i aria-hidden="true">万</i>
         </label>
@@ -998,7 +998,7 @@ void loadClubs()
                     max="60"
                     placeholder="最小"
                     aria-label="高级筛选最小年龄"
-                    @change="players.setFilter('min_age', toNumber(($event.target as HTMLInputElement).value))"
+                    @input="players.setFilter('min_age', toNumber(($event.target as HTMLInputElement).value))"
                   />
                   <i>–</i>
                   <input
@@ -1008,7 +1008,7 @@ void loadClubs()
                     max="60"
                     placeholder="最大"
                     aria-label="高级筛选最大年龄"
-                    @change="players.setFilter('max_age', toNumber(($event.target as HTMLInputElement).value))"
+                    @input="players.setFilter('max_age', toNumber(($event.target as HTMLInputElement).value))"
                   />
                 </div>
               </div>
@@ -1022,7 +1022,7 @@ void loadClubs()
                   max="400"
                   placeholder="不限"
                   aria-label="潜力上限"
-                  @change="players.setFilter('max_pa', toNumber(($event.target as HTMLInputElement).value))"
+                  @input="players.setFilter('max_pa', toNumber(($event.target as HTMLInputElement).value))"
                 />
               </label>
 
@@ -1035,7 +1035,7 @@ void loadClubs()
                   step="1"
                   placeholder="不限"
                   aria-label="周薪上限，单位万"
-                  @change="onMaxWageInput"
+                  @input="onMaxWageInput"
                 />
               </label>
 

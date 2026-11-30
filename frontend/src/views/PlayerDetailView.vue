@@ -832,7 +832,7 @@ void loadRoles()
           <div class="player-hero__identity">
             <div class="player-hero__avatar" aria-hidden="true">{{ initials }}</div>
             <div class="player-hero__id">
-              <h2 class="player-hero__name"><PlayerName :name="summary.name" :name-zh="summary.name_zh" size="lg" /></h2>
+              <h2 class="player-hero__name"><PlayerName :name="summary.name" :name-zh="summary.name_zh" size="lg" show-original /></h2>
               <p class="player-hero__sub">
                 {{ positionLabel(summary.position) }} · {{ positionGroupLabel(summary.position_group) }} ·
                 {{ displayText(summary.club) }}

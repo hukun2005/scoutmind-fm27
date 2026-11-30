@@ -60,8 +60,31 @@ internal static class MapperTests
                 "应记录“经理 ID 不是姓名”的警告");
         });
 
-        harness.Run("协议：game.build 与插件版本来自读取器检测，不编造", () =>
+        harness.Run("协议：transferTo 只映射为 agreed_transfer（pending），不进入历史转会数组", () =>
         {
+            var node = JsonNode.Parse(dump)!;
+            node["players"]![0]!["transferTo"] = "Everton";
+            node["players"]![0]!["transferDate"] = "2027-07-01";
+            var withAgreed = mapper.Map(node.ToJsonString(), Game, "0.1.0");
+            using var document = JsonDocument.Parse(withAgreed.Payload);
+            var rootWithAgreed = document.RootElement;
+            var firstPlayer = rootWithAgreed.GetProperty("players")[0];
+            TestHarness.True(firstPlayer.TryGetProperty("agreed_transfer", out var agreed), "应输出 agreed_transfer 块");
+            TestHarness.Equal(
+                UpstreamDumpMapper.ClubUid("Everton"),
+                agreed.GetProperty("to_club_uid").GetString(),
+                "目标俱乐部 uid 必须由名称规范化得到");
+            TestHarness.Equal("2027-07-01", agreed.GetProperty("transfer_date").GetString(), "转会日期原样规范化");
+            TestHarness.Equal(0, rootWithAgreed.GetProperty("transfers").GetArrayLength(), "历史转会数组仍必须为空");
+            TestHarness.True(
+                rootWithAgreed.GetProperty("coverage").GetProperty("agreed_transfers").GetBoolean(),
+                "存在已达成协议时 coverage.agreed_transfers 必须为 true");
+            TestHarness.True(
+                !rootWithAgreed.GetProperty("coverage").GetProperty("transfers").GetBoolean(),
+                "协议不提供历史转会，coverage.transfers 仍为 false");
+        });
+
+        harness.Run("协议：game.build 与插件版本来自读取器检测，不编造", () =>        {
             var game = root.GetProperty("game");
             TestHarness.Equal("26620374", game.GetProperty("build").GetString(), "构建号应原样写入");
             TestHarness.Equal("4530370", game.GetProperty("app_id").GetString(), "AppId 应原样写入");
