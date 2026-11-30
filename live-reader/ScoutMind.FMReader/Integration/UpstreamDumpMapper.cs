@@ -134,16 +134,23 @@ public sealed partial class UpstreamDumpMapper
             warnings.Add("上游没有提供主执教俱乐部（meta.myClub 为空）：需要在 ScoutMind 里手动指定本队。");
         }
 
-        var managerName = ReadString(meta, "manager");
+        var managerName = ReadString(meta, "manager")?.Trim();
         JsonObject? manager = null;
         if (!string.IsNullOrWhiteSpace(managerName))
         {
-            manager = new JsonObject
+            if (LooksLikeManagerPlaceholder(managerName))
             {
-                ["name"] = managerName.Trim(),
-                ["source"] = "upstream_meta",
-                ["confidence"] = "low",
-            };
+                warnings.Add($"上游只提供经理 ID（{managerName}），没有姓名：经理身份保持未知。");
+            }
+            else
+            {
+                manager = new JsonObject
+                {
+                    ["name"] = managerName,
+                    ["source"] = "upstream_meta",
+                    ["confidence"] = "low",
+                };
+            }
         }
         else
         {
@@ -679,6 +686,20 @@ public sealed partial class UpstreamDumpMapper
             JsonValueKind.String when long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
             _ => null,
         };
+    }
+
+    private static bool LooksLikeManagerPlaceholder(string value)
+    {
+        var trimmed = value.Trim();
+        if (trimmed.Length < 2 || trimmed.All(char.IsDigit))
+        {
+            return true;
+        }
+
+        return trimmed.Length > 2
+            && trimmed[0] == '('
+            && trimmed[^1] == ')'
+            && trimmed[1..^1].All(char.IsDigit);
     }
 
     private static string? ReadString(JsonElement element, string name)

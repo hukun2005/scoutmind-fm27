@@ -44,7 +44,8 @@
   - 后端 `ScanPayload` 接受 `manager`，导入时落成 `PAYLOAD_MANAGER` 低置信度 `SaveEvidence`，仍由身份状态机裁决，不直接赋值；
   - FMSuperScout 适配层同样映射 `meta.manager`。
 - 真实复测（导入任务 #12，56,513 名球员，游戏日期 2027-02-14）：证据行 `PAYLOAD_MANAGER(confidence=low)`，`detail.manager_name="kun hu"`；`/context/current` 返回 `name="kun hu"`、`status="known"`、`verified=true`、`identity_state=VERIFIED`。
-- 回归：后端相关 29 项用例通过；C# Reader 57 项、FMReader 335 项全部通过。
+- 回归：后端相关 62 项用例通过；C# Reader 57 项、FMReader 336 项全部通过。
+- 占位 ID 防御：北京国安存档的上游只给 `(260273002)`，Reader 与后端都拒绝把它当经理姓名，身份保持 `UNAVAILABLE`。
 - **经理身份：PASS（Reader 自动验证已打通）**。
 
 ## 4. 真实数据上的 A→B→A
@@ -80,6 +81,15 @@
 - 阵容诊断 `unavailable_signals` 明确包含 `injury` 与 `suspension`，伤病/停赛保持 unknown，没有被当作健康。
 
 **状态：PASS（不伪造市场报价与伤病状态）**；**真实转会知识：BLOCKED（0 样本）**。
+
+### 补充：北京国安存档复测（独立 save 3）
+
+- 加载北京国安真实存档后重新扫描：18,614 名球员、7,824 staff、游戏日期 2026-02-03。
+- 上游日志仍为 `Transferakkoorden: 0 spelers (van 0 deal-records)`；导入任务 #13 `transfers_created=0`。
+- `/transfers/stats?save_id=3`：`availability.transfer_history=false`；`/market/knowledge`：`not_a_quote=true`、`historical_reference=true`。没有把空样本当报价。
+- 结论：两个真实存档都没有可读转会记录，**真实转会读取仍为 BLOCKED**；需要上游暴露 deal-records 或换有转会历史的存档再验。
+- 存档隔离：北京国安落到独立 save 3（18,614 球员），埃弗顿 save 2 数据未被混入。
+- 经理身份：该存档上游只给 `(260273002)`（无姓名）。读取器识别为占位 ID，不写 `manager` 块并给出警告；后端二次防御，不落证据；`/context/current` 保持 `UNAVAILABLE`，没有伪造成 `VERIFIED`。
 
 ## 7. 中文姓名
 
