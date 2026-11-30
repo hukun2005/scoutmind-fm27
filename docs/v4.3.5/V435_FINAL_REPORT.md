@@ -58,7 +58,7 @@
 | 后端 pytest | **1027 collected / 1023 passed / 4 skipped / 0 failed**（新增 2 项） |
 | 前端 build | PASS（`vue-tsc + vite build`） |
 | Playwright | **158 passed**（3.0 min） |
-| CI | run `46444735289`（分支推送后自动触发） |
+| CI | run `46444965442`（head `b51343e`）**success**：PostgreSQL 迁移、.NET、前端构建、Playwright、隔离回归、后端全量全部通过 |
 
 ## 4. Windows 安装包
 
