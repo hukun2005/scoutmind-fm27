@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using FMSuperScout;
+using ScoutMind.FMReader.Discovery.GameDate;
 using ScoutMind.FMReader.Integration;
 using ScoutMind.FMReader.Layouts;
 using ScoutMind.FMReader.Probes;
@@ -673,7 +674,12 @@ public sealed class FMSuperScoutMemoryEngine : IFmScanEngine
             }
 
             var payloadWithUnresolved = UnresolvedObjectCollector.Merge(mapped.Payload, unresolvedRows, Version);
+            var gameDate = await ResolveGameDateAsync(status, cancellationToken).ConfigureAwait(false);
+            allWarnings.Add(gameDate.IsVerified
+                ? $"游戏日期：{gameDate.IsoDate}（{gameDate.Source} / {gameDate.Confidence}）。"
+                : $"游戏日期未验证（{gameDate.StatusText}）：不使用赛程日期或系统时间代替。");
             var payloadJson = InjectWarnings(payloadWithUnresolved, allWarnings);
+            payloadJson = InjectGameDate(payloadJson, gameDate);
             return new FmScanResult(
                 PayloadJson: payloadJson,
                 Players: mapped.Players + unresolvedRows.Count,
@@ -736,6 +742,82 @@ public sealed class FMSuperScoutMemoryEngine : IFmScanEngine
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 扫描期间解析游戏日期。默认只做界面 OCR（快、只读像素）；内存日期候选扫描耗时较长，
+    /// 只有显式设置 <c>SCOUTMIND_GAMEDATE_MEMORY_SCAN=1</c> 才执行。任何失败都只返回“未验证”。
+    /// </summary>
+    private static async Task<GameDateResolution> ResolveGameDateAsync(
+        FmEngineStatus status,
+        CancellationToken cancellationToken)
+    {
+        var context = new GameDateContext(
+            status.ProcessId,
+            status.Build,
+            status.PluginVersion,
+            MaxScanBytes: 0,
+            EnableScreenOcr: Environment.GetEnvironmentVariable("SCOUTMIND_GAMEDATE_OCR") != "0",
+            OperatorVisibleDate: null,
+            StatePath: null,
+            EnableMemoryScan: Environment.GetEnvironmentVariable("SCOUTMIND_GAMEDATE_MEMORY_SCAN") == "1");
+        try
+        {
+            return await GameDateProvider.ForProcess(context)
+                .ResolveAsync(context, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return GameDateResolution.Unavailable(
+                DateTimeOffset.UtcNow,
+                status.Build,
+                Array.Empty<GameDateEvidence>(),
+                GameDateResolution.StatusUnavailable,
+                new[] { $"解析游戏日期失败：{ex.Message}；保持未验证。" });
+        }
+    }
+
+    /// <summary>把多来源游戏日期写入协议报文的 <c>scan</c> 节点：未验证时 game_date 必须为 null。</summary>
+    private static string InjectGameDate(string payloadJson, GameDateResolution resolution)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(payloadJson) as System.Text.Json.Nodes.JsonObject;
+        if (node?["scan"] is not System.Text.Json.Nodes.JsonObject scan)
+        {
+            return payloadJson;
+        }
+
+        scan["game_date"] = resolution.IsVerified ? resolution.IsoDate : null;
+        scan["game_date_status"] = resolution.IsVerified ? GameDateResolution.StatusVerified : resolution.StatusText;
+        scan["game_date_source"] = resolution.Source;
+        scan["game_date_evidence"] = new System.Text.Json.Nodes.JsonArray(
+            resolution.Diagnostics.Select(static item =>
+                (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(item)!).ToArray());
+
+        if (scan["game_date_candidates"] is not System.Text.Json.Nodes.JsonArray candidates)
+        {
+            candidates = new System.Text.Json.Nodes.JsonArray();
+            scan["game_date_candidates"] = candidates;
+        }
+
+        foreach (var evidence in resolution.Candidates)
+        {
+            candidates.Add(new System.Text.Json.Nodes.JsonObject
+            {
+                ["date"] = evidence.IsoDate,
+                ["source"] = evidence.Source,
+                ["verification"] = evidence.Status == GameDateVerificationStatus.Verified
+                    ? "verified"
+                    : "unverified",
+                ["note"] = evidence.Detail,
+            });
+        }
+
+        return node.ToJsonString();
     }
 
     private static string InjectWarnings(string payloadJson, IReadOnlyList<string> warnings)

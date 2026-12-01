@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Text.Json;
 using ScoutMind.Contracts;
 using ScoutMind.FMReader.Discovery;
+using ScoutMind.FMReader.Discovery.GameDate;
 using ScoutMind.FMReader.Engine;
+using ScoutMind.FMReader.Versioning;
 
 namespace ScoutMind.Reader;
 
@@ -519,38 +521,72 @@ public sealed class Cli
     }
     private async Task<int> RunWorldDateAsync(CliOptions options, CancellationToken cancellationToken)
     {
-        if (options.Diagnostics || options.VerificationDate is not null)
+        if (options.Diagnostics)
         {
             return await RunWorldDateDiagnosticsAsync(options, cancellationToken).ConfigureAwait(false);
         }
 
-        var locator = new FmWorldDate();
         var maxBytes = options.MaxScanMb is { } megabytes
             ? megabytes * 1024L * 1024L
             : WorldDateLocator.DefaultMaxBytes;
-        var result = await locator.ResolveAsync(maxBytes, cancellationToken).ConfigureAwait(false);
-        var resolution = result.Resolution;
+        var detected = new GameBuildDetector().Detect();
+        var gate = new VersionGate().Evaluate(detected.AppId, detected.Build, detected.PluginVersion);
+
+        GameDateResolution resolution;
+        if (detected.ProcessId is null)
+        {
+            resolution = GameDateResolution.Unavailable(
+                DateTimeOffset.UtcNow, detected.Build, Array.Empty<GameDateEvidence>(),
+                GameDateResolution.StatusUnavailable, new[] { "FM27 进程未运行：无法读取游戏日期。" });
+        }
+        else if (!gate.AllowScan)
+        {
+            resolution = GameDateResolution.Unavailable(
+                DateTimeOffset.UtcNow, detected.Build, Array.Empty<GameDateEvidence>(),
+                GameDateResolution.StatusUnavailable, new[] { gate.Message });
+        }
+        else
+        {
+            var context = new GameDateContext(
+                detected.ProcessId,
+                detected.Build,
+                detected.PluginVersion,
+                maxBytes,
+                EnableScreenOcr: !options.NoOcr,
+                options.VerificationDate,
+                options.StatePath);
+            resolution = await GameDateProvider.ForProcess(context)
+                .ResolveAsync(context, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         var document = new
         {
-            build = result.Build,
-            plugin_version = result.PluginVersion,
-            process_detected = result.ProcessDetected,
-            status = result.Status,
-            date = resolution?.Date,
-            confidence = resolution?.Confidence,
-            candidate_count = resolution?.Candidates.Count ?? 0,
-            total_matches = resolution?.TotalMatches ?? 0,
-            reason = resolution?.Reason,
-            candidates = resolution?.Candidates.Select(item => new
+            build = detected.Build,
+            plugin_version = detected.PluginVersion,
+            process_detected = detected.ProcessId is not null,
+            status = detected.ProcessId is null
+                ? "game_not_running"
+                : gate.AllowScan ? "ok" : "unsupported_build",
+            date = resolution.IsoDate,
+            game_date = resolution.IsoDate,
+            date_source = resolution.Source,
+            confidence = resolution.Confidence,
+            verification_status = resolution.StatusText,
+            observed_at = resolution.ObservedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            game_version = resolution.GameVersion,
+            candidate_count = resolution.Candidates.Count,
+            conflict_dates = resolution.ConflictDates,
+            candidates = resolution.Candidates.Select(item => new
             {
-                field = $"0x{item.DateAddress:X}",
-                raw = $"0x{item.RawDate:X8}",
-                date = item.Date,
-                reference = item.Reference,
-                gap_days = item.ReferenceGapDays,
+                date = item.IsoDate,
+                source = item.Source,
+                confidence = item.Confidence,
+                verification_status = item.Status.ToString(),
+                observed_at = item.ObservedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                detail = item.Detail,
             }),
-            diagnostics = result.Diagnostics,
+            diagnostics = resolution.Diagnostics,
         };
 
         if (options.Json)
@@ -559,16 +595,15 @@ public sealed class Cli
         }
         else
         {
-            _stdout.WriteLine($"世界日期：{resolution?.Date ?? "(未解析)"}（{resolution?.Status}/{resolution?.Confidence ?? "-"}）");
-            foreach (var line in result.Diagnostics) _stdout.WriteLine(line);
+            _stdout.WriteLine(resolution.IsVerified
+                ? $"游戏日期：{resolution.IsoDate}（{resolution.Source} / {resolution.Confidence}）"
+                : $"游戏日期未验证（{resolution.StatusText}）：不使用赛程日期或系统时间代替。");
+            foreach (var line in resolution.Diagnostics) _stdout.WriteLine(line);
         }
 
-        return result.Status switch
-        {
-            "game_not_running" => ExitCodes.NotFound,
-            "unsupported_build" => ExitCodes.Incompatible,
-            _ => resolution?.Status == "ok" ? ExitCodes.Success : ExitCodes.Incompatible,
-        };
+        if (detected.ProcessId is null) return ExitCodes.NotFound;
+        if (!gate.AllowScan) return ExitCodes.Incompatible;
+        return resolution.IsVerified ? ExitCodes.Success : ExitCodes.Incompatible;
     }
 
     private Task<int> RunWorldDateDiagnosticsAsync(CliOptions options, CancellationToken cancellationToken)
@@ -1334,7 +1369,7 @@ public sealed class Cli
         writer.WriteLine("  ScoutMind.LiveReader module-info [--json]");
         writer.WriteLine("  ScoutMind.LiveReader static-date-scan --expect <yyyy-MM-dd> [--depth 1|2] [--max-mb <1..8192>] [--json]");
         writer.WriteLine("  ScoutMind.LiveReader date-read --rva <0x偏移> --field <0x字段偏移> [--json]");
-        writer.WriteLine("  ScoutMind.LiveReader world-date [--max-mb <1..8192>] [--json]");
+        writer.WriteLine("  ScoutMind.LiveReader world-date [--max-mb <1..8192>] [--no-ocr] [--json]");
         writer.WriteLine("  ScoutMind.LiveReader world-date --diagnostics [--verify <yyyy-MM-dd>] [--state <文件>] [--max-mb <1..8192>] [--json]");
         writer.WriteLine("  ScoutMind.LiveReader save-identity [--diagnostics] [--verify] [--reset-session] [--save-file <文件>] [--state <文件>] [--json]");
         writer.WriteLine("  ScoutMind.LiveReader compatibility list [--json]");
