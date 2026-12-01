@@ -62,6 +62,9 @@ jobs:
           tests/test_sm004_compatibility.py
           tests/test_sm005_transfer_perf.py
           tests/test_sm007_sm009_agent.py
+      # V4.4.6-02：CI 失败分层/根因分类工具的自测，保证取证件本身可用。
+      - name: CI triage selftest
+        run: python scripts/ci/triage.py --selftest
 
   dotnet:
     name: .NET readers and agent

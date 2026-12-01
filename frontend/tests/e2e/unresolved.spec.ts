@@ -173,7 +173,7 @@ test('load failure shows the normalized error and a retry action', async ({ page
     route.fulfill({ status: 500, json: errorBody('internal_error', '后端处理失败') }),
   )
   await page.goto('/unresolved')
-  await expect(page.getByText('加载失败')).toBeVisible()
+  await expect(page.getByText('加载失败', { exact: true })).toBeVisible()
   await expect(page.getByText('后端处理失败')).toBeVisible()
   await expect(page.getByRole('button', { name: '重试' }).first()).toBeVisible()
 })
@@ -183,7 +183,7 @@ test('unauthorized response explains the missing token', async ({ page }) => {
     route.fulfill({ status: 401, json: errorBody('unauthorized', '缺少或错误的本地授权令牌') }),
   )
   await page.goto('/unresolved')
-  await expect(page.getByText('加载失败')).toBeVisible()
+  await expect(page.getByText('加载失败', { exact: true })).toBeVisible()
   await expect(page.getByText(/SCOUTMIND_API_TOKEN/).first()).toBeVisible()
 })
 
