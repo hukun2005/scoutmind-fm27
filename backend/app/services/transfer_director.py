@@ -229,10 +229,10 @@ def _contract(db: Session, instance: PlayerInstance, snapshot: PlayerSnapshot | 
     availability = latest_availability(db, instance.id)
     reference = (
         (snapshot.game_date if snapshot is not None and snapshot.game_date else None)
-        or game_clock.reference_date(db, instance.fm_save_id)
+        or game_clock.trusted_date(db, instance.fm_save_id)
     )
     remaining = None
-    if snapshot is not None and snapshot.contract_end:
+    if snapshot is not None and snapshot.contract_end and reference is not None:
         remaining = _months_between(reference, snapshot.contract_end)
     missing = [key for key, value in (("wage", snapshot.wage if snapshot else None),
                                       ("contract_end", snapshot.contract_end if snapshot else None)) if value is None]
@@ -1394,18 +1394,24 @@ def overview(db: Session, save_id: int, user_club_id: int | None) -> dict[str, A
     offers = int(db.scalar(select(func.count()).select_from(TransferOffer).where(TransferOffer.fm_save_id == save_id)) or 0)
     from . import game_clock
 
-    recent_cutoff = game_clock.reference_date(db, save_id) - timedelta(days=30)
-    recent = int(
-        db.scalar(
-            select(func.count()).select_from(Transfer).where(
-                Transfer.fm_save_id == save_id, Transfer.transfer_date >= recent_cutoff
-            )
-        ) or 0
-    )
+    reference = game_clock.trusted_date(db, save_id)
+    # 没有可信游戏日期时无法定义“近 30 天”，保持未知而不是用电脑日期推算。
+    recent: int | None = None
+    if reference is not None:
+        recent_cutoff = reference - timedelta(days=30)
+        recent = int(
+            db.scalar(
+                select(func.count()).select_from(Transfer).where(
+                    Transfer.fm_save_id == save_id, Transfer.transfer_date >= recent_cutoff
+                )
+            ) or 0
+        )
     unknown_fields = players - with_contract + players - with_wage
     message = f"当前存档有 {players} 名球员，其中 {with_contract} 名有合同到期日；转会记录 {transfer_count} 条。"
     if transfer_count == 0:
         message += " 当前数据源不提供历史转会，导入 CSV/JSON 后才能分析成交价格。"
+    if reference is None:
+        message += " 游戏日期暂不可用，近 30 天转会统计已暂停。"
     return {
         "save_id": save_id,
         "user_club_id": user_club_id,

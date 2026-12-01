@@ -197,6 +197,9 @@ class ScanMeta(BaseModel):
     #: Where the date came from and whether it is a verified world clock. ``None`` keeps the
     #: legacy behaviour for sources that legitimately report a trusted game date.
     game_date_status: str | None = Field(default=None, max_length=48)
+    #: 可信日期的来源标记（memory / screen_ocr / save_file / operator）。后端用它区分
+    #: ``VERIFIED_GAME_DATE`` / ``OCR_VERIFIED_GAME_DATE`` / ``SAVE_VERIFIED_GAME_DATE``。
+    game_date_source: str | None = Field(default=None, max_length=64)
     game_date_candidates: list[GameDateCandidate] = Field(default_factory=list)
 
     @field_validator("scan_id")

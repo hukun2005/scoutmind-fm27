@@ -621,13 +621,14 @@ def _target_profile(session: Session, instance: PlayerInstance) -> dict[str, obj
         )
     age = snapshot.age if snapshot else None
     if age is None and instance.player.birth_date is not None:
-        if snapshot is not None:
-            reference_date = snapshot.game_date or snapshot.observed_at.date()
-        else:
+        # 只用可信游戏日期推算年龄：观测时间（现实世界）或电脑日期都不能冒充游戏日期。
+        reference_date = snapshot.game_date if snapshot is not None else None
+        if reference_date is None:
             from ..services import game_clock
 
-            reference_date = game_clock.reference_date(session, instance.fm_save_id)
-        age = reference_date.year - instance.player.birth_date.year
+            reference_date = game_clock.trusted_date(session, instance.fm_save_id)
+        if reference_date is not None:
+            age = reference_date.year - instance.player.birth_date.year
     return {
         "instance_id": instance.id,
         "name": instance.player.full_name,

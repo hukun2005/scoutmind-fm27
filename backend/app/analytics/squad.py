@@ -616,7 +616,7 @@ def wage_structure(players: list[RosterPlayer]) -> dict[str, object]:
     }
 
 
-def contract_monitoring(players: list[RosterPlayer], today: date) -> dict[str, object]:
+def contract_monitoring(players: list[RosterPlayer], today: date | None) -> dict[str, object]:
     """Contract expiry buckets so an expiring squad can be planned before it leaves for free."""
     buckets: dict[str, list[dict[str, object]]] = {
         "expired": [],
@@ -638,7 +638,8 @@ def contract_monitoring(players: list[RosterPlayer], today: date) -> dict[str, o
             "wage": player.wage,
             "market_value": player.market_value,
         }
-        if player.contract_end is None:
+        if today is None or player.contract_end is None:
+            # 没有可信游戏日期时不能推算到期分桶，只能标为未知。
             buckets["unknown"].append(entry)
             continue
         months = _months_between(today, player.contract_end)
@@ -654,7 +655,9 @@ def contract_monitoring(players: list[RosterPlayer], today: date) -> dict[str, o
             buckets["later"].append(entry)
     at_risk = buckets["expired"] + buckets["6m"]
     return {
-        "today": today.isoformat(),
+        "today": today.isoformat() if today else None,
+        "available": today is not None,
+        "reason": None if today is not None else "游戏日期暂不可用，合同到期分桶已暂停。",
         "buckets": buckets,
         "at_risk_count": len(at_risk),
         "at_risk_names": [str(entry["name"]) for entry in at_risk],
@@ -956,11 +959,11 @@ def _median(values: list[float]) -> float:
     return (float(ordered[middle - 1]) + float(ordered[middle])) / 2
 
 
-def _reference_date(session: Session, save_id: int) -> date:
-    """Reference date for contract buckets: the save's game date (see ``services.game_clock``)."""
+def _reference_date(session: Session, save_id: int) -> date | None:
+    """Reference date for contract buckets: only a **verified** game date, else ``None``."""
     from ..services import game_clock
 
-    return game_clock.reference_date(session, save_id)
+    return game_clock.trusted_date(session, save_id)
 
 
 def _attributes_by_snapshot(session: Session, snapshot_ids: list[int]) -> dict[int, dict[str, float]]:

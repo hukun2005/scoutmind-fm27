@@ -2,6 +2,36 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.3.7] - 2026-12-01
+
+游戏日期可信度与业务隔离专项：把“来源 / 可信等级 / 证据 / 失败原因”显式化，
+彻底禁止系统日期或赛程日期被时间相关业务当成真实游戏日期。
+
+### 新增
+
+- **统一可信等级**：`GameDateTrust` = `VERIFIED_GAME_DATE` / `OCR_VERIFIED_GAME_DATE` /
+  `SAVE_VERIFIED_GAME_DATE` / `SYSTEM_FALLBACK` / `UNKNOWN`；`GameClock` 新增
+  `is_verified / trust / evidence / failure_reason` 并在 API 元数据中返回。
+- **来源贯通**：Reader 的 `game_date_source` 经 `ScanMetadata` / `ScanPayload` /
+  `protocol.ScanMeta` / `player_snapshots.game_date_source` 全链路保留，后端据此区分内存、
+  界面 OCR 与存档日期，而不是统一折叠为 `protocol_game_date`。
+- **业务隔离入口**：新增 `game_clock.trusted_date()` 与 `time_sensitive_available()`；
+  只有经过验证的日期才参与年龄、合同剩余、合同分桶、转会窗口与近 30 天统计。
+
+### 修复
+
+- **合同分桶不再回退电脑日期**：`contract_monitoring` 接受 `today=None`，返回
+  `available=false` 且全部归入 `unknown`，并给出“游戏日期暂不可用，部分时间相关分析已暂停”。
+- **合同风险中心、续约建议、引援评分、转会雷达、转会策略、转会总览**：游戏日期不可信时
+  暂停对应时间计算，而不是用系统日期静默推算。
+- **球员年龄推导**：不再用 `observed_at`（现实观测时间）或电脑日期作为游戏日期。
+
+### 保留的 BLOCKED
+
+- 世界时钟内存字段仍未定位（构建 26620374），界面 OCR 是当前唯一真实验证来源；
+- Deal Table `LAYOUT_UNSUPPORTED`、历史转会自动来源 `BLOCKED`，仅支持 CSV/JSON 导入；
+- 上述结论与 V4.3.6 一致，未伪造任何交易或日期。
+
 ## [V4.3.6] - 2026-12-01
 
 真实数据可信度专项：游戏日期多来源、球员姓名来源、分字段合同、转会 Deal Table 读取状态、存档身份多证据识别。

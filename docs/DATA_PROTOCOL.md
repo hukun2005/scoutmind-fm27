@@ -21,6 +21,7 @@
     "observed_at": "2026-11-18T03:00:00Z",
     "game_date": null,
     "game_date_status": "unverified_schedule_reference",
+    "game_date_source": "team_schedule_match_date",
     "game_date_candidates": [
       {"date": "2027-08-21", "source": "team_schedule_match_date", "verification": "unverified", "note": "赛程里的比赛日期，不是世界时钟"}
     ],
@@ -44,6 +45,11 @@
 `game_date=null`、`game_date_status` 说明来源（`unverified_schedule_reference` / `unverified_derived_system_date` / `absent`），
 并把日期放进 `game_date_candidates`（`verification` 不得为 `verified`）。后端在协议边界强制该规则：状态不是 `verified`
 时即使填了 `game_date` 也会被置空，只保留候选日期，绝不落库为游戏日期。
+
+**日期来源（V4.3.7）**：`scan.game_date_source` 记录可信日期的真实来源，例如 `screen_ocr`（界面 OCR）、
+`memory_world_date_cross_checked`（内存候选经独立来源交叉核对）、`operator_visible_date`（人工确认）、
+`save_file`（存档解析）。后端据此映射为 `VERIFIED_GAME_DATE` / `OCR_VERIFIED_GAME_DATE` /
+`SAVE_VERIFIED_GAME_DATE`；来源缺失时按已验证处理（协议层已保证只有 `verified` 才会带日期）。
 
 **转会读取状态（V4.3.6）**：`transfers_read_status` 必须反映真实读取过程，取值见 `NOT_STARTED` / `DATA_FOUND` /
 `SUPPORTED_EMPTY` / `LAYOUT_UNSUPPORTED` / `READ_FAILED` / `IDENTITY_UNRESOLVED` / `PARTIAL_DATA` / `BLOCKED`。

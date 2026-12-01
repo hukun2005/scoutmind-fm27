@@ -255,7 +255,7 @@ def renewal_plan(session: Session, save_id: int, instance_id: int) -> dict[str, 
     players = roster(session, save_id, (overview.get("club") or {}).get("id"))
     cas = [player.ca for player in players if player.ca is not None]
     median_ca = sorted(cas)[len(cas) // 2] if cas else None
-    today = game_clock.reference_date(session, save_id)
+    today = game_clock.trusted_date(session, save_id)
     months = _months_between(today, snapshot.contract_end)
     valuation = valuation_summary(session, instance_id)
     age = snapshot.age

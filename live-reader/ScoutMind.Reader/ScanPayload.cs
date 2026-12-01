@@ -44,6 +44,7 @@ public sealed class ScanOutputException : Exception
 /// <param name="Manager">扫描器提供的经理身份；未提供时为 <c>null</c>。</param>
 /// <param name="GameDateStatus">游戏日期状态；未提供时为 <c>null</c>。</param>
 /// <param name="GameDateCandidates">未验证的日期候选；只作参考。</param>
+/// <param name="GameDateSource">游戏日期来源标记（例如 <c>screen_ocr</c> / <c>memory_world_date_cross_checked</c>）。</param>
 public sealed record ScanPayload(
     string SchemaVersion,
     string? Source,
@@ -60,7 +61,8 @@ public sealed record ScanPayload(
     List<JsonElement> Transfers,
     ScanManager? Manager = null,
     string? GameDateStatus = null,
-    IReadOnlyList<ScanGameDateCandidate>? GameDateCandidates = null);
+    IReadOnlyList<ScanGameDateCandidate>? GameDateCandidates = null,
+    string? GameDateSource = null);
 
 /// <summary>
 /// 解析并校验外部扫描器写出的 JSON。只接受「根节点是对象、含 <c>schema_version</c> 字符串、
@@ -116,6 +118,7 @@ public static class ScanPayloadParser
             var gameDate = ReadScanField(root, "game_date", "gameDate");
             var userClubUid = ReadScanField(root, "user_club_uid", "userClubUid");
             var gameDateStatus = ReadScanField(root, "game_date_status", "gameDateStatus");
+            var gameDateSource = ReadScanField(root, "game_date_source", "gameDateSource");
 
             return new ScanPayload(
                 SchemaVersion: schemaVersion,
@@ -133,7 +136,8 @@ public static class ScanPayloadParser
                 Transfers: ReadOptionalArray(root, "transfers", warnings),
                 Manager: ReadManager(root),
                 GameDateStatus: gameDateStatus,
-                GameDateCandidates: ReadGameDateCandidates(root));
+                GameDateCandidates: ReadGameDateCandidates(root),
+                GameDateSource: gameDateSource);
         }
     }
 

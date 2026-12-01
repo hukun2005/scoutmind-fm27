@@ -1673,7 +1673,8 @@ def _game_date_fields(payload: ScanPayload) -> tuple[date | None, str | None, st
     status = scan.game_date_status
     trusted = scan.trusted_game_date
     if trusted is not None:
-        return trusted, status or "verified", "protocol_game_date", None
+        source = (scan.game_date_source or "").strip() or "protocol_game_date"
+        return trusted, status or "verified", source, None
 
     candidate_date: date | None = None
     candidate_source: str | None = None

@@ -36,13 +36,15 @@ public sealed record ScanGameDateCandidate(
 /// <param name="UserClubUid">玩家执教俱乐部的存档内 UID；未提供时为 <c>null</c>。</param>
 /// <param name="GameDateStatus">游戏日期状态，例如 <c>unverified_schedule_reference</c>。</param>
 /// <param name="GameDateCandidates">未验证的日期候选；只作参考，不得填入 <see cref="GameDate"/>。</param>
+/// <param name="GameDateSource">可信游戏日期的来源标记，例如 <c>screen_ocr</c>；后端据此区分内存/OCR/存档。</param>
 public sealed record ScanMetadata(
     string ScanId,
     string ObservedAt,
     string? GameDate,
     string? UserClubUid,
     string? GameDateStatus = null,
-    IReadOnlyList<ScanGameDateCandidate>? GameDateCandidates = null);
+    IReadOnlyList<ScanGameDateCandidate>? GameDateCandidates = null,
+    string? GameDateSource = null);
 
 /// <summary>
 /// 扫描时上游提供的经理身份。只有上游明确给出名字时才存在，读取器不推断。
@@ -123,6 +125,7 @@ public static class ScanProtocolSerializer
             writer.WriteString("game_date", envelope.Scan.GameDate);
             writer.WriteString("user_club_uid", envelope.Scan.UserClubUid);
             writer.WriteString("game_date_status", envelope.Scan.GameDateStatus);
+            writer.WriteString("game_date_source", envelope.Scan.GameDateSource);
             if (envelope.Scan.GameDateCandidates is { Count: > 0 } candidates)
             {
                 writer.WritePropertyName("game_date_candidates");
