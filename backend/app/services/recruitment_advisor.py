@@ -66,10 +66,23 @@ def _market_fee_estimate(session: Session, save_id: int, item: dict[str, Any], s
     return {"fee": None, "currency": None, "basis": "unknown", "confidence": "UNKNOWN", "evidence": {}}
 
 
+_UNKNOWN_AFFORDABILITY = {
+    budget_affordability.UNKNOWN_BUDGET,
+    budget_affordability.UNKNOWN_CURRENCY,
+    budget_affordability.INSUFFICIENT_EVIDENCE,
+}
+_UNAFFORDABLE = {
+    budget_affordability.TRANSFER_FEE_UNAFFORDABLE,
+    budget_affordability.BOTH_UNAFFORDABLE,
+}
+
+
 def _difficulty(item: dict[str, Any], profile: dict[str, Any], affordability: dict[str, Any]) -> str:
-    if affordability.get("status") in {budget_affordability.UNKNOWN_BUDGET, budget_affordability.UNKNOWN_CURRENCY}:
+    if affordability.get("status") in _UNKNOWN_AFFORDABILITY:
         return "UNKNOWN"
-    if affordability.get("status") == budget_affordability.OVER_BUDGET:
+    if affordability.get("status") in _UNAFFORDABLE:
+        return "HIGH"
+    if affordability.get("status") == budget_affordability.WAGE_UNAFFORDABLE:
         return "HIGH"
     seller_confidence = (profile.get("confidence_detail") or {}).get("seller", "none") if profile else "none"
     if seller_confidence == "high" and affordability.get("pressure") == budget_affordability.PRESSURE_LOW:
@@ -148,16 +161,22 @@ def recommend(
         elif fee["basis"] == "market_value":
             reasons.append("缺少足够历史成交样本，使用身价做预算粗估")
         risks: list[str] = []
-        if affordability["status"] in {budget_affordability.UNKNOWN_BUDGET, budget_affordability.UNKNOWN_CURRENCY}:
+        if affordability["status"] in _UNKNOWN_AFFORDABILITY:
             risks.append("缺少可用预算或币种不一致，无法确认可负担性")
+        if affordability["status"] == budget_affordability.WAGE_UNAFFORDABLE:
+            risks.append("工资预算不足，转会费可负担也无法完成签约")
+        if affordability["status"] == budget_affordability.BOTH_UNAFFORDABLE:
+            risks.append("转会费与工资都超出预算")
         if difficulty == "HIGH":
             risks.append("目标俱乐部历史样本显示成交难度较高")
         if fee["fee"] is None:
             risks.append("没有可用价格证据，费用未知")
         score = candidate.get("score")
         budget_penalty = 0.0
-        if affordability["status"] == budget_affordability.OVER_BUDGET:
+        if affordability["status"] in _UNAFFORDABLE:
             budget_penalty = 15.0
+        elif affordability["status"] == budget_affordability.WAGE_UNAFFORDABLE:
+            budget_penalty = 10.0
         elif pressure == budget_affordability.PRESSURE_HIGH:
             budget_penalty = 8.0
         final_score = round(float(score) - budget_penalty, 2) if score is not None else None

@@ -26,6 +26,7 @@ from ..models import (
     TransferClause,
     TransferWindow,
 )
+from . import market_coverage
 
 MIN_EVAL_SAMPLE = 8
 
@@ -168,7 +169,12 @@ def learning_quality(session: Session, save_id: int) -> dict[str, Any]:
     )
     return {
         "save_id": save_id,
-        "transfers": {"discovered": transfers, "completed": completed, "with_price": completed},
+        "transfers": {
+            "discovered": transfers,
+            "completed": completed,
+            "with_price": completed,
+            "evidence": market_coverage.breakdown(session, save_id).payload(),
+        },
         "clauses": clauses,
         "club_profiles": profiles,
         "windows": [

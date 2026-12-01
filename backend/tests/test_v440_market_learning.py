@@ -147,18 +147,36 @@ def test_club_profile_separates_buyer_seller_and_loans(db, save) -> None:
 
 
 def test_budget_buckets_and_unknown_currency(db, save) -> None:
-    snapshot = budget_affordability.record_budget_snapshot(db, save.id, total_budget=10_000_000, currency="EUR")
+    snapshot = budget_affordability.record_budget_snapshot(
+        db, save.id, total_budget=10_000_000, currency="EUR", wage_budget=2_000_000
+    )
     ok = budget_affordability.assess_affordability(
         db, save.id, fixed_fee=8_000_000, currency="EUR", upfront_fee=4_000_000,
-        installments_total=4_000_000, conditional_amount=2_000_000, snapshot=snapshot,
+        installments_total=4_000_000, conditional_amount=2_000_000, wage_cost=500_000,
+        snapshot=snapshot,
     )
     assert ok["status"] == "AFFORDABLE"
     # 条件性奖金不算确定支出。
     assert ok["committed_total"] == 8_000_000
     over = budget_affordability.assess_affordability(
-        db, save.id, fixed_fee=15_000_000, currency="EUR", upfront_fee=15_000_000, snapshot=snapshot
+        db, save.id, fixed_fee=15_000_000, currency="EUR", upfront_fee=15_000_000,
+        wage_cost=500_000, snapshot=snapshot,
     )
-    assert over["status"] == "OVER_BUDGET"
+    assert over["status"] == "TRANSFER_FEE_UNAFFORDABLE"
+    # 工资预算独立判断：转会费可负担但工资超预算。
+    wage = budget_affordability.assess_affordability(
+        db, save.id, fixed_fee=1_000_000, currency="EUR", wage_cost=3_000_000, snapshot=snapshot
+    )
+    assert wage["status"] == "WAGE_UNAFFORDABLE"
+    both = budget_affordability.assess_affordability(
+        db, save.id, fixed_fee=15_000_000, currency="EUR", wage_cost=3_000_000, snapshot=snapshot
+    )
+    assert both["status"] == "BOTH_UNAFFORDABLE"
+    # 缺少工资证据时不能返回完全 AFFORDABLE。
+    no_wage = budget_affordability.assess_affordability(
+        db, save.id, fixed_fee=1_000_000, currency="EUR", snapshot=snapshot
+    )
+    assert no_wage["status"] == "CONDITIONAL"
     mismatch = budget_affordability.assess_affordability(
         db, save.id, fixed_fee=1_000_000, currency="GBP", snapshot=snapshot
     )

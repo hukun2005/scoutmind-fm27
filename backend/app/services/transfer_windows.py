@@ -1,11 +1,14 @@
-"""V4.4.0 转会窗口与全球市场覆盖。
+"""V4.4.6 转会窗口与全球市场覆盖。
 
 规则：
 
 * 窗口起止只能由**可信**游戏日期推导；``trusted_date()`` 为 None 时窗口日期保持 NULL，
   覆盖状态为 UNKNOWN，绝不用电脑系统日期假装是游戏内赛季。
-* 不同国家窗口不一致时，保留原始交易日期并让窗口归属保持不确定；这里只提供默认参考区间。
-* 覆盖不能只根据“已经读到的俱乐部”反推全球完整，未确认范围一律 PARTIAL/UNKNOWN。
+* 窗口长度按国家/联赛参考策略推导（英超、西甲、意甲、德甲、法甲、中超等），并相对
+  游戏日期标记 ``HISTORICAL`` / ``OPEN`` / ``UPCOMING``；没有匹配策略时明确标记为
+  ``default_reference``，不把参考区间当成真实官方公告。
+* 覆盖只统计已导入/已读取的真实交易，并按证据状态分开统计；CSV/JSON 导入不能增加
+  自动采集覆盖率，``COMPLETED`` 只能来自有明确分母的真实来源。
 """
 
 from __future__ import annotations
@@ -18,11 +21,16 @@ from sqlalchemy.orm import Session
 
 from ..models import Club, GlobalMarketCoverage, Transfer, TransferWindow
 from ..utils import utcnow
-from . import game_clock
+from . import game_clock, market_coverage
 
 WINDOW_SUMMER = "SUMMER"
 WINDOW_WINTER = "WINTER"
 WINDOW_UNKNOWN = "UNKNOWN"
+
+WINDOW_HISTORICAL = "HISTORICAL"
+WINDOW_OPEN = "OPEN"
+WINDOW_UPCOMING = "UPCOMING"
+WINDOW_DATE_UNKNOWN = "UNKNOWN"
 
 COVERAGE_NOT_SCANNED = "NOT_SCANNED"
 COVERAGE_SCANNING = "SCANNING"
@@ -33,6 +41,53 @@ COVERAGE_UNSUPPORTED = "UNSUPPORTED"
 
 SOURCE_DERIVED = "derived_game_date"
 SOURCE_UNKNOWN = "unknown_no_trusted_date"
+SOURCE_REFERENCE_POLICY = "reference_policy"
+SOURCE_DEFAULT_REFERENCE = "default_reference"
+
+# 参考区间：只用于把真实交易归入大致窗口，不代表官方公告日期。
+# 结构为 (开始月, 开始日, 结束月, 结束日)，月份相对赛季起始年。
+_REFERENCE_POLICIES: tuple[tuple[str, str, tuple[int, int, int, int], tuple[int, int, int, int]], ...] = (
+    ("ENG", "England", (6, 14, 9, 1), (1, 1, 2, 2)),
+    ("ESP", "Spain", (7, 1, 9, 1), (1, 2, 2, 2)),
+    ("ITA", "Italy", (7, 1, 9, 1), (1, 2, 2, 2)),
+    ("GER", "Germany", (7, 1, 9, 1), (1, 1, 2, 2)),
+    ("FRA", "France", (6, 10, 9, 1), (1, 1, 2, 2)),
+    ("NED", "Netherlands", (6, 10, 9, 1), (1, 1, 2, 2)),
+    ("POR", "Portugal", (7, 1, 9, 1), (1, 2, 2, 2)),
+    ("TUR", "Turkey", (6, 20, 9, 12), (1, 10, 2, 8)),
+    ("CHN", "China", (6, 20, 7, 31), (1, 1, 2, 28)),
+)
+_DEFAULT_POLICY = ((6, 1, 9, 1), (1, 1, 2, 1))
+
+_COUNTRY_ALIASES = {
+    "eng": "ENG",
+    "england": "ENG",
+    "英格兰": "ENG",
+    "esp": "ESP",
+    "spain": "ESP",
+    "西班牙": "ESP",
+    "ita": "ITA",
+    "italy": "ITA",
+    "意大利": "ITA",
+    "ger": "GER",
+    "germany": "GER",
+    "德国": "GER",
+    "fra": "FRA",
+    "france": "FRA",
+    "法国": "FRA",
+    "ned": "NED",
+    "netherlands": "NED",
+    "荷兰": "NED",
+    "por": "POR",
+    "portugal": "POR",
+    "葡萄牙": "POR",
+    "tur": "TUR",
+    "turkey": "TUR",
+    "土耳其": "TUR",
+    "chn": "CHN",
+    "china": "CHN",
+    "中国": "CHN",
+}
 
 
 @dataclass(frozen=True)
@@ -42,6 +97,10 @@ class WindowSpec:
     start_date: date | None
     end_date: date | None
     source: str
+    status: str = WINDOW_DATE_UNKNOWN
+    policy_key: str = "default"
+    country: str | None = None
+    league: str | None = None
 
 
 def season_for_date(value: date) -> str:
@@ -58,56 +117,186 @@ def _season_bounds(season_id: str) -> tuple[int, int] | None:
     return start, start + 1
 
 
-def _window_dates(season_id: str, window_type: str) -> tuple[date | None, date | None]:
+def _policy_key(country: str | None, league: str | None) -> str:
+    normalized = _COUNTRY_ALIASES.get((country or "").strip().lower())
+    if normalized:
+        return normalized
+    league_text = (league or "").strip().lower()
+    if league_text:
+        for key, _label, _summer, _winter in _REFERENCE_POLICIES:
+            if key.lower() in league_text:
+                return key
+    return "default"
+
+
+def _policy_dates(key: str, window_type: str) -> tuple[tuple[int, int, int, int], bool]:
+    for policy_key, _label, summer, winter in _REFERENCE_POLICIES:
+        if policy_key == key:
+            return (summer if window_type == WINDOW_SUMMER else winter), True
+    return (_DEFAULT_POLICY[0] if window_type == WINDOW_SUMMER else _DEFAULT_POLICY[1]), False
+
+
+def _window_dates(
+    season_id: str, window_type: str, policy_key: str = "default"
+) -> tuple[date | None, date | None]:
     bounds = _season_bounds(season_id)
     if bounds is None:
         return None, None
-    start_year, end_year = bounds
-    if window_type == WINDOW_SUMMER:
-        return date(start_year, 6, 1), date(start_year, 9, 1)
-    if window_type == WINDOW_WINTER:
-        return date(start_year + 1, 1, 1), date(start_year + 1, 2, 1)
-    return None, None
+    start_year, _end_year = bounds
+    (start_month, start_day, end_month, end_day), _known = _policy_dates(policy_key, window_type)
+    try:
+        return (
+            date(start_year, start_month, start_day),
+            date(start_year, end_month, end_day),
+        )
+    except ValueError:  # 策略数据错误时宁可返回未知，也不编造
+        return None, None
 
 
-def derive_recent_windows(game_date: date | None) -> list[WindowSpec]:
-    """返回最近一个夏窗与最近一个冬窗；日期不可信时返回 UNKNOWN 规格。"""
+def classify_window(start_date: date | None, end_date: date | None, game_date: date | None) -> str:
+    """窗口相对游戏日期的状态；日期不可信时返回 UNKNOWN。"""
+    if game_date is None or start_date is None or end_date is None:
+        return WINDOW_DATE_UNKNOWN
+    if game_date > end_date:
+        return WINDOW_HISTORICAL
+    if game_date < start_date:
+        return WINDOW_UPCOMING
+    return WINDOW_OPEN
+
+
+def _candidates(
+    game_date: date, window_type: str, policy_key: str
+) -> list[tuple[str, date, date]]:
+    current_start = game_date.year if game_date.month >= 7 else game_date.year - 1
+    rows: list[tuple[str, date, date]] = []
+    for offset in (-2, -1, 0, 1, 2):
+        season_start = current_start + offset
+        season_id = f"{season_start}/{str(season_start + 1)[-2:]}"
+        start, end = _window_dates(season_id, window_type, policy_key)
+        if start is not None and end is not None:
+            rows.append((season_id, start, end))
+    return rows
+
+
+def derive_recent_windows(
+    game_date: date | None,
+    *,
+    country: str | None = None,
+    league: str | None = None,
+    include_open: bool = True,
+) -> list[WindowSpec]:
+    """返回最近一个夏窗与最近一个冬窗。
+
+    ``include_open=True`` 时，若游戏日期正处在窗口内则返回当前窗口；否则返回**最近一个
+    已经结束**的窗口（不用未来窗口冒充「最近一个已结束窗口」）。
+    日期不可信时返回 UNKNOWN 规格。
+    """
     if game_date is None:
         return [
             WindowSpec("UNKNOWN", WINDOW_SUMMER, None, None, SOURCE_UNKNOWN),
             WindowSpec("UNKNOWN", WINDOW_WINTER, None, None, SOURCE_UNKNOWN),
         ]
 
-    current_season = season_for_date(game_date)
-    bounds = _season_bounds(current_season)
-    assert bounds is not None
-    start_year = bounds[0]
-
-    # 最近夏窗：当年 9/2 之后为当前赛季夏窗，否则为上一赛季夏窗。
-    if (game_date.month, game_date.day) >= (9, 2):
-        summer_season = current_season
-    else:
-        summer_season = f"{start_year - 1}/{str(start_year)[-2:]}"
-
-    # 最近冬窗：2/2 之后（含夏窗前）为上一自然年冬窗；1 月内为当前赛季冬窗。
-    if game_date.month == 1:
-        winter_season = current_season
-    else:
-        winter_season = summer_season
+    policy_key = _policy_key(country, league)
+    _dates, known = _policy_dates(policy_key, WINDOW_SUMMER)
+    source = SOURCE_REFERENCE_POLICY if known else SOURCE_DEFAULT_REFERENCE
 
     specs: list[WindowSpec] = []
-    for window_type, season_id in ((WINDOW_SUMMER, summer_season), (WINDOW_WINTER, winter_season)):
-        start, end = _window_dates(season_id, window_type)
-        specs.append(WindowSpec(season_id, window_type, start, end, SOURCE_DERIVED))
+    for window_type in (WINDOW_SUMMER, WINDOW_WINTER):
+        candidates = _candidates(game_date, window_type, policy_key)
+        completed = [row for row in candidates if row[2] < game_date]
+        open_rows = [row for row in candidates if row[1] <= game_date <= row[2]]
+        chosen = open_rows[-1] if include_open and open_rows else (completed[-1] if completed else None)
+        if chosen is None:
+            specs.append(
+                WindowSpec(
+                    "UNKNOWN",
+                    window_type,
+                    None,
+                    None,
+                    source,
+                    WINDOW_DATE_UNKNOWN,
+                    policy_key,
+                    country,
+                    league,
+                )
+            )
+            continue
+        season_id, start, end = chosen
+        specs.append(
+            WindowSpec(
+                season_id,
+                window_type,
+                start,
+                end,
+                source,
+                classify_window(start, end, game_date),
+                policy_key,
+                country,
+                league,
+            )
+        )
     return specs
 
 
-def ensure_windows(session: Session, save_id: int, game_date: date | None) -> list[TransferWindow]:
+def window_policies() -> list[dict[str, object]]:
+    """当前内置的国家/联赛窗口参考策略（供前端与文档核对）。"""
+    rows: list[dict[str, object]] = []
+    for key, label, summer, winter in _REFERENCE_POLICIES:
+        rows.append(
+            {
+                "key": key,
+                "label": label,
+                "summer": list(summer),
+                "winter": list(winter),
+                "source": SOURCE_REFERENCE_POLICY,
+            }
+        )
+    rows.append(
+        {
+            "key": "default",
+            "label": "未匹配国家/联赛",
+            "summer": list(_DEFAULT_POLICY[0]),
+            "winter": list(_DEFAULT_POLICY[1]),
+            "source": SOURCE_DEFAULT_REFERENCE,
+        }
+    )
+    return rows
+
+
+def resolve_club_scope(session: Session, save_id: int) -> tuple[str | None, str | None]:
+    """当前经理俱乐部所在国家/联赛；未知时返回 (None, None)。"""
+    from . import manager_career
+
+    spell = manager_career.current_spell(session, save_id) or {}
+    club_id = spell.get("club_id")
+    if not club_id:
+        return None, None
+    club = session.get(Club, int(club_id))
+    if club is None:
+        return None, None
+    return club.nation, club.league
+
+
+def ensure_windows(
+    session: Session,
+    save_id: int,
+    game_date: date | None,
+    *,
+    country: str | None = None,
+    league: str | None = None,
+    include_open: bool = True,
+) -> list[TransferWindow]:
     """按可信游戏日期创建/更新最近两个窗口，返回它们。"""
     clock = game_clock.resolve(session, save_id)
     effective_date = game_date if clock.is_verified else None
+    if effective_date is not None and (country is None and league is None):
+        country, league = resolve_club_scope(session, save_id)
     windows: list[TransferWindow] = []
-    for spec in derive_recent_windows(effective_date):
+    specs = derive_recent_windows(
+        effective_date, country=country, league=league, include_open=include_open
+    )
+    for spec in specs:
         window = session.scalar(
             select(TransferWindow).where(
                 TransferWindow.fm_save_id == save_id,
@@ -132,9 +321,12 @@ def ensure_windows(session: Session, save_id: int, game_date: date | None) -> li
         window.source = spec.source
         window.anchor_game_date = effective_date
         window.evidence_json = (
-            f'{{"game_date": "{effective_date.isoformat()}", "trust": "{clock.trust.value}"}}'
+            f'{{"game_date": "{effective_date.isoformat()}", "trust": "{clock.trust.value}", '
+            f'"window_status": "{spec.status}", "policy": "{spec.policy_key}", '
+            f'"country": "{country or ""}", "league": "{league or ""}"}}'
             if effective_date
-            else f'{{"game_date": null, "trust": "{clock.trust.value}", "reason": "no verified game date"}}'
+            else f'{{"game_date": null, "trust": "{clock.trust.value}", '
+            f'"window_status": "{spec.status}", "reason": "no verified game date"}}'
         )
         windows.append(window)
     session.flush()
@@ -161,25 +353,22 @@ def _in_window_month(window: TransferWindow, value: date | None) -> bool:
 
 
 def window_transfer_counts(session: Session, save_id: int, window: TransferWindow) -> dict[str, int]:
+    """窗口内交易按证据状态统计；导入不会提升任何自动覆盖指标。"""
     condition = _window_condition(window)
-    base = select(Transfer).where(Transfer.fm_save_id == save_id)
-    if condition is not None:
-        base = base.where(condition)
-    rows = [row for row in session.scalars(base).all() if _in_window_month(window, row.transfer_date)]
-    discovered = len(rows)
-    captured = sum(1 for row in rows if row.source and not row.source.startswith("synthetic"))
-    verified = sum(
-        1
-        for row in rows
-        if row.status == "completed" and (row.confidence is None or row.confidence >= 0.5)
-    )
-    failed = sum(1 for row in rows if row.status in {"unknown", "cancelled"} or not row.transfer_date)
-    return {
-        "discovered": discovered,
-        "captured": captured,
-        "verified": verified,
-        "failed": failed,
-    }
+    stats = market_coverage.breakdown(session, save_id, condition)
+    # 日期区间已经由 SQL 过滤；没有可信日期时才退化为按月份粗筛。
+    if window.start_date is None:
+        stmt = select(Transfer).where(Transfer.fm_save_id == save_id)
+        if condition is not None:
+            stmt = stmt.where(condition)
+        rows = [row for row in session.scalars(stmt).all() if _in_window_month(window, row.transfer_date)]
+        stats = _breakdown_from_rows(session, rows)
+    payload = stats.payload()
+    return {key: int(value) for key, value in payload.items() if isinstance(value, int)}
+
+
+def _breakdown_from_rows(session: Session, rows: list[Transfer]) -> market_coverage.CoverageBreakdown:
+    return market_coverage.breakdown_from_rows(session, rows)
 
 
 def recompute_coverage(session: Session, save_id: int, window: TransferWindow) -> dict[str, object]:
@@ -198,7 +387,7 @@ def recompute_coverage(session: Session, save_id: int, window: TransferWindow) -
 
     now = utcnow()
     touched = 0
-    for nation, league, club_id, count in groups:
+    for nation, league, club_id, group_count in groups:
         scope_key = f"{window.id}|{nation or '-'}|{league or '-'}|{club_id or '-'}"
         row = session.scalar(
             select(GlobalMarketCoverage).where(
@@ -214,22 +403,45 @@ def recompute_coverage(session: Session, save_id: int, window: TransferWindow) -
                 transfer_window_id=window.id,
             )
             session.add(row)
+        scope_condition = _window_condition(window)
+        if scope_condition is not None:
+            scope_condition = scope_condition & (Transfer.to_club_id == club_id)
+        else:
+            scope_condition = Transfer.to_club_id == club_id
+        scope = market_coverage.breakdown(session, save_id, scope_condition)
         row.country_id = str(nation) if nation else None
         row.league_id = str(league) if league else None
         row.club_id = int(club_id) if club_id else None
-        row.discovered_count = int(count)
-        row.captured_count = int(count)
-        row.verified_count = int(count)
+        row.discovered_count = scope.discovered
+        row.captured_count = scope.captured
+        # 只有真正验证通过的记录才计入 verified_count。
+        row.verified_count = scope.verified
+        row.failed_count = scope.failed + scope.unsupported
         row.source = "transfer_history"
         row.last_scanned_at = now
-        # 只有确实知道该俱乐部在窗口内被完整扫描时才能 COMPLETED；这里一律 PARTIAL。
-        row.coverage_status = COVERAGE_PARTIAL if count else COVERAGE_NOT_SCANNED
+        row.coverage_status = COVERAGE_PARTIAL if scope.captured or scope.failed else COVERAGE_NOT_SCANNED
+        row.detail_json = (
+            f'{{"review_required": {scope.review_required}, "imported": {scope.imported}, '
+            f'"auto_captured": {scope.auto_captured}, "unclassified": {scope.unclassified}, '
+            f'"scope_rows": {int(group_count)}}}'
+        )
         touched += 1
 
-    window.coverage_status = COVERAGE_PARTIAL if counts["discovered"] else "UNKNOWN"
+    window.coverage_status = COVERAGE_PARTIAL if counts["captured"] else "UNKNOWN"
     window.last_scanned_at = now
     session.flush()
-    return {"window_id": window.id, "scopes": touched, **counts}
+    return {
+        "window_id": window.id,
+        "scopes": touched,
+        "discovered": counts["discovered"],
+        "captured": counts["captured"],
+        "verified": counts["verified"],
+        "failed": counts["failed"],
+        "unsupported": counts["unsupported"],
+        "review_required": counts["review_required"],
+        "imported": counts["imported"],
+        "auto_captured": counts["auto_captured"],
+    }
 
 
 def coverage_summary(session: Session, save_id: int) -> dict[str, object]:
@@ -244,6 +456,9 @@ def coverage_summary(session: Session, save_id: int) -> dict[str, object]:
     by_status: dict[str, int] = {}
     for row in rows:
         by_status[row.coverage_status] = by_status.get(row.coverage_status, 0) + 1
+    stats = market_coverage.breakdown(session, save_id)
+    total_clubs = int(session.scalar(select(func.count()).select_from(Club).where(Club.fm_save_id == save_id)) or 0)
+    discovered_scopes = len({row.club_id for row in rows if row.club_id is not None})
     return {
         "save_id": save_id,
         "windows": [
@@ -256,6 +471,11 @@ def coverage_summary(session: Session, save_id: int) -> dict[str, object]:
                 "source": window.source,
                 "coverage_status": window.coverage_status,
                 "scan_status": window.scan_status,
+                "window_status": (
+                    classify_window(window.start_date, window.end_date, window.anchor_game_date)
+                    if window.start_date
+                    else WINDOW_DATE_UNKNOWN
+                ),
                 "last_scanned_at": window.last_scanned_at.isoformat() if window.last_scanned_at else None,
                 "discovered": window_transfer_counts(session, save_id, window)["discovered"],
             }
@@ -263,10 +483,18 @@ def coverage_summary(session: Session, save_id: int) -> dict[str, object]:
         ],
         "scopes": len(rows),
         "status_counts": by_status,
+        "evidence": stats.payload(),
+        "global_denominator": {
+            "clubs_total": total_clubs,
+            "clubs_discovered": discovered_scopes,
+            "complete": bool(total_clubs and discovered_scopes >= total_clubs and stats.auto_verified > 0),
+            "note": "全球覆盖必须有明确分母；只读到的俱乐部不能反推全球完整。",
+        },
         "global_status": (
             COVERAGE_PARTIAL
             if any(row.coverage_status == COVERAGE_PARTIAL for row in rows)
             else "UNKNOWN"
         ),
+        "global_complete": False,
         "note": "覆盖只统计已导入/已读取的真实交易；未确认范围不视为已完整扫描。",
     }

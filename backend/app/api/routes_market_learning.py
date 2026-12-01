@@ -12,6 +12,7 @@ from ..db import get_db
 from ..models import FmSave
 from ..services import (
     club_profiles,
+    collection_scheduler,
     learning_evaluation,
     market_initialization,
     proposal_optimizer,
@@ -71,6 +72,32 @@ def learning_status(
 ) -> dict[str, Any]:
     target = _save(db, save_id, user, save)
     return market_initialization.market_learning_status(db, target.id)
+
+
+@router.get("/collection/scheduler/status", summary="无人值守采集/学习调度状态")
+def scheduler_status(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    target = _save(db, save_id, user, save)
+    return {
+        "scheduler": collection_scheduler.status(),
+        "plan": collection_scheduler.plan(db, target.id),
+        "windows": transfer_windows.window_policies(),
+    }
+
+
+@router.post("/collection/scheduler/run", summary="立即执行一次采集/学习排队")
+def scheduler_run(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    target = _save(db, save_id, user, save)
+    return collection_scheduler.tick(db, save_id=target.id)
 
 
 @router.post("/market/learning/initialize", summary="开始市场学习（可恢复、幂等）")

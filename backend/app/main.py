@@ -257,6 +257,11 @@ def create_app() -> FastAPI:
         resumed = background_scan.recover(SessionLocal)
         if resumed:
             logger.warning("检测到 %d 个未完成的后台任务，已按检查点恢复或安全停止", resumed)
+        # V4.4.6 P0-6：无人值守采集/学习调度（默认关闭，桌面端显式开启）。
+        from .services import collection_scheduler
+
+        if collection_scheduler.start():
+            logger.info("采集调度中心已启动")
         # V3.3.3-01：重启后中断的 Agent 任务安全标记；等待确认的任务保留可恢复。
         try:
             from .agent_runtime import get_runtime
@@ -271,8 +276,9 @@ def create_app() -> FastAPI:
 
     @app.on_event("shutdown")
     def _shutdown() -> None:
-        from .services import background_scan
+        from .services import background_scan, collection_scheduler
 
+        collection_scheduler.stop()
         background_scan.shutdown_executor()
 
     @app.get("/")
