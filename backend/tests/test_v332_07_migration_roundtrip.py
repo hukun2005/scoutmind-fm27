@@ -19,9 +19,9 @@ NEW_REVISION = "b1f4d7e82c90"
 # -> c4d5e6f7a8b9 (V3.3.3-02 性能索引) -> f7a8b9c0d1e2 (V4.3 决策记录)
 # -> a8b9c0d1e2f3 / b9c0d1e2f3a4 / c0d1e2f3a4b5 (V4.3.2)
 # -> d1e2f3a4b5c6 / e2f3a4b5c6d7 / f3a4b5c6d7e8 (V4.3.6)
-# -> b4c5d6e7f8a9 (V4.4.0 市场学习)。
+# -> b4c5d6e7f8a9 (V4.4.0 市场学习) -> c5d6e7f8a9b0 (V4.5.0 真实存档快照与合同事件)。
 # 该常量与 alembic 实际 head 的一致性由 ``test_v421_migration_head_sync.py`` 守卫。
-HEAD_REVISION = "b4c5d6e7f8a9"
+HEAD_REVISION = "c5d6e7f8a9b0"
 
 
 def _alembic(database_url: str, *args: str) -> None:

@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -2491,3 +2492,75 @@ class LearningEvaluation(TimestampMixin, Base):
     metrics_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     window_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     notes: Mapped[str | None] = mapped_column(String(512))
+
+class SaveSnapshot(TimestampMixin, Base):
+    """一次通过一致性校验的存档磁盘快照（V4.5.0）。
+
+    只记录快照的元数据与哈希；原始副本保存在受控目录（默认 ``backend/data`` 下），
+    永不入库、永不覆盖源存档。``consistency_status`` 不是 ``verified`` 的结果不写入。
+    """
+
+    __tablename__ = "save_snapshots"
+    __table_args__ = (Index("ix_save_snapshot_save_taken", "fm_save_id", "taken_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int | None] = mapped_column(ForeignKey("fm_saves.id"), index=True)
+    source_path_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_file_name: Mapped[str | None] = mapped_column(String(256))
+    source_size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    source_modified_at: Mapped[datetime | None] = mapped_column(DateTime)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    consistency_status: Mapped[str] = mapped_column(String(16), default="verified", nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(32))
+    game_build: Mapped[str | None] = mapped_column(String(64))
+    game_date: Mapped[date | None] = mapped_column(Date)
+    manifest_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class ContractEvent(TimestampMixin, Base):
+    """由合同链或独立证据派生的球员事件（V4.5.0）。
+
+    与 ``transfer_history`` 严格分离：合同链派生的 ``CLUB_CHANGED`` 等事件
+    不代表转会完成；``fee_amount`` 在本路线中恒为 NULL，绝不用工资或猜测值填充。
+    """
+
+    __tablename__ = "contract_events"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "dedupe_key", name="uq_contract_event_save_dedupe"),
+        Index("ix_contract_event_save_player", "fm_save_id", "player_uid"),
+        Index("ix_contract_event_save_type", "fm_save_id", "event_type"),
+        Index("ix_contract_event_save_date", "fm_save_id", "event_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False)
+    save_snapshot_id: Mapped[int | None] = mapped_column(
+        ForeignKey("save_snapshots.id"), index=True
+    )
+    player_uid: Mapped[str | None] = mapped_column(String(64))
+    player_name: Mapped[str | None] = mapped_column(String(128))
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    event_category: Mapped[str] = mapped_column(String(16), nullable=False)
+    from_club_uid: Mapped[str | None] = mapped_column(String(64))
+    from_club_name: Mapped[str | None] = mapped_column(String(128))
+    to_club_uid: Mapped[str | None] = mapped_column(String(64))
+    to_club_name: Mapped[str | None] = mapped_column(String(128))
+    # 事件发生时间：合同链不能证明转会成交日期，因此这里保持 NULL。
+    event_date: Mapped[date | None] = mapped_column(Date)
+    contract_start: Mapped[date | None] = mapped_column(Date)
+    contract_end: Mapped[date | None] = mapped_column(Date)
+    contract_kind: Mapped[str | None] = mapped_column(String(64))
+    wage: Mapped[float | None] = mapped_column(Float)
+    currency: Mapped[str | None] = mapped_column(String(8))
+    clauses_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    # 合同链不提供转会费；未知金额必须为 NULL。
+    fee_amount: Mapped[float | None] = mapped_column(Float)
+    fee_currency: Mapped[str | None] = mapped_column(String(8))
+    evidence_source: Mapped[str] = mapped_column(String(48), nullable=False)
+    derivation_rule: Mapped[str | None] = mapped_column(String(256))
+    verification_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    chain_index: Mapped[int | None] = mapped_column(Integer)
+    raw_record_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    reasons_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)

@@ -1,0 +1,8 @@
+# V4.5.0 可选依赖：真实存档读取（fmsave）
+#
+# 后端必需依赖不包含 fmsave：CI 与普通部署不需要解析存档。
+# 只有在本机执行 `scripts/fmsave_real_save_probe.py` 时才需要安装：
+#
+#   backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-fmsave.txt
+#
+fmsave==0.17.0

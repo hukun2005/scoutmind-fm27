@@ -2,6 +2,40 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.5.0] - 2026-12-02
+
+真实 FM27 存档自动发现、安全快照、fmsave 合同链读取与事件分类。
+
+### 新增
+
+- **存档自动发现**：`services/save_discovery.py` 扫描 Documents / OneDrive / Steam Cloud /
+  LocalAppData Cloud / Saved Games / 游戏设置；只读读取大小、mtime、文件头与可选内部元数据。
+  多个候选无法唯一确定时 `current=None`，只给出未验证的 `most_likely`。
+- **安全快照**：`services/save_snapshot.py` 稳定性检测 + 只读复制 + 复制前后 SHA-256 校验 +
+  manifest；不一致副本一律丢弃重试，绝不修改源存档。
+- **存档监控**：`services/save_watch.py` 轮询文件变化、稳定后建快照，并按哈希抑制重复复制。
+- **合同链事件**：`services/contract_events.py` 将合同链拆为 `CONTRACT_* / LOAN_* /
+  PRE_CONTRACT_SIGNED / CLUB_CHANGED / UNKNOWN_EVENT`；合同链**不会**生成任何
+  `TRANSFER_*`，金额未知保持 `NULL`，同日多俱乐部交叠一律 `UNKNOWN_EVENT`。
+- **持久化与查询**：新增 `save_snapshots` / `contract_events` 表（迁移
+  `c5d6e7f8a9b0`）与 `GET /api/v1/contract-history/{events,summary,snapshots}` 只读接口。
+- **真实存档验收脚本**：`scripts/fmsave_real_save_probe.py`（fmsave 0.17.0 可选依赖，
+  见 `backend/requirements-fmsave.txt`）。
+
+### 真实验收（本机，2026-12-02）
+
+FM27 `27.1.0+2505117`，游戏日期 `2027-08-24`；安全快照 SHA-256 前后一致；fmsave 37 个
+reader 全部 `ok`；79,535 名球员、75,810 份合同、72,647 名有合同链球员（83,981 条链记录）；
+100 人样本 433 条事件全部 `PARTIALLY_VERIFIED`；入库 88,021 条合同事件，
+`TRANSFER_*` 与已知转会费均为 0。详见 `docs/v4.5.0/V450_REAL_SAVE_PIPELINE.md` 与
+`docs/v4.5.0/REAL_SAVE_EVIDENCE.md`。
+
+### 未验证 / 阻塞
+
+- 当前存档身份 `ambiguous`（3 个可加载候选，缺少进程内证据）。
+- 与游戏界面、FMSuperScout 内存的交叉验证未执行（`BLOCKED`）。
+- 独立合同链解析器与 OCR 路线未启用（fmsave 已成功读取，`NOT_STARTED`）。
+
 ## [V4.4.6-02] - 2026-12-01
 
 CI 根因修复与工程化基础设施。
