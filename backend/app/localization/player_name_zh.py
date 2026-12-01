@@ -106,3 +106,39 @@ def resolve_player_name_info(full_name: str | None) -> dict[str, object]:
 def is_chinese_query(query: str) -> bool:
     """查询串是否包含中日韩统一表意文字。"""
     return any("\u3400" <= ch <= "\u9fff" for ch in query)
+
+
+def describe_player_name(
+    full_name: str | None,
+    *,
+    name_zh: str | None = None,
+    name_source: str | None = None,
+    name_status: str | None = None,
+) -> dict[str, object]:
+    """统一的姓名展示载荷：优先使用已落库的官方中文名，其次词典，最后回退原名。
+
+    任何情况下都不会生成翻译；没有中文名时明确返回 ``name_zh=None`` 与对应状态。
+    当读取器直接读到游戏内的中文姓名（``VERIFIED_CHINESE_NAME``）时，调用方把该姓名
+    作为 ``name_zh`` 传入，这里不再重复推断。
+    """
+    detail = dictionary().resolve_detail(full_name)
+    localized = (name_zh or "").strip() or (detail[0] if detail else None)
+    if localized:
+        return {
+            "name_original": full_name,
+            "name_zh": localized,
+            "name_language": "zh-CN",
+            "name_source": name_source or (detail[1] if detail else "game_memory_name"),
+            "name_verified": True,
+            "name_status": "VERIFIED_CHINESE_NAME",
+        }
+
+    status = name_status or ("VERIFIED_ORIGINAL_NAME" if full_name else "NAME_UNAVAILABLE")
+    return {
+        "name_original": full_name,
+        "name_zh": None,
+        "name_language": None,
+        "name_source": name_source or (detail[1] if detail else None),
+        "name_verified": status in {"VERIFIED_GAME_NAME", "VERIFIED_ORIGINAL_NAME"} and bool(full_name),
+        "name_status": status,
+    }

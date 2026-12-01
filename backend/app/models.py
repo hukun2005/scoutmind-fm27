@@ -189,6 +189,12 @@ class Player(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     full_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     normalized_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    # V4.3.6：姓名是可变展示属性，身份仍以 save_local_uid 为准。
+    # name_zh 只来自游戏自身数据（渲染缓存 / 官方词表），没有可靠中文名时为 NULL；
+    # name_status 记录当前展示名的来源状态（见协议 PLAYER_NAME_STATUSES）。
+    name_zh: Mapped[str | None] = mapped_column(String(128))
+    name_source: Mapped[str | None] = mapped_column(String(64))
+    name_status: Mapped[str | None] = mapped_column(String(32))
     birth_date: Mapped[date | None] = mapped_column(Date)
     nationality: Mapped[str | None] = mapped_column(String(64))
 

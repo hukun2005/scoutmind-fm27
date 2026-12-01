@@ -11,6 +11,11 @@ export interface PlayerSummary {
   name: string
   /** 官方中文名（来自游戏 lang_db 与对局录制，可能为空）；不替代英文原名。 */
   name_zh?: string | null
+  /** 姓名来源（例如 fm27_render_cache / fm27_lang_db_components / game_memory_name）。 */
+  name_source?: string | null
+  /** 姓名验证状态；没有可靠中文名时用于明确回退，而不是伪造翻译。 */
+  name_status?: PlayerNameStatus | null
+  name_verified?: boolean | null
   age: number | null
   birth_date: string | null
   nationality: string | null
@@ -40,6 +45,16 @@ export type PlayerSortField = 'age' | 'ca' | 'pa' | 'market_value' | 'name' | 'u
 
 /** 惯用脚（协议枚举）。 */
 export type PlayerFoot = 'left' | 'right' | 'both'
+
+/** 姓名验证状态（与后端 PLAYER_NAME_STATUSES 一致）。 */
+export type PlayerNameStatus =
+  | 'VERIFIED_GAME_NAME'
+  | 'VERIFIED_CHINESE_NAME'
+  | 'VERIFIED_ORIGINAL_NAME'
+  | 'OCR_VERIFIED_NAME'
+  | 'NAME_UNAVAILABLE'
+  | 'NAME_CONFLICT'
+  | 'NAME_UNVERIFIED'
 
 /** Filters accepted by `GET /players`; the same object is `filters` in `/scouting/search`. */
 export interface PlayerFilters {

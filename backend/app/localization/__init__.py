@@ -1,6 +1,7 @@
 """官方中文名与本地化辅助。"""
 
 from .player_name_zh import (
+    describe_player_name,
     dictionary,
     is_chinese_query,
     normalize_name,
@@ -9,6 +10,7 @@ from .player_name_zh import (
 )
 
 __all__ = [
+    "describe_player_name",
     "dictionary",
     "is_chinese_query",
     "normalize_name",

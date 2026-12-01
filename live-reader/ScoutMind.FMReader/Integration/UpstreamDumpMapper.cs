@@ -36,6 +36,9 @@ public sealed class MappingDiagnostics
     /// <summary>上游完全没有 id 的球员数。</summary>
     public int MissingUidPlayers { get; set; }
 
+    /// <summary>上游姓名缺失或只是占位符（例如 <c>?</c>）的球员数。</summary>
+    public int MissingNames { get; set; }
+
     /// <summary>id 存在但不是合法身份的球员数。</summary>
     public int InvalidUidPlayers { get; set; }
 
@@ -297,6 +300,46 @@ public sealed partial class UpstreamDumpMapper
         return array;
     }
 
+    /// <summary>
+    /// 姓名状态：来自游戏人物对象的姓名只要非空即视为已验证；含中日韩文字时标记为中文名。
+    /// 缺失时返回 <c>NAME_UNAVAILABLE</c>，绝不生成替代姓名。
+    /// </summary>
+    public static string NameStatus(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || IsNamePlaceholder(name))
+        {
+            return "NAME_UNAVAILABLE";
+        }
+
+        return ContainsCjk(name) ? "VERIFIED_CHINESE_NAME" : "VERIFIED_GAME_NAME";
+    }
+
+    /// <summary>上游历史版本会用 <c>?</c> 等占位符表示“读不到姓名”，不能当成真名。</summary>
+    private static bool IsNamePlaceholder(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return true;
+        }
+
+        var trimmed = name.Trim();
+        return trimmed is "?" or "-" or "—" or "unknown" or "Unknown" or "UNKNOWN";
+    }
+
+    /// <summary>是否含有中日韩统一表意文字。</summary>
+    private static bool ContainsCjk(string value)
+    {
+        foreach (var ch in value)
+        {
+            if (ch is >= '\u3400' and <= '\u9fff')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static string TransferReadStatus(int? dealRecords, string? tableStatus)
     {
         if (dealRecords is null)
@@ -356,9 +399,10 @@ public sealed partial class UpstreamDumpMapper
         string? userClubUid)
     {
         var name = ReadString(player, "name");
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(name) || IsNamePlaceholder(name))
         {
-            diagnostics.Notes.Add($"存在没有姓名的球员行（第 {rowIndex} 行），已跳过。");
+            // 逐行记录会产生数万条告警；只在汇总告警里报告数量。
+            diagnostics.MissingNames++;
             return null;
         }
 
@@ -366,6 +410,11 @@ public sealed partial class UpstreamDumpMapper
         var node = new JsonObject
         {
             ["name"] = name,
+            // 姓名来自游戏自身的人物对象（probe 已验证该字段可读），不是翻译或推断。
+            ["name_status"] = NameStatus(name),
+            ["name_source"] = "game_memory_name",
+            ["name_verified"] = true,
+            ["name_language"] = ContainsCjk(name) ? "zh-CN" : null,
             ["birth_date"] = BirthDate(player, diagnostics),
             ["nationality"] = Nationality(player),
             ["position"] = ReadString(player, "pos"),
@@ -585,6 +634,7 @@ public sealed partial class UpstreamDumpMapper
         return new Dictionary<string, bool>(StringComparer.Ordinal)
         {
             ["players"] = players > 0,
+            ["player_names"] = players > 0 && diagnostics.MissingNames < players,
             ["clubs"] = clubs > 0,
             ["identity"] = players > 0,
             ["unresolved_identity"] = players > 0,
@@ -637,6 +687,13 @@ public sealed partial class UpstreamDumpMapper
         if (diagnostics.PlayersWithoutClub > 0)
         {
             warnings.Add($"{diagnostics.PlayersWithoutClub} 名球员没有俱乐部名称：保持为未知，不归入任何俱乐部。");
+        }
+
+        if (diagnostics.MissingNames > 0)
+        {
+            warnings.Add(
+                $"{diagnostics.MissingNames} 名球员的姓名缺失或只是占位符：标记为 NAME_UNAVAILABLE 并跳过，"
+                + "没有生成替代姓名。");
         }
 
         if (diagnostics.SentinelUidPlayers > 0)

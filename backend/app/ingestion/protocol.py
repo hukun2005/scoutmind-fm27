@@ -26,6 +26,26 @@ SOURCE_KINDS = (
     "synthetic_fixture",
 )
 
+#: V4.3.6 姓名状态。只有 game/ocr 来源的真实姓名可以声称已验证；缺失必须显式标记。
+PLAYER_NAME_STATUSES = (
+    "VERIFIED_GAME_NAME",
+    "VERIFIED_CHINESE_NAME",
+    "VERIFIED_ORIGINAL_NAME",
+    "OCR_VERIFIED_NAME",
+    "NAME_UNAVAILABLE",
+    "NAME_CONFLICT",
+    "NAME_UNVERIFIED",
+)
+PlayerNameStatus = Literal[
+    "VERIFIED_GAME_NAME",
+    "VERIFIED_CHINESE_NAME",
+    "VERIFIED_ORIGINAL_NAME",
+    "OCR_VERIFIED_NAME",
+    "NAME_UNAVAILABLE",
+    "NAME_CONFLICT",
+    "NAME_UNVERIFIED",
+]
+
 TRANSFER_TYPES = (
     "permanent",
     "loan",
@@ -446,6 +466,10 @@ class PlayerRecord(BaseModel):
     uid_reason: str | None = None
     game_unique_id: str | None = None
     name: str = Field(min_length=1, max_length=128)
+    # V4.3.6：姓名来源与验证状态。旧协议没有这些字段时为 None，导入器按原名处理。
+    name_status: PlayerNameStatus | None = None
+    name_source: str | None = Field(default=None, max_length=64)
+    name_verified: bool | None = None
     birth_date: date | None = None
     age: int | None = Field(default=None, ge=0, le=100)
     nationality: str | None = None

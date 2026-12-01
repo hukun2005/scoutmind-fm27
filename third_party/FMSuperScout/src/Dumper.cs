@@ -1323,7 +1323,9 @@ internal static class Dumper
     {
         j.BeginObj();
         j.Prop("id", p.Uid);
-        j.Prop("name", p.Name ?? "?");
+        // ScoutMind 本地修改：姓名读不到时写 JSON null，不再伪造 "?" 占位符。
+        // 下游据此把该行标记为 NAME_UNAVAILABLE，而不是把一个假名字当成真实姓名导入。
+        j.Prop("name", p.Name);
         j.Prop("age", p.Age);
         if (p.BirthYear > 0) { j.Prop("dob", $"{p.BirthYear:D4}"); j.Prop("birthYear", p.BirthYear); j.Prop("birthDoy", p.BirthDoy); }
         j.Key("nat"); j.BeginArr(); foreach (var n in p.Nat) j.Val(n); j.EndArr();

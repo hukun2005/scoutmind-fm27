@@ -51,6 +51,7 @@ WorldDateResolverTests.Run(harness);
         SaveSwitchDetectorTests.Run(harness);
         LiveReaderSaveSwitchSafetyTests.Run(harness);
         V436DateAndTransferTests.Run(harness);
+        V436PlayerNameTests.Run(harness);
         DateVerificationStoreTests.Run(harness);
         PersonLayoutCandidateTests.Run(harness);
         PersonCandidateLocatorTests.Run(harness);

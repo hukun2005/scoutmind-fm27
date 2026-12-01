@@ -10,7 +10,7 @@ from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..ingestion.attributes import position_group
-from ..localization import dictionary, is_chinese_query, resolve_player_name_info, resolve_player_name_zh
+from ..localization import describe_player_name, dictionary, is_chinese_query, resolve_player_name_info, resolve_player_name_zh
 from ..models import (
     Club,
     Player,
@@ -61,6 +61,9 @@ def _snapshot_columns() -> list:
         PlayerInstance.position,
         PlayerInstance.fm_save_id,
         Player.full_name,
+        Player.name_zh,
+        Player.name_source,
+        Player.name_status,
         Player.birth_date,
         Player.nationality,
         PlayerSnapshot.id.label("snapshot_id"),
@@ -535,8 +538,13 @@ def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, ob
         # 存档内稳定 ID：阵容 CSV 用它直接关联，避免只按姓名匹配。
         "save_local_uid": row.save_local_uid,
         "name": row.full_name,
-        # 官方中文名与来源元数据（离线游戏数据；缺失时保持英文原名，不伪造翻译）。
-        **resolve_player_name_info(row.full_name),
+        # 官方中文名与来源元数据（优先已落库的游戏数据；缺失时保持英文原名，不伪造翻译）。
+        **describe_player_name(
+            row.full_name,
+            name_zh=row.name_zh,
+            name_source=row.name_source,
+            name_status=row.name_status,
+        ),
         "age": row.age,
         "birth_date": row.birth_date.isoformat() if row.birth_date else None,
         "nationality": row.nationality,
@@ -565,7 +573,12 @@ def _snapshot_summary(
         "instance_id": instance.id,
         "player_id": instance.player_id,
         "name": instance.player.full_name,
-        **resolve_player_name_info(instance.player.full_name),
+        **describe_player_name(
+            instance.player.full_name,
+            name_zh=instance.player.name_zh,
+            name_source=instance.player.name_source,
+            name_status=instance.player.name_status,
+        ),
         "age": snapshot.age if snapshot else None,
         "birth_date": instance.player.birth_date.isoformat() if instance.player.birth_date else None,
         "nationality": instance.player.nationality,
