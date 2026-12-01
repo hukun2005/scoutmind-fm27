@@ -2,6 +2,38 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.4.0–V4.4.4] - 2026-12-01
+
+全球转会市场学习、交易条款持续学习与有限预算智能引援。
+
+### 新增
+
+- **转会窗口**：`transfer_windows`，起止日期只由可信游戏日期推导；不可信时保持 NULL/UNKNOWN。
+- **全球覆盖**：`global_market_coverage`，按窗口/国家/联赛/俱乐部统计；不反推全球完整。
+- **结构化条款**：`transfer_clauses`，支持分期、奖金、二转分成、租借费、工资承担、买断；
+  未知金额/比例保持 NULL，二转分成写入 `percentage`。
+- **预算快照与推荐**：`recruitment_budget_snapshots`、`recruitment_recommendations`。
+- **交易方案**：`transfer_proposals`（永久/分期/固定+奖金/租借+选项/租借+强制买断）。
+- **学习评估**：`learning_evaluations`（价格误差、条款分布；样本不足返回 INSUFFICIENT_SAMPLE）。
+- **状态机**：`services/transfer_event_state.py`，禁止 AGREED 直接当 COMPLETED。
+- **服务**：`transfer_windows` / `market_initialization` / `transfer_clauses` /
+  `club_profiles` / `budget_affordability` / `recruitment_advisor` / `proposal_optimizer` /
+  `learning_evaluation`。
+- **API**：`routes_market_learning.py`（市场学习、覆盖、条款、画像、预算推荐、方案、反馈）。
+- **Agent 工具**：`get_global_transfer_market`、`get_transfer_window_history`、
+  `get_club_transfer_profile`、`get_transfer_clause_history`、`get_player_transfer_affordability`、
+  `get_budget_aware_recommendations`、`compare_transfer_structures`、
+  `get_transfer_learning_evidence`、`get_learning_quality`。
+- **前端**：AI 足球总监页新增「市场学习」面板；`api/marketLearning.ts`。
+- **迁移**：`b4c5d6e7f8a9_v440_market_learning.py`。
+
+### 数据真实性
+
+- 全球历史转自动来源仍为 **BLOCKED**（Deal Table `LAYOUT_UNSUPPORTED`，存档解析/OCR 未实现）；
+- CSV/JSON 导入保留为唯一真实可用历史来源；
+- `global_complete` 恒为 false，未用模拟数据宣称真实全球采集；
+- 身价不等于成交价；无预算时状态为 UNKNOWN 而非 0；无汇率时跨币种返回 UNKNOWN_CURRENCY。
+
 ## [V4.3.7] - 2026-12-01
 
 游戏日期可信度与业务隔离专项：把“来源 / 可信等级 / 证据 / 失败原因”显式化，

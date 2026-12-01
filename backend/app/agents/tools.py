@@ -334,6 +334,14 @@ TOOL_NAMES = (
     "get_transfer_strategy_cases",
     "record_negotiation_event",
     "review_negotiation",
+    "get_global_transfer_market",
+    "get_transfer_window_history",
+    "get_transfer_clause_history",
+    "get_player_transfer_affordability",
+    "get_budget_aware_recommendations",
+    "compare_transfer_structures",
+    "get_transfer_learning_evidence",
+    "get_learning_quality",
 )
 
 
@@ -825,4 +833,180 @@ def review_negotiation(session: Session, save_id: int, negotiation_id: int) -> T
         result=review,
         summary=f"{review['outcome']}，{review['round_count']} 轮",
         warnings=list(review.get("warnings") or []),
+    )
+
+
+# ---------------------------------------------------------------------------
+# V4.4.0–V4.4.4：全球市场学习与预算引援工具
+#
+# 所有工具返回都带 source / confidence / sample_size / unknown 字段，LLM 只负责解释，
+# 价格计算、预算检查与数据验证由确定性服务完成。
+# ---------------------------------------------------------------------------
+
+
+def get_global_transfer_market(session: Session, save_id: int, criteria: dict | None = None) -> ToolCall:
+    """``get_global_transfer_market`` — 全球市场统计、覆盖与样本量。"""
+    from ..services import market_initialization, market_knowledge
+
+    data = criteria or {}
+    status = market_initialization.market_learning_status(session, save_id)
+    baseline = market_knowledge.market_baseline(session, save_id, data)
+    result = {"status": status, "baseline": baseline}
+    return ToolCall(
+        "get_global_transfer_market",
+        {"save_id": save_id, "criteria": data},
+        result,
+        f"覆盖 {status['coverage']['global_status']}，样本 {baseline['sample_size']}，置信度 {baseline['confidence']}",
+        warnings=list(baseline.get("warnings") or []),
+    )
+
+
+def get_transfer_window_history(
+    session: Session, save_id: int, season: str | None = None, window_type: str | None = None, limit: int = 100
+) -> ToolCall:
+    """``get_transfer_window_history`` — 指定赛季/窗口的交易记录摘要。"""
+    from ..models import Transfer
+    from ..services import transfer_windows
+    from sqlalchemy import select
+
+    summary = transfer_windows.coverage_summary(session, save_id)
+    targets = [
+        window for window in summary["windows"]
+        if (season is None or window["season_id"] == season)
+        and (window_type is None or window["window_type"] == window_type)
+    ]
+    rows = session.scalars(
+        select(Transfer).where(Transfer.fm_save_id == save_id).limit(max(1, min(limit, 500)))
+    ).all()
+    items = [
+        {
+            "player_name": row.player_name,
+            "from_club": row.from_club_name,
+            "to_club": row.to_club_name,
+            "status": row.status,
+            "transfer_type": row.transfer_type,
+            "date": row.transfer_date.isoformat() if row.transfer_date else None,
+            "fee": row.effective_fee if row.effective_fee is not None else row.base_fee,
+            "currency": row.currency,
+            "source": row.source,
+        }
+        for row in rows
+    ]
+    return ToolCall(
+        "get_transfer_window_history",
+        {"save_id": save_id, "season": season, "window_type": window_type},
+        {"windows": targets, "transfers": items, "sample_size": len(items)},
+        f"匹配窗口 {len(targets)} 个，交易 {len(items)} 条",
+        warnings=["历史交易只来自已导入/已读取的真实来源；Deal Table 仍为 BLOCKED。"] if not items else [],
+    )
+
+
+def get_transfer_clause_history(
+    session: Session, save_id: int, clause_type: str | None = None, limit: int = 100
+) -> ToolCall:
+    """``get_transfer_clause_history`` — 历史交易条款。"""
+    from ..services import transfer_clauses
+
+    items = transfer_clauses.clause_history(session, save_id, clause_type=clause_type, limit=limit)
+    return ToolCall(
+        "get_transfer_clause_history",
+        {"save_id": save_id, "clause_type": clause_type},
+        {"items": items, "sample_size": len(items)},
+        f"条款记录 {len(items)} 条",
+        warnings=["未记录不等于不存在该条款。"] if not items else [],
+    )
+
+
+def get_player_transfer_affordability(
+    session: Session, save_id: int, instance_id: int, fee: float | None = None, currency: str = "EUR",
+    upfront_fee: float | None = None,
+) -> ToolCall:
+    """``get_player_transfer_affordability`` — 球员交易的可负担性。"""
+    from ..services import budget_affordability
+
+    result = budget_affordability.assess_affordability(
+        session, save_id, fixed_fee=fee, currency=currency, upfront_fee=upfront_fee
+    )
+    return ToolCall(
+        "get_player_transfer_affordability",
+        {"save_id": save_id, "instance_id": instance_id, "fee": fee, "currency": currency},
+        result,
+        f"可负担性 {result['status']}，预算压力 {result['pressure']}",
+        warnings=list(result.get("warnings") or []),
+    )
+
+
+def get_budget_aware_recommendations(
+    session: Session, save_id: int, budget: float | None = None, currency: str = "EUR",
+    slot: str | None = None, position_group: str | None = None, max_age: int | None = None, limit: int = 10,
+) -> ToolCall:
+    """``get_budget_aware_recommendations`` — 有限预算引援推荐。"""
+    from ..services import recruitment_advisor
+
+    result = recruitment_advisor.recommend(
+        session, save_id, slot=slot, position_group=position_group, max_age=max_age,
+        budget=budget, currency=currency, limit=limit,
+    )
+    return ToolCall(
+        "get_budget_aware_recommendations",
+        {"save_id": save_id, "budget": budget, "currency": currency, "slot": slot},
+        result,
+        f"预算状态 {result['budget_status']}，推荐 {len(result['items'])} 名球员",
+        warnings=list(result.get("warnings") or []),
+    )
+
+
+def compare_transfer_structures(
+    session: Session, save_id: int, instance_id: int, budget: float | None = None, currency: str = "EUR"
+) -> ToolCall:
+    """``compare_transfer_structures`` — 比较永久/分期/奖金/租借买断方案。"""
+    from ..services import proposal_optimizer
+
+    result = proposal_optimizer.generate_proposals(
+        session, save_id, instance_id, budget=budget, currency=currency, persist=False
+    )
+    return ToolCall(
+        "compare_transfer_structures",
+        {"save_id": save_id, "instance_id": instance_id, "budget": budget},
+        result,
+        f"生成 {len(result['proposals'])} 种交易结构",
+        warnings=["方案难度为定性判断，不提供真实接受概率。"] if result["proposals"] else ["缺少价格证据，无法生成方案。"],
+    )
+
+
+def get_transfer_learning_evidence(session: Session, save_id: int, instance_id: int) -> ToolCall:
+    """``get_transfer_learning_evidence`` — 推荐/方案使用的真实历史证据。"""
+    from ..models import PlayerInstance
+    from ..services import club_profiles, market_knowledge
+    from ..ingestion.attributes import position_group
+
+    instance = session.get(PlayerInstance, instance_id)
+    if instance is None or instance.fm_save_id != save_id:
+        return ToolCall(
+            "get_transfer_learning_evidence", {"save_id": save_id, "instance_id": instance_id},
+            {}, "找不到该球员实例", warnings=["instance_not_found"],
+        )
+    baseline = market_knowledge.market_baseline(session, save_id, {"position_group": position_group(instance.position)})
+    profile = club_profiles.get_profile(session, save_id, instance.club_id) if instance.club_id else {}
+    result = {"market_baseline": baseline, "club_profile": profile}
+    return ToolCall(
+        "get_transfer_learning_evidence",
+        {"save_id": save_id, "instance_id": instance_id},
+        result,
+        f"市场样本 {baseline['sample_size']}；俱乐部画像样本 {profile.get('sample_size', 0)}",
+        warnings=list(baseline.get("warnings") or []),
+    )
+
+
+def get_learning_quality(session: Session, save_id: int) -> ToolCall:
+    """``get_learning_quality`` — 学习样本量、覆盖与可信度。"""
+    from ..services import learning_evaluation
+
+    result = learning_evaluation.learning_quality(session, save_id)
+    return ToolCall(
+        "get_learning_quality",
+        {"save_id": save_id},
+        result,
+        f"已完成交易 {result['transfers']['completed']} 笔，条款 {result['clauses']} 条，画像 {result['club_profiles']} 家",
+        warnings=[] if result["sample_sufficient"] else ["样本不足，学习结论只能作为参考。"],
     )

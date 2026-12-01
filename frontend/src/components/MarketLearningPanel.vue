@@ -1,0 +1,225 @@
+<script setup lang="ts">
+/**
+ * V4.4.0 市场学习状态面板。
+ *
+ * 只展示后端真实统计：已发现 / 已采集 / 已验证分开显示；全球覆盖未完成时明确标注，
+ * 不显示含糊的“完成百分比”。
+ */
+
+import { computed, onMounted, ref } from 'vue'
+import { asApiError, type ApiError } from '../api/client'
+import {
+  getMarketLearningStatus,
+  initializeMarket,
+  type MarketLearningStatus,
+} from '../api/marketLearning'
+
+const status = ref<MarketLearningStatus | null>(null)
+const loading = ref(false)
+const running = ref(false)
+const error = ref<ApiError | null>(null)
+
+const SOURCE_LABELS: Record<string, string> = {
+  AVAILABLE: '可用',
+  PARTIAL: '部分可用',
+  BLOCKED: '阻断',
+  UNSUPPORTED: '不支持',
+}
+
+const windows = computed(() => status.value?.windows ?? [])
+const transfers = computed(() => status.value?.transfers)
+const coverageLabel = computed(() => {
+  const value = status.value?.coverage.global_status
+  if (!value) return '未知'
+  return { PARTIAL: '部分覆盖', COMPLETED: '完整覆盖', BLOCKED: '阻断', UNKNOWN: '未知' }[value] ?? value
+})
+
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = null
+  try {
+    status.value = await getMarketLearningStatus()
+  } catch (caught) {
+    error.value = asApiError(caught)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function start(): Promise<void> {
+  running.value = true
+  error.value = null
+  try {
+    await initializeMarket()
+    await load()
+  } catch (caught) {
+    error.value = asApiError(caught)
+  } finally {
+    running.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <section class="market-learning">
+    <header class="market-learning__head">
+      <div>
+        <h3>市场学习</h3>
+        <p class="market-learning__note">
+          最近夏窗 / 冬窗的真实交易学习情况；全球覆盖未完成时会明确标注。
+        </p>
+      </div>
+      <div class="market-learning__actions">
+        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" type="primary" :loading="running" @click="start">
+          开始市场学习
+        </el-button>
+      </div>
+    </header>
+
+    <el-alert v-if="error" type="error" :closable="false" :title="error.message" show-icon />
+
+    <div v-if="status" class="market-learning__stats">
+      <div class="market-learning__stat">
+        <span class="label">已发现</span>
+        <strong>{{ transfers?.discovered ?? 0 }}</strong>
+      </div>
+      <div class="market-learning__stat">
+        <span class="label">已采集</span>
+        <strong>{{ transfers?.captured ?? 0 }}</strong>
+      </div>
+      <div class="market-learning__stat">
+        <span class="label">已验证完成</span>
+        <strong>{{ transfers?.verified ?? 0 }}</strong>
+      </div>
+      <div class="market-learning__stat">
+        <span class="label">条款记录</span>
+        <strong>{{ transfers?.clauses ?? 0 }}</strong>
+      </div>
+      <div class="market-learning__stat">
+        <span class="label">全球覆盖</span>
+        <strong>{{ coverageLabel }}</strong>
+      </div>
+    </div>
+
+    <div v-if="windows.length" class="market-learning__windows">
+      <div v-for="window in windows" :key="window.id" class="market-learning__window">
+        <div class="row">
+          <strong>{{ window.season_id }}</strong>
+          <el-tag size="small" effect="plain">
+            {{ window.window_type === 'SUMMER' ? '夏窗' : window.window_type === 'WINTER' ? '冬窗' : '未知窗口' }}
+          </el-tag>
+          <el-tag size="small" type="info" effect="plain">{{ window.coverage_status }}</el-tag>
+        </div>
+        <div class="meta">
+          <span>{{ window.start_date || '日期未知' }} → {{ window.end_date || '日期未知' }}</span>
+          <span>交易 {{ window.discovered }} 条</span>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="status?.sources.length" class="market-learning__sources">
+      <div v-for="source in status.sources" :key="source.key" class="market-learning__source">
+        <el-tag
+          size="small"
+          :type="source.status === 'AVAILABLE' ? 'success' : source.status === 'BLOCKED' ? 'danger' : 'warning'"
+          effect="plain"
+        >
+          {{ SOURCE_LABELS[source.status] ?? source.status }}
+        </el-tag>
+        <span class="name">{{ source.label }}</span>
+        <span class="reason">{{ source.reason }}</span>
+      </div>
+    </div>
+
+    <p v-if="status && !status.global_complete" class="market-learning__warning">
+      全球完整采集尚未完成：当前统计只覆盖已导入或已读取的真实交易，不能视为全球市场已全部采集。
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.market-learning {
+  background: var(--sm-surface, #fff);
+  border: 1px solid var(--sm-border, #e5e7eb);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.market-learning__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.market-learning__head h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.market-learning__note {
+  margin: 0;
+  color: var(--sm-text-muted, #6b7280);
+  font-size: 12px;
+}
+.market-learning__actions {
+  display: flex;
+  gap: 8px;
+}
+.market-learning__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+.market-learning__stat {
+  background: var(--sm-surface-muted, #f8fafc);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.market-learning__stat .label {
+  font-size: 12px;
+  color: var(--sm-text-muted, #6b7280);
+}
+.market-learning__stat strong {
+  font-size: 16px;
+}
+.market-learning__window {
+  border-top: 1px dashed var(--sm-border, #e5e7eb);
+  padding: 8px 0;
+}
+.market-learning__window .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.market-learning__window .meta {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--sm-text-muted, #6b7280);
+  margin-top: 4px;
+}
+.market-learning__source {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  padding: 4px 0;
+}
+.market-learning__source .name {
+  font-weight: 600;
+}
+.market-learning__source .reason {
+  color: var(--sm-text-muted, #6b7280);
+}
+.market-learning__warning {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: #b45309;
+}
+</style>

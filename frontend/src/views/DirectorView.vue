@@ -13,6 +13,7 @@ import EmptyState from '../components/EmptyState.vue'
 import DirectorBrief from '../components/DirectorBrief.vue'
 import InsightPanel from '../components/InsightPanel.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
+import MarketLearningPanel from '../components/MarketLearningPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PlayerName from '../components/PlayerName.vue'
 import StatStrip from '../components/StatStrip.vue'
@@ -361,6 +362,8 @@ onMounted(() => {
       <span v-else-if="identity.state === 'UNAVAILABLE'">Reader 尚未提供可靠的经理身份，涉及经理的结论会标注为数据缺失。</span>
       <span v-else>检测到任职信息变化，但尚未获得可靠的俱乐部身份，请确认后继续。</span>
     </div>
+
+    <MarketLearningPanel />
 
     <DirectorBrief
       :brief="brief"

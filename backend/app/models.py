@@ -2267,3 +2267,227 @@ class DataRepairRecord(TimestampMixin, Base):
 
 
 
+
+
+# ---------------------------------------------------------------------------
+# V4.4.0 全球转会市场学习
+#
+# 只新增学习/覆盖/条款/预算/推荐/方案/评估所需的表；历史交易仍写 transfer_history，
+# 学习事件仍写 transfer_learning_events，决策反馈仍写 decision_records，避免重复建模。
+# 所有表都带 fm_save_id，事实数据严格按存档隔离；未知金额保持 NULL。
+# ---------------------------------------------------------------------------
+
+
+class TransferWindow(TimestampMixin, Base):
+    """一个存档内某个赛季的转会窗口。
+
+    ``start_date`` / ``end_date`` 只在能从可信游戏日期推导时写入，否则为 NULL 并把
+    ``coverage_status`` 标为 UNKNOWN。不同国家窗口不一致时保留原始交易日期，
+    不强行归并到同一区间。
+    """
+
+    __tablename__ = "transfer_windows"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "season_id", "window_type", name="uq_transfer_window_save_season_type"),
+        Index("ix_transfer_window_save_status", "fm_save_id", "scan_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    season_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    window_type: Mapped[str] = mapped_column(String(8), nullable=False)  # SUMMER / WINTER / UNKNOWN
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    source: Mapped[str] = mapped_column(String(32), default="derived", nullable=False)
+    coverage_status: Mapped[str] = mapped_column(String(16), default="NOT_SCANNED", nullable=False)
+    scan_status: Mapped[str] = mapped_column(String(16), default="NOT_STARTED", nullable=False)
+    last_scanned_at: Mapped[datetime | None] = mapped_column(DateTime)
+    anchor_game_date: Mapped[date | None] = mapped_column(Date)
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+
+
+class GlobalMarketCoverage(TimestampMixin, Base):
+    """全球市场覆盖：按窗口/国家/联赛/俱乐部记录发现、采集、验证、失败数量。
+
+    覆盖不能只根据已读到的俱乐部反推；未确认的国家/联赛保持 PARTIAL/UNKNOWN。
+    """
+
+    __tablename__ = "global_market_coverage"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "scope_key", name="uq_coverage_save_scope"),
+        Index("ix_coverage_save_window_status", "fm_save_id", "transfer_window_id", "coverage_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    scope_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    country_id: Mapped[str | None] = mapped_column(String(64))
+    league_id: Mapped[str | None] = mapped_column(String(64))
+    club_id: Mapped[int | None] = mapped_column(ForeignKey("clubs.id"), index=True)
+    season_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    transfer_window_id: Mapped[int | None] = mapped_column(ForeignKey("transfer_windows.id"), index=True)
+    discovered_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    captured_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    verified_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    coverage_status: Mapped[str] = mapped_column(String(16), default="NOT_SCANNED", nullable=False)
+    source: Mapped[str | None] = mapped_column(String(32))
+    last_scanned_at: Mapped[datetime | None] = mapped_column(DateTime)
+    detail_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+
+
+class TransferClause(TimestampMixin, Base):
+    """结构化交易条款（分期、奖金、二转分成、租借、买断等）。
+
+    与 ``TransferFeeComponent`` 并存：后者是历史导入的轻量费用组成，本表承载更完整的
+    条款语义。未知金额/比例保持 NULL，不生成默认值；``verification_status`` 区分
+    VERIFIED / IMPORTED / INFERRED / UNKNOWN / REVIEW_REQUIRED。
+    """
+
+    __tablename__ = "transfer_clauses"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "dedupe_key", name="uq_transfer_clause_dedupe"),
+        Index("ix_transfer_clause_save_transfer", "fm_save_id", "transfer_id"),
+        Index("ix_transfer_clause_save_type", "fm_save_id", "clause_type"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    transfer_id: Mapped[int | None] = mapped_column(ForeignKey("transfer_history.id"), index=True)
+    clause_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount: Mapped[float | None] = mapped_column(Float)
+    currency: Mapped[str | None] = mapped_column(String(8))
+    percentage: Mapped[float | None] = mapped_column(Float)
+    trigger_condition: Mapped[str | None] = mapped_column(String(256))
+    payment_due_date: Mapped[date | None] = mapped_column(Date)
+    payment_schedule: Mapped[str | None] = mapped_column(Text)
+    mandatory: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    conditional: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    confidence: Mapped[float | None] = mapped_column(Float)
+    verification_status: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    raw_value: Mapped[str | None] = mapped_column(Text)
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class RecruitmentBudgetSnapshot(TimestampMixin, Base):
+    """一次引援预算快照。
+
+    ``total_budget`` 只有用户输入或真实读取时才非空；``is_user_input`` 区分来源。
+    未提供预算时保持 NULL，推荐必须降级为 UNKNOWN 而不是假设 0。
+    """
+
+    __tablename__ = "recruitment_budget_snapshots"
+    __table_args__ = (
+        Index("ix_budget_snapshot_save_time", "fm_save_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    currency: Mapped[str] = mapped_column(String(8), default="EUR", nullable=False)
+    total_budget: Mapped[float | None] = mapped_column(Float)
+    committed_immediate: Mapped[float | None] = mapped_column(Float)
+    available_total: Mapped[float | None] = mapped_column(Float)
+    wage_budget: Mapped[float | None] = mapped_column(Float)
+    game_date: Mapped[date | None] = mapped_column(Date)
+    source: Mapped[str] = mapped_column(String(24), default="user_input", nullable=False)
+    is_user_input: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    confidence: Mapped[str] = mapped_column(String(16), default="user_provided", nullable=False)
+    detail_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+
+
+class RecruitmentRecommendation(TimestampMixin, Base):
+    """有限预算引援推荐结果（可重算物化）。
+
+    ``confidence`` 区分 VERIFIED/DERIVED/ESTIMATED/INFERRED/UNKNOWN；
+    预计费用来自历史成交统计时必须标注 ``basis``，不能当作报价。
+    """
+
+    __tablename__ = "recruitment_recommendations"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "dedupe_key", name="uq_recruitment_rec_save_dedupe"),
+        Index("ix_recruitment_rec_save_score", "fm_save_id", "score"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    player_instance_id: Mapped[int] = mapped_column(ForeignKey("player_instances.id"), nullable=False, index=True)
+    target_club_id: Mapped[int | None] = mapped_column(ForeignKey("clubs.id"))
+    position_group: Mapped[str | None] = mapped_column(String(16))
+    age: Mapped[int | None] = mapped_column(Integer)
+    ca: Mapped[int | None] = mapped_column(Integer)
+    pa: Mapped[int | None] = mapped_column(Integer)
+    estimated_fixed_fee: Mapped[float | None] = mapped_column(Float)
+    currency: Mapped[str | None] = mapped_column(String(8))
+    wage_estimate: Mapped[float | None] = mapped_column(Float)
+    transaction_difficulty: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    recommended_structure: Mapped[str] = mapped_column(String(24), default="PERMANENT", nullable=False)
+    budget_pressure: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    score: Mapped[float | None] = mapped_column(Float)
+    confidence: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    basis: Mapped[str] = mapped_column(String(32), default="market_knowledge", nullable=False)
+    reasons_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    risks_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    algorithm_version: Mapped[str] = mapped_column(String(32), default="v4.4.3", nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class TransferProposal(TimestampMixin, Base):
+    """AI 生成的交易结构方案（比较用，不自动执行）。
+
+    ``upfront_fee`` / ``future_certain_amount`` / ``conditional_amount`` /
+    ``potential_amount`` 分开存储，禁止简单相加当成确定成交价。
+    """
+
+    __tablename__ = "transfer_proposals"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "dedupe_key", name="uq_transfer_proposal_save_dedupe"),
+        Index("ix_transfer_proposal_save_player", "fm_save_id", "player_instance_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    player_instance_id: Mapped[int] = mapped_column(ForeignKey("player_instances.id"), nullable=False, index=True)
+    target_club_id: Mapped[int | None] = mapped_column(ForeignKey("clubs.id"))
+    structure_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    upfront_fee: Mapped[float | None] = mapped_column(Float)
+    fixed_fee: Mapped[float | None] = mapped_column(Float)
+    installments_total: Mapped[float | None] = mapped_column(Float)
+    future_certain_amount: Mapped[float | None] = mapped_column(Float)
+    conditional_amount: Mapped[float | None] = mapped_column(Float)
+    potential_amount: Mapped[float | None] = mapped_column(Float)
+    wage_cost: Mapped[float | None] = mapped_column(Float)
+    currency: Mapped[str | None] = mapped_column(String(8))
+    budget_pressure: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    evidence_support: Mapped[str] = mapped_column(String(16), default="NONE", nullable=False)
+    negotiation_difficulty: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    confidence: Mapped[str] = mapped_column(String(16), default="INFERRED", nullable=False)
+    risks_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    basis_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class LearningEvaluation(TimestampMixin, Base):
+    """学习效果评估（价格误差、条款偏好准确率、覆盖率）。
+
+    没有足够样本时 ``status='INSUFFICIENT_SAMPLE'``，绝不输出无统计意义的百分比。
+    """
+
+    __tablename__ = "learning_evaluations"
+    __table_args__ = (
+        Index("ix_learning_evaluation_save_time", "fm_save_id", "created_at"),
+        Index("ix_learning_evaluation_save_type", "fm_save_id", "evaluation_type"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    evaluation_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    algorithm_version: Mapped[str] = mapped_column(String(32), default="v4.4.2", nullable=False)
+    sample_size: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="INSUFFICIENT_SAMPLE", nullable=False)
+    confidence: Mapped[str] = mapped_column(String(16), default="none", nullable=False)
+    metrics_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    window_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    notes: Mapped[str | None] = mapped_column(String(512))
