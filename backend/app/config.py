@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     scan_max_attempts: int = 2
     # V3.3.2-08：导入完成后是否自动触发在线学习。测试环境关闭，生产默认开启。
     learning_auto_start: bool = True
+    # V4.4.6 P0-6：无人值守采集/学习调度中心（只排队，不直接执行；默认关闭，桌面端显式开启）。
+    collection_scheduler_enabled: bool = False
+    collection_scheduler_interval_minutes: int = 180
+    collection_scheduler_tick_seconds: int = 60
     # 兼容旧名字（上一版配置），保留以免已有部署配置失效。
     max_multipart_files: int = 1
     # V3.2.7.3：旧客户端（不带 WriteContext）的写入开关。默认允许，但每次都会写审计事件；
@@ -84,6 +88,8 @@ class Settings(BaseSettings):
             "scan_batch_size": self.scan_batch_size,
             "scan_task_timeout_seconds": self.scan_task_timeout_seconds,
             "scan_max_attempts": self.scan_max_attempts,
+            "collection_scheduler_interval_minutes": self.collection_scheduler_interval_minutes,
+            "collection_scheduler_tick_seconds": self.collection_scheduler_tick_seconds,
             "agent_max_steps": self.agent_max_steps,
             "agent_max_tool_calls": self.agent_max_tool_calls,
             "agent_task_timeout_seconds": self.agent_task_timeout_seconds,

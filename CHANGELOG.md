@@ -2,6 +2,47 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.4.6] - 2026-12-01
+
+核心完整性与自动交付防故障（Phase 0 / P0-1 ~ P0-6）。本次不新增「看起来已完成」的空模块，
+只修复口径、状态机、预算与报价证据链，并把 CI 质量门禁落到代码里。
+
+### 新增
+
+- **覆盖证据分层**：`services/market_coverage.py`，统一 `DISCOVERED / CAPTURED / VERIFIED /
+  FAILED / UNSUPPORTED / REVIEW_REQUIRED`，并单独统计 `imported / auto_captured / auto_verified`。
+  CSV/JSON 导入永远不增加自动采集覆盖率。
+- **扫描状态机**：`NOT_STARTED / QUEUED / SCANNING / PARTIAL / COMPLETED / BLOCKED / FAILED /
+  CANCELLED`，`COMPLETED` 只能由「有明确分母且全部验证」的真实自动来源显式给出；
+  窗口内存在交易不会再被标记为 `COMPLETED`。
+- **窗口国家/联赛策略**：`transfer_windows.window_policies()` 覆盖英超、西甲、意甲、德甲、法甲、
+  荷甲、葡超、土超、中超参考区间，并标记 `HISTORICAL / OPEN / UPCOMING / UNKNOWN`；
+  修正「10 月把 2027 年冬窗当作最近冬窗」的推导错误，初始化只取最近一个已结束窗口。
+- **工资预算独立判断**：`budget_affordability` 新增 `TRANSFER_FEE_UNAFFORDABLE /
+  WAGE_UNAFFORDABLE / BOTH_UNAFFORDABLE / CONDITIONAL / INSUFFICIENT_EVIDENCE`，
+  只有转会预算与工资预算都满足才返回 `AFFORDABLE`。
+- **证据驱动报价结构**：`proposal_optimizer` 的分期比例、奖金比例、租借费比例、工资承担比例
+  来自本存档真实交易（样本 ≥ 8 才算 OBSERVED），不足时退回默认模板并标记
+  `DEFAULT_TEMPLATE / LOW_CONFIDENCE`；输出 A 低风险 / B 平衡 / C 高竞争力三档。
+- **无人值守调度中心**：`services/collection_scheduler.py`，按存档排队 `MARKET_INIT` /
+  `TRANSFER_LEARNING`，复用后台任务锁与检查点；新开关
+  `SCOUTMIND_COLLECTION_SCHEDULER_ENABLED`（默认关闭）。
+- **API**：`GET /api/v1/collection/scheduler/status`、`POST /api/v1/collection/scheduler/run`。
+- **CI 质量门禁**：workflow 支持 `merge_group`，新增 `Quality Gate (required)` 汇总 Job，
+  任一必需 Job 失败/取消/跳过都会阻断合并。
+
+### 修复
+
+- `market_initialization` 不再因存在交易记录把窗口标记 `COMPLETED`。
+- `GlobalMarketCoverage.verified_count` 不再等于记录总数，只统计真正验证通过的记录。
+- 市场学习状态接口的 `transfers` 改为分层证据统计，不再把导入数当采集数。
+
+### 数据真实性 / 未完成
+
+- Deal Table、存档解析、界面 OCR 仍为 **BLOCKED / UNSUPPORTED**，本次未伪造任何采集结果。
+- 真实 FM27 环境验收为 **NOT_RUN**（本环境无游戏与存档），不能用 CI 全绿代替。
+- 100k 合成数据性能压测与长稳定性测试为 **NOT_RUN**。
+
 ## [V4.4.0–V4.4.4] - 2026-12-01
 
 全球转会市场学习、交易条款持续学习与有限预算智能引援。

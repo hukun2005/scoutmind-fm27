@@ -6,6 +6,15 @@ ScoutMind 读取 Football Manager 27 的可验证数据（游戏运行时快照�
 再用确定性统计和可解释的角色评分回答「这个球员值多少」「年轻球员该不该卖」「哪些俱乐部低买高卖」这类问题。
 LLM 只负责理解问题与组织解释，所有数字来自数据库和算法。
 
+> **V4.4.6（2026-12-01）：核心完整性、预算纠偏与自动交付防故障。**
+> 覆盖统计拆成 `DISCOVERED / CAPTURED / VERIFIED / FAILED / UNSUPPORTED / REVIEW_REQUIRED`，
+> CSV 导入不再提升自动采集覆盖率；扫描状态引入 8 态状态机，存在交易不再等于 `COMPLETED`；
+> 窗口按国家/联赛参考策略推导并区分历史/开放/未来；工资预算与转会预算独立判断（8 种状态）；
+> 报价结构比例改为历史样本驱动，样本不足标注 `DEFAULT_TEMPLATE / LOW_CONFIDENCE`；
+> 新增无人值守采集调度中心（默认关闭）与 CI `Quality Gate (required)`（支持 `merge_group`）。
+> Deal Table / 存档解析 / OCR 仍为 **BLOCKED**，真实 FM27 验收为 **NOT_RUN**。
+> 详见 [docs/v4.4.6/V446_CORE_INTEGRITY.md](docs/v4.4.6/V446_CORE_INTEGRITY.md)。
+>
 > **V4.4.0–V4.4.4（2026-12-01）：全球转会市场学习、条款学习与有限预算引援。**
 > 新增转会窗口、全球覆盖、结构化条款、俱乐部买卖租画像、预算四桶模型、预算感知推荐、
 > 多结构交易方案与决策反馈；9 个 AI 工具接入现有 Planner。
