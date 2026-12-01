@@ -122,6 +122,15 @@ required status check，并启用 Merge Queue；这一步无法由代码完成�
 `backend/tests/test_v446_integrity.py` 覆盖：覆盖分层、状态机、初始化不为 COMPLETED、
 国家窗口策略与历史/开放/未来、工资预算独立判断、证据驱动结构比例、调度排队与去重、API。
 
+本地验证记录（2026-12-01）：
+
+- 后端全量 `pytest -q`：通过（0 failed，4 skipped）；
+- 前端 `playwright test` 全量：**158 passed**；
+- 首次 PR CI 中 Playwright 的 `governance.spec.ts:42` 在 windows-latest 冷启动 Vite 时
+  5 秒内未渲染标题而失败（同一提交本地全量 158/158 通过，且本 PR 未修改前端），
+  属于基础设施抖动；不以「重跑碰运气」代替修复，后续以新 SHA 的完整 CI 结果为准。
+
+
 ## 9. 未完成 / 未验证（如实记录）
 
 | 项目 | 状态 |
