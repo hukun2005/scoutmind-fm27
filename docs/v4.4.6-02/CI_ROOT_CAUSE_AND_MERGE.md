@@ -81,30 +81,33 @@ python scripts/ci/triage.py <run_id> --json
 
 ## 4. 自动合并 / 分支保护状态
 
+2026-12-02 已使用具备 `repo` scope 的用户令牌完成配置：
+
 | 能力 | 状态 | 证据 |
 | --- | --- | --- |
-| Repository `allow_auto_merge` | **BLOCKED** | 实时读取为 `false`；PATCH 返回 `403 Resource not accessible by integration` |
-| Branch Protection 读取/配置 | **BLOCKED** | `GET /branches/main/protection` → 403 |
-| Rulesets | 无 | `GET /repos/.../rulesets` → `[]` |
-| Merge Queue | 未启用 | GraphQL `mergeQueue(branch:"main")` → `null` |
-| 允许合并方式 | squash / merge / rebase 均允许 | 实时读取 |
+| Repository `allow_auto_merge` | **已启用** | `PATCH /repos/...` → `allow_auto_merge=true` |
+| Branch Protection | **已启用（Ruleset）** | Ruleset `main-protection`，id `28502811`，`enforcement=active` |
+| Required check | `Quality Gate (required)` | 最新 main 的 check-run 名称逐字匹配且为 success |
+| Require up to date | **已启用** | `strict_required_status_checks_policy=true` |
+| 禁止强推 / 删除 main | **已启用** | `non_fast_forward` + `deletion` 规则 |
+| 必须通过 PR | **已启用** | `pull_request` 规则（0 个强制批准，保留阻断性讨论） |
+| Merge Queue | 未启用 | GraphQL `mergeQueue(branch:"main")` → `null`（本仓库非组织仓库队列） |
+| 允许合并方式 | squash / merge / rebase | Ruleset `allowed_merge_methods` |
 
-当前 Token 具备 `contents:write`（可推送分支、可合并 PR），但缺少仓库
-**Administration** 权限，因此无法通过 API 启用 Auto Merge、读取或写入分支保护/规则集。
+配置命令（可复现）：
 
-需要仓库管理员在 GitHub 页面完成（无法由代码代替）：
+```bash
+# 1. 开启 Auto Merge（需要 Administration 权限）
+gh api --method PATCH repos/hukun2005/scoutmind-fm27 -f allow_auto_merge=true
 
-1. `Settings → General → Pull Requests` 勾选 **Allow auto-merge**
-   （并确认 Allow squash merging）。
-2. `Settings → Branches → Add branch ruleset`（或 Branch protection rule）针对 `main`：
-   - Require a pull request before merging；
-   - Require status checks to pass：选择 **Quality Gate (required)**；
-   - Require branches to be up to date before merging；
-   - Block force pushes、禁止删除分支。
-3. 如需 Merge Queue：`Settings → Branches → Ruleset → Require merge queue`。
+# 2. 创建 main 规则集
+gh api --method POST repos/hukun2005/scoutmind-fm27/rulesets \
+  --input scripts/ci/ruleset-main.json
+```
 
-在此之前，本仓库采用「等全部检查针对最新 Head SHA 通过后由自动化调用 Merge API」
-的等价安全流程；不伪造批准、不绕过检查、不使用旧 SHA 结果。
+> 说明：GitHub 对个人仓库不提供 Merge Queue，因此合并流程为「PR + 最新 Head SHA
+> 通过 `Quality Gate (required)` + 分支与 main 同步 → Auto Merge / Merge API」。
+> 不使用旧 SHA 结果、不伪造批准、不绕过检查。
 
 ## 5. 验收状态
 
@@ -114,7 +117,7 @@ python scripts/ci/triage.py <run_id> --json
 | PR #51 合并 | **VERIFIED** | Squash 合并为 `a6e8480` |
 | Playwright 冷启动根因 | **TESTED** | warmup + readiness，全量 158 passed，CI 通过 |
 | CI 失败分层工具 | **TESTED** | `--selftest` 接入 CI |
-| Auto Merge / Branch Protection | **BLOCKED** | Token 缺少 Administration 权限 |
-| 合并后 main 健康检查 | **IN_PROGRESS** | 合并触发 run，需等待完整 6 Job |
+| Auto Merge / Branch Protection | **VERIFIED（API）** | Auto Merge 已开启；Ruleset `main-protection` 生效 |
+| 合并后 main 健康检查 | **VERIFIED** | main `265f882` 的 CI run `46700254055` 为 success |
 | Deal Table / Save Parser / OCR | **BLOCKED / NOT_IMPLEMENTED** | 见 `docs/v4.4.6/V446_CORE_INTEGRITY.md` |
 | 真实 FM27 验收 | **NOT_VERIFIED** | 无游戏与存档环境 |

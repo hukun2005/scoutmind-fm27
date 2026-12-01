@@ -9,8 +9,9 @@ LLM 只负责理解问题与组织解释，所有数字来自数据库和算法�
 > **V4.4.6-02（2026-12-01）：CI 根因修复与自动合并基础设施。**
 > Vite `server.warmup` 消除 E2E 冷启动竞态，新增 Playwright readiness 检查；新增
 > `scripts/ci/triage.py`（10 态 CI 分层 + 9 类根因分类）与 PR 验收模板。PR #51 全绿后
-> Squash 合并为 `a6e8480`。仓库 Auto Merge / Branch Protection 因 Token 缺少 Administration
-> 权限为 **BLOCKED**，需管理员在 Settings 中启用（详见 `docs/v4.4.6-02/`）。
+> Squash 合并为 `a6e8480`。仓库已启用 Auto Merge 与 `main-protection` Ruleset
+> （必需检查 `Quality Gate (required)`、要求分支与 main 同步、禁止强推/删除），
+> 配置可复现于 `scripts/ci/ruleset-main.json`。
 >
 > **V4.4.6（2026-12-01）：核心完整性、预算纠偏与自动交付防故障。**
 > 覆盖统计拆成 `DISCOVERED / CAPTURED / VERIFIED / FAILED / UNSUPPORTED / REVIEW_REQUIRED`，
