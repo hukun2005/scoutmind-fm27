@@ -118,6 +118,11 @@ class ImportJob(TimestampMixin, Base):
     transfer_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     warnings_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     coverage_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    # V4.3.6：Deal Table 的真实读取状态与逐层计数。NULL 表示来源未报告，不能当作 0 条。
+    transfer_read_status: Mapped[str | None] = mapped_column(String(32))
+    transfer_counts_json: Mapped[str] = mapped_column(
+        Text, default="{}", server_default="{}", nullable=False
+    )
     raw_payload_path: Mapped[str | None] = mapped_column(String(512))
     checksum: Mapped[str | None] = mapped_column(String(64))
     # 存档身份/会话归属。故意不加外键：历史行为 NULL，且 SQLite 对新增外键需要重建整表，
@@ -308,6 +313,11 @@ class PlayerSnapshot(TimestampMixin, Base):
     import_job_id: Mapped[int | None] = mapped_column(ForeignKey("import_jobs.id"), index=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     game_date: Mapped[date | None] = mapped_column(Date)
+    # V4.3.6：游戏日期的来源与验证状态。只有 verified 的行才代表可信世界日期；
+    # 未验证候选（例如球队赛程里的比赛日期）保存在 game_date_candidate，绝不冒充 game_date。
+    game_date_status: Mapped[str | None] = mapped_column(String(32))
+    game_date_source: Mapped[str | None] = mapped_column(String(64))
+    game_date_candidate: Mapped[date | None] = mapped_column(Date)
     imported_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     age: Mapped[int | None] = mapped_column(Integer)
     ca: Mapped[int | None] = mapped_column(Integer)
@@ -405,6 +415,32 @@ class Transfer(TimestampMixin, Base):
     components: Mapped[list[TransferFeeComponent]] = relationship(
         back_populates="transfer", cascade="all, delete-orphan"
     )
+
+
+class RawDealRecord(TimestampMixin, Base):
+    """Reader 读到的原始 Deal 记录：逐条保留，解析失败也不丢弃。
+
+    原始层与业务层分离：``transfer_history`` 只保存通过校验和身份映射的交易；
+    这里的 ``read_status`` 说明该条原始记录目前处于 RAW / PARSED / REJECTED 哪一步。
+    """
+
+    __tablename__ = "raw_deal_records"
+    __table_args__ = (
+        Index("ix_raw_deal_save_scan", "fm_save_id", "scan_id"),
+        Index("ix_raw_deal_job", "import_job_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False)
+    import_job_id: Mapped[int | None] = mapped_column(ForeignKey("import_jobs.id"))
+    scan_id: Mapped[str | None] = mapped_column(String(64))
+    record_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    raw_json: Mapped[str] = mapped_column(Text, nullable=False)
+    player_uid: Mapped[str | None] = mapped_column(String(64))
+    from_club_uid: Mapped[str | None] = mapped_column(String(64))
+    to_club_uid: Mapped[str | None] = mapped_column(String(64))
+    status_raw: Mapped[str | None] = mapped_column(String(24))
+    read_status: Mapped[str] = mapped_column(String(16), default="RAW", nullable=False)
 
 
 class TransferSource(TimestampMixin, Base):
@@ -608,6 +644,9 @@ class PlayerAvailability(TimestampMixin, Base):
     import_job_id: Mapped[int | None] = mapped_column(ForeignKey("import_jobs.id"), index=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     game_date: Mapped[date | None] = mapped_column(Date)
+    game_date_status: Mapped[str | None] = mapped_column(String(32))
+    game_date_source: Mapped[str | None] = mapped_column(String(64))
+    game_date_candidate: Mapped[date | None] = mapped_column(Date)
     listed: Mapped[bool | None] = mapped_column(Boolean)
     loan_listed: Mapped[bool | None] = mapped_column(Boolean)
     not_for_sale: Mapped[bool | None] = mapped_column(Boolean)

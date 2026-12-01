@@ -285,7 +285,7 @@ def persist_unresolved_observation(
         scan_id=scan_id,
         row_index=row_index,
         observed_at=observed_at,
-        game_date=payload.scan.game_date,
+        game_date=payload.scan.trusted_game_date,
         raw_uid=raw_uid,
         uid_status=uid_status,
         name=record.name.strip()[:128],

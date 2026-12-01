@@ -1,7 +1,7 @@
 /** 转会情报：成交样本统计、费用构成、相似成交与俱乐部画像。 */
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { asApiError, type ApiError } from '../api/client'
@@ -9,6 +9,7 @@ import { getClubTransferProfile, listClubs } from '../api/clubs'
 import { getSimilarTransfers } from '../api/transfers'
 import { getTransactionSummary, getTransferReview, postDealReport } from '../api/deals'
 import { confirmTransferCandidate, dismissTransferCandidate, listTransferCandidates } from '../api/status'
+import { getDataHealth } from '../api/system'
 import type { DealReport, TransactionSummary, TransferReview } from '../types/transfers-deals'
 import type { CandidateRow } from '../types/status'
 import ChartCard from '../components/ChartCard.vue'
@@ -66,6 +67,38 @@ type TransferTab = 'list' | 'clubs' | 'cost' | 'similar' | 'deals'
 
 const session = useSessionStore()
 const transfers = useTransfersStore()
+
+/** Deal Table 的真实读取状态；空串表示尚未取得。 */
+const transferReadStatus = ref<string | null>(null)
+
+/** 没有成交记录时必须说明是“读取能力问题”还是“确实没有记录”，不能只显示 0。 */
+const transferEmptyDescription = computed(() => {
+  if (hasActiveFilters.value) {
+    return '存档中存在交易数据，但当前日期、俱乐部、费用或位置条件没有匹配结果。未知金额不会被计入 0，也不会进入成交统计。'
+  }
+  const labels: Record<string, string> = {
+    NOT_STARTED: '本次扫描尚未读取交易表，请重新同步游戏数据。',
+    LAYOUT_UNSUPPORTED: '当前游戏版本的交易表结构暂不支持读取，这是读取能力问题，不代表存档里没有交易。',
+    READ_FAILED: '交易表读取失败，请重试；失败不会被当作 0 条。',
+    IDENTITY_UNRESOLVED: '已读到交易记录，但球员或俱乐部身份无法匹配，记录没有被静默丢弃。',
+    PARTIAL_DATA: '只成功读取了部分交易记录。',
+    BLOCKED: '交易读取被安全规则阻止，请先确认当前存档身份。',
+    SUPPORTED_EMPTY: '交易表读取正常，当前存档确实没有已完成交易。',
+  }
+  return (
+    labels[transferReadStatus.value ?? ''] ??
+    '当前存档还没有已完成的交易记录；租借、自由转会与永久转会分开统计，金额未知的交易不会计入成交金额。'
+  )
+})
+
+onMounted(async () => {
+  try {
+    const health = await getDataHealth()
+    transferReadStatus.value = health.transfers.read_status
+  } catch {
+    transferReadStatus.value = null
+  }
+})
 
 const route = useRoute()
 const router = useRouter()
@@ -853,11 +886,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
               v-else
               :variant="hasActiveFilters ? 'filtered' : 'empty'"
               :title="hasActiveFilters ? '当前筛选没有成交记录' : '还没有可观测的成交'"
-              :description="
-                hasActiveFilters
-                  ? '存档中存在交易数据，但当前日期、俱乐部、费用或位置条件没有匹配结果。未知金额不会被计入 0，也不会进入成交统计。'
-                  : '当前存档还没有已完成的交易记录；租借、自由转会与永久转会分开统计，金额未知的交易不会计入成交金额。'
-              "
+              :description="transferEmptyDescription"
               :facts="transferEmptyFacts"
               next-step="到「游戏数据」同步游戏数据或导入转会记录；如果筛选过严，可先重置筛选。"
               compact

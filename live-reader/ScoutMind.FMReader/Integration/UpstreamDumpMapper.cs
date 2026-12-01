@@ -161,7 +161,11 @@ public sealed partial class UpstreamDumpMapper
         }
 
         var gameDate = ReadString(meta, "gameDate");
+        var gameDateSource = ReadString(meta, "gameDateSource");
         var generated = ReadString(meta, "generated");
+        var dealRecords = ReadInt(meta, "dealRecords");
+        var dealAgreed = ReadInt(meta, "dealAgreed");
+        var dealTableStatus = ReadString(meta, "dealTableStatus");
         var rowIndex = 0;
         foreach (var player in players.EnumerateArray())
         {
@@ -190,6 +194,7 @@ public sealed partial class UpstreamDumpMapper
 
         var coverage = BuildCoverage(players.GetArrayLength(), clubs.Count, diagnostics);
         warnings.AddRange(BuildWarnings(meta, diagnostics, coverage, players.GetArrayLength()));
+        warnings.AddRange(BuildDateAndTransferWarnings(gameDate, gameDateSource, dealRecords, dealTableStatus));
 
         var payload = new JsonObject
         {
@@ -206,8 +211,19 @@ public sealed partial class UpstreamDumpMapper
             {
                 ["scan_id"] = scanId ?? StableScanId(game, generated, players.GetArrayLength()),
                 ["observed_at"] = NormalizeTimestamp(generated),
-                ["game_date"] = NormalizeDate(gameDate),
+                // 上游 gameDate 来自球队赛程（最近/下一场比赛日期）或系统日期回退，不是世界时钟。
+                // 依据任务书禁止把这类日期当游戏日期，这里只保留为未验证候选。
+                ["game_date"] = null,
+                ["game_date_status"] = GameDateStatus(gameDate, gameDateSource),
+                ["game_date_candidates"] = BuildGameDateCandidates(gameDate, gameDateSource),
                 ["user_club_uid"] = userClubUid,
+            },
+            ["transfers_read_status"] = TransferReadStatus(dealRecords, dealTableStatus),
+            ["transfer_diagnostics"] = new JsonObject
+            {
+                ["raw_deal_records"] = dealRecords,
+                ["agreed_deals"] = dealAgreed,
+                ["table_status"] = dealTableStatus,
             },
             ["coverage"] = ToJsonObject(coverage),
             ["warnings"] = new JsonArray(warnings.Select(static item => (JsonNode)JsonValue.Create(item)!).ToArray()),
@@ -229,6 +245,106 @@ public sealed partial class UpstreamDumpMapper
             warnings,
             validUidPlayers,
             unresolvedPlayers);
+    }
+
+    /// <summary>
+    /// 游戏日期状态。上游 <c>gameDateSource=memory</c> 实际读的是球队赛程的比赛日期，
+    /// <c>derived</c> 是系统日期回退，两者都不是世界时钟，因此绝不写成可信游戏日期。
+    /// </summary>
+    public static string GameDateStatus(string? gameDate, string? source)
+    {
+        if (string.IsNullOrWhiteSpace(gameDate))
+        {
+            return "absent";
+        }
+
+        return source?.Trim().ToLowerInvariant() switch
+        {
+            "memory" => "unverified_schedule_reference",
+            "derived" => "unverified_derived_system_date",
+            _ => "unverified_unknown_source",
+        };
+    }
+
+    private static JsonArray BuildGameDateCandidates(string? gameDate, string? source)
+    {
+        var array = new JsonArray();
+        var normalized = NormalizeDate(gameDate);
+        if (normalized is null)
+        {
+            return array;
+        }
+
+        var sourceKey = source?.Trim().ToLowerInvariant() switch
+        {
+            "memory" => "team_schedule_match_date",
+            "derived" => "derived_system_date",
+            _ => "unknown_upstream_source",
+        };
+        var note = sourceKey switch
+        {
+            "team_schedule_match_date" => "上游从球队赛程对象读取的比赛日期，不是游戏世界时钟；仅作赛程参考。",
+            "derived_system_date" => "上游用系统月日拼出的回退日期，不是游戏世界时钟。",
+            _ => "上游未说明日期来源，不能当作游戏世界日期。",
+        };
+        array.Add(new JsonObject
+        {
+            ["date"] = normalized,
+            ["source"] = sourceKey,
+            ["verification"] = "unverified",
+            ["note"] = note,
+        });
+        return array;
+    }
+
+    private static string TransferReadStatus(int? dealRecords, string? tableStatus)
+    {
+        if (dealRecords is null)
+        {
+            return "NOT_STARTED";
+        }
+
+        if (dealRecords > 0)
+        {
+            return "DATA_FOUND";
+        }
+
+        return tableStatus?.Trim().ToUpperInvariant() switch
+        {
+            "SUPPORTED_EMPTY" => "SUPPORTED_EMPTY",
+            "LAYOUT_UNSUPPORTED" => "LAYOUT_UNSUPPORTED",
+            "READ_FAILED" => "READ_FAILED",
+            _ => "UNKNOWN",
+        };
+    }
+
+    private static IEnumerable<string> BuildDateAndTransferWarnings(
+        string? gameDate,
+        string? source,
+        int? dealRecords,
+        string? tableStatus)
+    {
+        var warnings = new List<string>();
+        if (!string.IsNullOrWhiteSpace(gameDate))
+        {
+            warnings.Add(
+                $"上游 gameDate={NormalizeDate(gameDate) ?? gameDate}（来源 {source ?? "未知"}）不是经过验证的世界时钟："
+                + "已作为未验证候选保留，没有写入游戏日期。");
+        }
+
+        if (dealRecords is null)
+        {
+            warnings.Add("上游没有报告 Deal Table 读取结果：转会状态为 NOT_STARTED，不能当作 0 条。");
+        }
+        else if (dealRecords == 0)
+        {
+            warnings.Add(
+                tableStatus?.Equals("SUPPORTED_EMPTY", StringComparison.OrdinalIgnoreCase) == true
+                    ? "Deal Table 结构受支持但本次确实没有记录（SUPPORTED_EMPTY）。"
+                    : "Deal Table 未匹配到任何记录（LAYOUT_UNSUPPORTED/UNKNOWN）：这是读取能力问题，不是转会数为 0。");
+        }
+
+        return warnings;
     }
 
     private JsonObject? MapPlayer(

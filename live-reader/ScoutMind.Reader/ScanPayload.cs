@@ -42,6 +42,8 @@ public sealed class ScanOutputException : Exception
 /// <param name="Players">球员记录原始 JSON。</param>
 /// <param name="Transfers">转会记录原始 JSON。</param>
 /// <param name="Manager">扫描器提供的经理身份；未提供时为 <c>null</c>。</param>
+/// <param name="GameDateStatus">游戏日期状态；未提供时为 <c>null</c>。</param>
+/// <param name="GameDateCandidates">未验证的日期候选；只作参考。</param>
 public sealed record ScanPayload(
     string SchemaVersion,
     string? Source,
@@ -56,7 +58,9 @@ public sealed record ScanPayload(
     List<JsonElement> Clubs,
     List<JsonElement> Players,
     List<JsonElement> Transfers,
-    ScanManager? Manager = null);
+    ScanManager? Manager = null,
+    string? GameDateStatus = null,
+    IReadOnlyList<ScanGameDateCandidate>? GameDateCandidates = null);
 
 /// <summary>
 /// 解析并校验外部扫描器写出的 JSON。只接受「根节点是对象、含 <c>schema_version</c> 字符串、
@@ -111,6 +115,7 @@ public static class ScanPayloadParser
             var observedAt = ReadScanField(root, "observed_at", "observedAt");
             var gameDate = ReadScanField(root, "game_date", "gameDate");
             var userClubUid = ReadScanField(root, "user_club_uid", "userClubUid");
+            var gameDateStatus = ReadScanField(root, "game_date_status", "gameDateStatus");
 
             return new ScanPayload(
                 SchemaVersion: schemaVersion,
@@ -126,12 +131,43 @@ public static class ScanPayloadParser
                 Clubs: ReadOptionalArray(root, "clubs", warnings),
                 Players: playersElement.EnumerateArray().Select(static element => element.Clone()).ToList(),
                 Transfers: ReadOptionalArray(root, "transfers", warnings),
-                Manager: ReadManager(root));
+                Manager: ReadManager(root),
+                GameDateStatus: gameDateStatus,
+                GameDateCandidates: ReadGameDateCandidates(root));
         }
     }
 
-    private static ScanManager? ReadManager(JsonElement root)
+    private static IReadOnlyList<ScanGameDateCandidate> ReadGameDateCandidates(JsonElement root)
     {
+        if (!root.TryGetProperty("scan", out var scan) || scan.ValueKind != JsonValueKind.Object)
+        {
+            return Array.Empty<ScanGameDateCandidate>();
+        }
+
+        if (!scan.TryGetProperty("game_date_candidates", out var array) || array.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<ScanGameDateCandidate>();
+        }
+
+        var candidates = new List<ScanGameDateCandidate>();
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            candidates.Add(new ScanGameDateCandidate(
+                Date: ReadOptionalString(item, "date"),
+                Source: ReadOptionalString(item, "source"),
+                Verification: ReadOptionalString(item, "verification"),
+                Note: ReadOptionalString(item, "note")));
+        }
+
+        return candidates;
+    }
+
+    private static ScanManager? ReadManager(JsonElement root)    {
         if (!root.TryGetProperty("manager", out var element) || element.ValueKind != JsonValueKind.Object)
         {
             return null;

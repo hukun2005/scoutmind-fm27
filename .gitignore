@@ -56,6 +56,8 @@ artifacts/diagnostics/
 
 # Raw live acceptance artifacts (scan envelopes, probe reports with names/addresses)
 artifacts/live/
+# 真实存档扫描/探测产物（含球员姓名、内存地址、账号目录），一律不入库
+artifacts/
 
 dist-release/
 

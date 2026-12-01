@@ -19,11 +19,17 @@
   "scan": {
     "scan_id": "8b1d2c2a-0e6e-4b0b-9a5a-0b1f5d7a3c11",
     "observed_at": "2026-11-18T03:00:00Z",
-    "game_date": "2027-03-01",
+    "game_date": null,
+    "game_date_status": "unverified_schedule_reference",
+    "game_date_candidates": [
+      {"date": "2027-08-21", "source": "team_schedule_match_date", "verification": "unverified", "note": "赛程里的比赛日期，不是世界时钟"}
+    ],
     "user_club_uid": "1001"
   },
   "manager": {"name": "kun hu", "source": "upstream_meta", "confidence": "low"},
-  "coverage": {"players": true, "transfers": true, "attributes": true, "finances": false},
+  "transfers_read_status": "LAYOUT_UNSUPPORTED",
+  "transfer_diagnostics": {"raw_deal_records": 0, "agreed_deals": 0, "table_status": "LAYOUT_UNSUPPORTED"},
+  "coverage": {"players": true, "transfers": false, "attributes": true, "finances": false},
   "warnings": ["扫描器未提供伤病字段"],
   "clubs": [],
   "players": [],
@@ -33,6 +39,16 @@
 
 必填：`schema_version`、`source`、`scan.scan_id`、`scan.observed_at`。
 `scan_id` 是幂等键：同一 `scan_id` 成功导入后再次提交，后端返回 `duplicate=true` 且不写入任何数据。
+
+**游戏日期（V4.3.6）**：`scan.game_date` 只能填写经过验证的世界时钟日期。扫描器只能提供赛程日期或系统日期回退时，必须
+`game_date=null`、`game_date_status` 说明来源（`unverified_schedule_reference` / `unverified_derived_system_date` / `absent`），
+并把日期放进 `game_date_candidates`（`verification` 不得为 `verified`）。后端在协议边界强制该规则：状态不是 `verified`
+时即使填了 `game_date` 也会被置空，只保留候选日期，绝不落库为游戏日期。
+
+**转会读取状态（V4.3.6）**：`transfers_read_status` 必须反映真实读取过程，取值见 `NOT_STARTED` / `DATA_FOUND` /
+`SUPPORTED_EMPTY` / `LAYOUT_UNSUPPORTED` / `READ_FAILED` / `IDENTITY_UNRESOLVED` / `PARTIAL_DATA` / `BLOCKED`。
+缺失表示来源未报告（`NOT_STARTED`）——**不能当作 0 条转会**。`transfer_diagnostics` 保留原始 Deal 记录数与逐层计数；
+`raw_deal_records` 为 0 且 `table_status=LAYOUT_UNSUPPORTED` 表示读表能力不足，而不是存档没有交易。
 
 可选：`manager`。只有上游明确给出经理名时才出现，`name` 必填，`source` / `confidence` 可选。
 后端把它落成低置信度 `PAYLOAD_MANAGER` 证据；是否升级为“已验证”由经理身份状态机判断，

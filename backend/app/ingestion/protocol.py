@@ -115,6 +115,22 @@ class ScanGame(BaseModel):
 SAFE_SCAN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
+class GameDateCandidate(BaseModel):
+    """一个未经确认的日期候选。
+
+    只有 ``verification='verified'`` 的候选才可能等价于世界时钟；其余候选（例如球队赛程里的
+    比赛日期、系统日期回退）只能作为参考，绝不能写进 ``game_date``。
+    """
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    #: 字段名 ``date_value`` 避免与类型 ``date`` 同名；协议键仍然是 ``date``。
+    date_value: date | None = Field(default=None, alias="date")
+    source: str | None = Field(default=None, max_length=64)
+    verification: str | None = Field(default=None, max_length=32)
+    note: str | None = Field(default=None, max_length=512)
+
+
 class ScanMeta(BaseModel):
     """Identity and timing of one scan; ``scan_id`` is the idempotency key.
 
@@ -129,6 +145,10 @@ class ScanMeta(BaseModel):
     observed_at: datetime
     game_date: date | None = None
     user_club_uid: str | None = None
+    #: Where the date came from and whether it is a verified world clock. ``None`` keeps the
+    #: legacy behaviour for sources that legitimately report a trusted game date.
+    game_date_status: str | None = Field(default=None, max_length=48)
+    game_date_candidates: list[GameDateCandidate] = Field(default_factory=list)
 
     @field_validator("scan_id")
     @classmethod
@@ -147,6 +167,38 @@ class ScanMeta(BaseModel):
         if value.tzinfo is not None:
             return value.astimezone(timezone.utc).replace(tzinfo=None)
         return value
+
+    @model_validator(mode="after")
+    def _unverified_date_is_not_a_game_date(self) -> "ScanMeta":
+        """A date the reader itself marks as unverified must never be stored as the game date.
+
+        This enforces the V4.3.6 rule at the protocol boundary: the upstream schedule date
+        (match date) or a system-clock fallback is a candidate, not the world clock.
+        """
+        if self.game_date_status is not None and self.game_date_status.lower() != "verified":
+            self.game_date = None
+        return self
+
+    @property
+    def trusted_game_date(self) -> date | None:
+        """Return the game date only when the payload claims (and protocol allows) a trusted one."""
+        if self.game_date_status is None or self.game_date_status.lower() == "verified":
+            return self.game_date
+        return None
+
+
+#: Deal Table 读取状态。状态由 Reader 的真实读取过程产生，禁止把所有失败都折算成 0 条。
+TRANSFER_READ_STATUSES = (
+    "NOT_STARTED",
+    "READING",
+    "DATA_FOUND",
+    "SUPPORTED_EMPTY",
+    "LAYOUT_UNSUPPORTED",
+    "READ_FAILED",
+    "IDENTITY_UNRESOLVED",
+    "PARTIAL_DATA",
+    "BLOCKED",
+)
 
 
 class ClubRecord(BaseModel):
@@ -550,9 +602,22 @@ class ScanPayload(BaseModel):
     manager: ScanManager | None = None
     coverage: dict[str, Any] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
+    #: Deal Table 的真实读取状态与逐层计数；缺失表示来源未报告，不能当作 0 条。
+    transfers_read_status: str | None = Field(default=None, max_length=48)
+    transfer_diagnostics: dict[str, Any] = Field(default_factory=dict)
     clubs: list[dict[str, Any]] = Field(default_factory=list)
     players: list[dict[str, Any]] = Field(default_factory=list)
     transfers: list[dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator("transfers_read_status")
+    @classmethod
+    def _known_transfer_status(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.upper()
+        if normalized not in TRANSFER_READ_STATUSES:
+            raise ValueError(f"未知的 transfers_read_status {value!r}")
+        return normalized
 
     @field_validator("schema_version")
     @classmethod

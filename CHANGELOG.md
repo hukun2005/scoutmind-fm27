@@ -2,6 +2,42 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.3.6] - 2026-12-01
+
+真实数据可信度专项：游戏日期来源、转会 Deal Table 读取状态、存档身份多证据识别。原则：宁可
+`BLOCKED` / 未验证，也不用赛程日期、电脑日期或猜测的存档冒充真实数据。
+
+### 修复
+
+- **游戏日期不再用赛程日期冒充**：Reader 不再把上游 `meta.gameDate`（实为球队赛程中的比赛日期，
+  或系统日期回退）写入 `scan.game_date`；改为 `game_date=null` +
+  `game_date_status`（`unverified_schedule_reference` / `unverified_derived_system_date`）+
+  `game_date_candidates`。后端在协议边界再次强制：状态不是 `verified` 一律置空，仅把候选日期存到
+  `game_date_candidate`，`game_date` 保持 `NULL`。前端把“游戏日期”和“赛程参考日期”分区显示。
+- **转会 0 条不再等于读取失败**：Reader 输出 `transfers_read_status` 与 `transfer_diagnostics`
+  （原始 Deal 记录数、deal 数、表状态）；新增 `raw_deal_records` 原始层，逐条保留 raw JSON，
+  解析失败标 `REJECTED` 而非静默丢弃；`import_jobs` 记录读取状态与逐层计数；前端空状态按真实读取
+  状态解释，`LAYOUT_UNSUPPORTED` / `READ_FAILED` 不再显示成“没有转会”。
+- **存档身份支持用户确认一次**：排除 `last save overwrite backup.fm` 等滚动备份；`save-identity
+  --save-file <文件> --verify` 允许在无文件独占锁时由用户明确确认当前存档（文件锁仍只作辅助证据），
+  确认后指纹稳定，扫描不再因 4 个候选全部“无锁”而永久 `AMBIGUOUS_SAVE_FILES`。
+- **不伪造转会日期**：已达成转会缺少生效日期时不再用 `observed_at`（电脑时间）补位，改为告警并跳过
+  该条业务记录，原始记录仍保留在 `raw_deal_records`。
+
+### 数据库
+
+- 新增迁移 `d1e2f3a4b5c6`：`player_snapshots` / `player_availability` 增加
+  `game_date_status` / `game_date_source` / `game_date_candidate`；`import_jobs` 增加
+  `transfer_read_status` / `transfer_counts_json`；新建 `raw_deal_records`。全部为可空或带默认值，可回滚。
+
+### 已知限制
+
+- **世界时钟未定位（BLOCKED）**：构建 26620374 上未找到可验证的世界日期内存字段（实验见
+  `docs/audit/V4.3.6_BASELINE_AUDIT.md`）。因此游戏日期显示为“未验证”，赛程日期只作参考。
+- **Deal Table 布局不支持（LAYOUT_UNSUPPORTED）**：该构建下形态匹配 0 条，转会数据仍为空；
+  现在会明确报告读取能力问题并附逐层计数，而不是伪造或把失败当 0 条。
+- **历史转会来源（BLOCKED）**：没有可靠的受支持导出通道；只能通过 CSV/JSON 手工导入。
+
 ## [V4.3.5] - 2026-11-30
 
 真实 FM27 环境验证、大存档性能与 Windows 发布就绪：真实埃弗顿/北京国安存档验证、导入性能优化、已知限制固化。

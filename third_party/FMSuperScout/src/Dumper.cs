@@ -1044,6 +1044,9 @@ internal static class Dumper
     // speler het akkoord met de vroegste ingangsdatum. Een "deal" naar dezelfde club
     // (contractverlenging, doorschuiven uit de jeugd) telt niet.
     internal static int DiagDeals, DiagDealsAgreed;
+    // Deal Table 读取结论：DATA_FOUND（有形态匹配）/ LAYOUT_UNSUPPORTED（结构不支持）/
+    // READ_FAILED（扫描异常）。上游从未把它写进 dump，导致下游只能把 0 当成"没有转会"。
+    internal static string DealTableStatus = "NOT_STARTED";
     private static void ScanAgreedTransfers(MemScan mem, Dictionary<uint, Person> players, Dictionary<ulong, uint> personToUid,
                                             IEnumerable<ulong> clubAddrs, List<(ulong start, ulong size)> regions, int maxDop)
     {
@@ -1100,6 +1103,7 @@ internal static class Dumper
         }
         System.Threading.Tasks.Task.WaitAll(tasks);
         DiagDeals = counts.Sum();
+        DealTableStatus = DiagDeals > 0 ? "DATA_FOUND" : "LAYOUT_UNSUPPORTED";
 
         foreach (var (uid, to, from, date) in found.SelectMany(x => x))
         {
@@ -1236,6 +1240,9 @@ internal static class Dumper
             j.Prop("gameDateSource", "derived");
         }
         j.Prop("gameYear", gy);
+        j.Prop("dealRecords", DiagDeals);
+        j.Prop("dealAgreed", DiagDealsAgreed);
+        j.Prop("dealTableStatus", DealTableStatus);
         j.Prop("pluginVersion", Host.Version);
         j.Prop("host", Host.Kind);   // "plugin" (BepInEx, in fm.exe) of "scanner" (extern)
         j.Prop("game", F.Game);

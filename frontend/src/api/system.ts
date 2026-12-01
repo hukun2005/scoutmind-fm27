@@ -52,11 +52,31 @@ export interface OnboardingResponse {
   actions: OnboardingAction[]
 }
 
+export interface GameClockPayload {
+  save_id: number
+  save_identity: string
+  /** 只有经过验证的世界日期才有值；未验证的赛程日期在 reference_date。 */
+  game_date: string | null
+  source: string
+  confidence: string
+  is_fallback: boolean
+  reference_date: string | null
+  reference_source: string | null
+  observed_at: string | null
+  warning: string | null
+}
+
 export interface DataHealthResponse {
-  save: { id: number; name: string; game_date: string | null }
+  save: { id: number; name: string; game_date: string | null; game_clock: GameClockPayload }
   players: { count: number; linked: number; unlinked: number; missing_source_field: number }
   clubs: { count: number; linked_players: number }
-  transfers: { count: number; completed: number }
+  transfers: {
+    count: number
+    completed: number
+    by_status: Record<string, number>
+    read_status: string | null
+    read_counts: Record<string, number | string | null>
+  }
   opportunities: { active: number; confirmed: number; inferred: number }
   status: { level: 'ok' | 'warn' | 'error'; label: string; reasons: string[] }
   last_updated_at: string | null

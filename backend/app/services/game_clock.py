@@ -44,6 +44,9 @@ class GameClock:
     save_identity: str
     is_fallback: bool
     observed_at: datetime | None
+    #: 未验证的参考日期（例如球队赛程里的比赛日期）。它不是游戏世界日期，只用于说明。
+    reference_date: date | None = None
+    reference_source: str | None = None
 
     def payload(self) -> dict[str, object]:
         """API 友好的元数据；字段名与任务书的建议字段一致。"""
@@ -54,11 +57,17 @@ class GameClock:
             "source": self.source,
             "confidence": self.confidence,
             "is_fallback": self.is_fallback,
+            "reference_date": self.reference_date.isoformat() if self.reference_date else None,
+            "reference_source": self.reference_source,
             "observed_at": iso(self.observed_at) if self.observed_at else None,
             "warning": (
-                "当前存档没有可信的游戏日期，已退回电脑系统日期；依赖时间的结论仅供参考。"
-                if self.is_fallback
-                else None
+                "当前存档没有经过验证的游戏世界日期；上述参考日期来自赛程，不能当作游戏日期。"
+                if self.reference_date is not None and self.game_date is None
+                else (
+                    "当前存档没有可信的游戏日期，已退回电脑系统日期；依赖时间的结论仅供参考。"
+                    if self.is_fallback
+                    else None
+                )
             ),
         }
 
@@ -118,6 +127,32 @@ def _resolve_uncached(session: Session, save_id: int, identity: str) -> GameCloc
             is_fallback=False,
             observed_at=None,
         )
+
+    # 没有可信日期时，读取最近一条未验证候选（例如赛程里的比赛日期），
+    # 只作为参考返回，绝不填入 game_date。
+    candidate = session.execute(
+        select(PlayerSnapshot.game_date_candidate, PlayerSnapshot.game_date_source)
+        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
+        .where(
+            PlayerInstance.fm_save_id == save_id,
+            PlayerSnapshot.game_date_candidate.is_not(None),
+        )
+        .order_by(PlayerSnapshot.observed_at.desc(), PlayerSnapshot.id.desc())
+        .limit(1)
+    ).first()
+    if candidate is not None and candidate[0] is not None:
+        return GameClock(
+            save_id=save_id,
+            game_date=None,
+            source="unverified_schedule_reference",
+            confidence="none",
+            save_identity=identity,
+            is_fallback=True,
+            observed_at=None,
+            reference_date=candidate[0],
+            reference_source=candidate[1] or "unknown",
+        )
+
     return GameClock(
         save_id=save_id,
         game_date=date.today(),

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from typing import Any
 
@@ -251,6 +252,27 @@ def data_health(db: Session, save: FmSave) -> dict[str, Any]:
         )
         or 0
     )
+    transfer_status_rows = db.execute(
+        select(Transfer.status, func.count())
+        .where(Transfer.fm_save_id == save.id)
+        .group_by(Transfer.status)
+    ).all()
+    transfers_by_status = {str(status): int(count) for status, count in transfer_status_rows}
+    latest_import = db.scalar(
+        select(ImportJob)
+        .where(ImportJob.fm_save_id == save.id)
+        .order_by(ImportJob.received_at.desc(), ImportJob.id.desc())
+        .limit(1)
+    )
+    transfer_read_status = latest_import.transfer_read_status if latest_import is not None else None
+    transfer_counts: dict[str, Any] = {}
+    if latest_import is not None and latest_import.transfer_counts_json:
+        try:
+            parsed = json.loads(latest_import.transfer_counts_json)
+            if isinstance(parsed, dict):
+                transfer_counts = parsed
+        except ValueError:
+            transfer_counts = {}
     active_opportunities = int(
         db.scalar(
             select(func.count())
@@ -308,7 +330,13 @@ def data_health(db: Session, save: FmSave) -> dict[str, Any]:
             "missing_source_field": missing_source,
         },
         "clubs": {"count": club_count, "linked_players": linked},
-        "transfers": {"count": transfers_total, "completed": transfers_completed},
+        "transfers": {
+            "count": transfers_total,
+            "completed": transfers_completed,
+            "by_status": transfers_by_status,
+            "read_status": transfer_read_status,
+            "read_counts": transfer_counts,
+        },
         "opportunities": {
             "active": active_opportunities,
             "confirmed": confirmed,
