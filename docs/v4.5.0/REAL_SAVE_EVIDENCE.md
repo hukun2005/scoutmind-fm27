@@ -2,6 +2,7 @@
 
 - 生成时间（UTC）：2026-12-01T19:22:13.661327+00:00
 - 运行脚本：`scripts/fmsave_real_save_probe.py`
+- 总体状态：**PARTIALLY_VERIFIED**（真实文件与读取已验证；游戏界面/内存交叉验证与存档身份仍待完成）
 - 总耗时：449.5 秒
 - 证据 JSON（含完整样本与姓名，已 gitignore）：见本次运行输出的 `evidence_path`
 

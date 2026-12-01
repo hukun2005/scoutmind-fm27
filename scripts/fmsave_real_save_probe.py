@@ -757,6 +757,7 @@ def write_report(
     lines.append(f"- 生成时间（UTC）：{_now()}")
     lines.append(f"- 运行脚本：`scripts/fmsave_real_save_probe.py`")
     lines.append(f"- 总耗时：{runtime_seconds:.1f} 秒")
+    lines.append("- 总体状态：**PARTIALLY_VERIFIED**（真实文件与读取已验证；游戏界面/内存交叉验证与存档身份仍待完成）")
     lines.append("- 证据 JSON（含完整样本与姓名，已 gitignore）：见本次运行输出的 `evidence_path`")
     lines.append("")
     lines.append("> 本报告只记录**本机真实存档**的读取结果。合成测试数据不会出现在这里。")
