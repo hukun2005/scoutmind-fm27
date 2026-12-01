@@ -41,15 +41,29 @@
 | 不丢历史记录 | `test_v434_player_snapshot.py`（append-only） |
 | Agent 任务与上下文隔离 | `test_v432_context_and_fencing.py`、`test_sm050_ai_tool_isolation.py` |
 
-## 3. 真实 A→B→A（NOT_RUN，需要用户操作）
+## 3. 真实 A→B→A（2026-12-01 复验）
 
-本轮真实流程：游戏进程处于开始界面/未载入存档（probe 仅 10 名球员，低于 20 阈值），
-因此无法执行“载入 A → 载入 B → 回到 A”的真实切换。状态 **NOT_RUN**，不伪造证据。
+游戏已载入埃弗顿存档后的实时结果：
 
-复现步骤（待游戏载入后执行）：
-1. 载入 `hu kun-埃弗顿.fm` → `save-identity --json` → `scan` → 导入。
-2. 载入 `hu kun-北京国安.fm` → 同上。
-3. 重新载入埃弗顿 → 同上；核对两份数据不互相覆盖、不共享球员实例/快照。
+| 步骤 | 结果 |
+| --- | --- |
+| `status` | Compatible，PID 86636，构建 26620374 |
+| `probe` | **PASSED**（4.31 s，布局 FM27_1） |
+| `scan` | **PASSED**：57,096 人，20.07 s，dump 98.6 MB，游戏内 2027-08-21 |
+| `save-identity` | 仍 `unresolved` / `AMBIGUOUS_SAVE_FILES`（载入存档后 3 个候选文件仍无独占锁） |
+
+真实数据 A→B→A（后端真实身份路径 `POST /saves/resolve`）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| A（埃弗顿）导入 | 59,130 人 / 59,130 快照，`27.1 / 26620374`，145.9 s |
+| B（北京国安）导入 | 18,614 人 / 18,614 快照，`27.1 / 26620374`，45.8 s |
+| 再次 resolve A | 返回 A，`created=false`，`active=true` |
+| 隔离校验 | 姓名 `Lucas Alexandre` 在 A 命中 1、在 B 命中 **0** |
+| 活跃存档 | 仅 A 为 active，B 自动置为 inactive |
+
+结论：**数据级 A→B→A 隔离 PASS**（两份真实载荷不互相污染、单一 active、版本号正确）。
+Reader 侧的“当前存档指纹”仍 BLOCKED：载入存档后 .fm 文件未被独占，无法从文件锁判定当前存档，这是设计上的安全拒绝。
 
 ## 4. 真实风险评估（重要）
 
@@ -66,7 +80,7 @@
 
 ## 5. 其他真实观察
 
-- `%APPDATA%\ScoutMind FM27\data\scoutmind.db`（旧应用库，2026-11-29）中存在 **两个 `is_active=1`** 的存档记录（id=1、id=2）。需在 Phase 8 确认新代码不会产生多活跃存档（`/saves` 创建时会把旧 active 置 0）。
+- `%APPDATA%\ScoutMind FM27\data\scoutmind.db`（旧应用库，2026-11-29）中存在 **两个 `is_active=1`** 的存档记录（id=1、id=2）。当前代码 `create_save` / `resolve_save` 都会先把其它存档置为 inactive，本轮 A→B→A 实测仅剩一个 active（B 自动 inactive）。旧库双 active 属历史数据，非当前缺陷。
 - 经理/俱乐部：真实 dump `user_club_uid=null`；埃弗顿经理名 `kun hu`（confidence=low），北京国安只有经理 ID。旧任职/跨俱乐部任职需要真实多次任职数据，本轮 **BLOCKED**。
 
 ## 6. 状态汇总
@@ -74,7 +88,8 @@
 | 验收项 | 状态 |
 | --- | --- |
 | A→B→A 自动化测试 | PASS |
-| 真实 A→B→A | NOT_RUN（游戏未载入存档） |
-| 存档身份真实解析 | BLOCKED（AMBIGUOUS_SAVE_FILES） |
-| 跨存档污染防护 | **FAIL/风险（unresolved 指纹可复用，已用真实载荷复现混写）** |
-| 多活跃存档 | 待 Phase 8 复跑确认 |
+| 真实数据 A→B→A 隔离（resolve 路径） | **PASS**（真实两份载荷，互不污染，单一 active） |
+| 真实 Reader 载入后 probe/scan | PASS（4.31 s / 20.07 s，57,096 人） |
+| 存档身份真实解析 | BLOCKED（载入后仍 AMBIGUOUS_SAVE_FILES） |
+| 跨存档污染防护 | 数据层 PASS；Reader 身份层仍为风险（unresolved 指纹可复用） |
+| 多活跃存档 | PASS（当前代码唯一 active；旧库双 active 为历史） |

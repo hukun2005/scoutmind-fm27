@@ -21,7 +21,7 @@
 | B2 | unresolved 指纹可被不同生涯复用 | 指纹只含构建号；受控实验两份真实生涯导入同一存档产生 13,703 条 `players_updated` | 跨存档混写风险 | 建议导入前强制确认/显式选择（未在本次大改） |
 | B3 | 中文名覆盖非 100% | 22,510/59,131=38.07% | 61.93% 显示英文原名 | 如实展示，不翻译 |
 | B4 | 备份文件参与存档判定 | `last save overwrite backup.fm` 列为候选 | 加剧 AMBIGUOUS | 建议标记为备份 |
-| B5 | 旧应用库存在两个 `is_active=1` 存档 | `%APPDATA%\ScoutMind FM27\data\scoutmind.db`（2026-11-29） | 旧数据状态 | 需在升级/新导入后确认只保留一个 active |
+| B5 | 旧应用库存在两个 `is_active=1` 存档 | `%APPDATA%\ScoutMind FM27\data\scoutmind.db`（2026-11-29，历史数据） | 旧数据状态 | 当前代码唯一 active（A→B→A 实测）；旧库需升级迁移 |
 
 ## C. 环境 / 发布限制
 
