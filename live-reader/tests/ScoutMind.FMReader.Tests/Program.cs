@@ -50,6 +50,9 @@ WorldDateResolverTests.Run(harness);
         SaveFileProbeTests.Run(harness);
         SaveSwitchDetectorTests.Run(harness);
         LiveReaderSaveSwitchSafetyTests.Run(harness);
+        V436DateAndTransferTests.Run(harness);
+        V436PlayerNameTests.Run(harness);
+        V436ContractFieldTests.Run(harness);
         DateVerificationStoreTests.Run(harness);
         PersonLayoutCandidateTests.Run(harness);
         PersonCandidateLocatorTests.Run(harness);
@@ -59,6 +62,8 @@ WorldDateResolverTests.Run(harness);
         VerifiedIdentityScopeTests.Run(harness);
         VerifiedLifecycleTests.Run(harness);
         PersonDiagnosticsTests.Run(harness);
+        PlayerIdentityFieldTests.Run(harness);
+        GameDateProviderTests.Run(harness);
         await EngineTests.RunAsync(harness).ConfigureAwait(false);
 
         return harness.Summary();

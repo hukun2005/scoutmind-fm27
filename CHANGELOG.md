@@ -2,6 +2,112 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.4.0–V4.4.4] - 2026-12-01
+
+全球转会市场学习、交易条款持续学习与有限预算智能引援。
+
+### 新增
+
+- **转会窗口**：`transfer_windows`，起止日期只由可信游戏日期推导；不可信时保持 NULL/UNKNOWN。
+- **全球覆盖**：`global_market_coverage`，按窗口/国家/联赛/俱乐部统计；不反推全球完整。
+- **结构化条款**：`transfer_clauses`，支持分期、奖金、二转分成、租借费、工资承担、买断；
+  未知金额/比例保持 NULL，二转分成写入 `percentage`。
+- **预算快照与推荐**：`recruitment_budget_snapshots`、`recruitment_recommendations`。
+- **交易方案**：`transfer_proposals`（永久/分期/固定+奖金/租借+选项/租借+强制买断）。
+- **学习评估**：`learning_evaluations`（价格误差、条款分布；样本不足返回 INSUFFICIENT_SAMPLE）。
+- **状态机**：`services/transfer_event_state.py`，禁止 AGREED 直接当 COMPLETED。
+- **服务**：`transfer_windows` / `market_initialization` / `transfer_clauses` /
+  `club_profiles` / `budget_affordability` / `recruitment_advisor` / `proposal_optimizer` /
+  `learning_evaluation`。
+- **API**：`routes_market_learning.py`（市场学习、覆盖、条款、画像、预算推荐、方案、反馈）。
+- **Agent 工具**：`get_global_transfer_market`、`get_transfer_window_history`、
+  `get_club_transfer_profile`、`get_transfer_clause_history`、`get_player_transfer_affordability`、
+  `get_budget_aware_recommendations`、`compare_transfer_structures`、
+  `get_transfer_learning_evidence`、`get_learning_quality`。
+- **前端**：AI 足球总监页新增「市场学习」面板；`api/marketLearning.ts`。
+- **迁移**：`b4c5d6e7f8a9_v440_market_learning.py`。
+
+### 数据真实性
+
+- 全球历史转自动来源仍为 **BLOCKED**（Deal Table `LAYOUT_UNSUPPORTED`，存档解析/OCR 未实现）；
+- CSV/JSON 导入保留为唯一真实可用历史来源；
+- `global_complete` 恒为 false，未用模拟数据宣称真实全球采集；
+- 身价不等于成交价；无预算时状态为 UNKNOWN 而非 0；无汇率时跨币种返回 UNKNOWN_CURRENCY。
+
+## [V4.3.7] - 2026-12-01
+
+游戏日期可信度与业务隔离专项：把“来源 / 可信等级 / 证据 / 失败原因”显式化，
+彻底禁止系统日期或赛程日期被时间相关业务当成真实游戏日期。
+
+### 新增
+
+- **统一可信等级**：`GameDateTrust` = `VERIFIED_GAME_DATE` / `OCR_VERIFIED_GAME_DATE` /
+  `SAVE_VERIFIED_GAME_DATE` / `SYSTEM_FALLBACK` / `UNKNOWN`；`GameClock` 新增
+  `is_verified / trust / evidence / failure_reason` 并在 API 元数据中返回。
+- **来源贯通**：Reader 的 `game_date_source` 经 `ScanMetadata` / `ScanPayload` /
+  `protocol.ScanMeta` / `player_snapshots.game_date_source` 全链路保留，后端据此区分内存、
+  界面 OCR 与存档日期，而不是统一折叠为 `protocol_game_date`。
+- **业务隔离入口**：新增 `game_clock.trusted_date()` 与 `time_sensitive_available()`；
+  只有经过验证的日期才参与年龄、合同剩余、合同分桶、转会窗口与近 30 天统计。
+
+### 修复
+
+- **合同分桶不再回退电脑日期**：`contract_monitoring` 接受 `today=None`，返回
+  `available=false` 且全部归入 `unknown`，并给出“游戏日期暂不可用，部分时间相关分析已暂停”。
+- **合同风险中心、续约建议、引援评分、转会雷达、转会策略、转会总览**：游戏日期不可信时
+  暂停对应时间计算，而不是用系统日期静默推算。
+- **球员年龄推导**：不再用 `observed_at`（现实观测时间）或电脑日期作为游戏日期。
+
+### 保留的 BLOCKED
+
+- 世界时钟内存字段仍未定位（构建 26620374），界面 OCR 是当前唯一真实验证来源；
+- Deal Table `LAYOUT_UNSUPPORTED`、历史转会自动来源 `BLOCKED`，仅支持 CSV/JSON 导入；
+- 上述结论与 V4.3.6 一致，未伪造任何交易或日期。
+
+## [V4.3.6] - 2026-12-01
+
+真实数据可信度专项：游戏日期多来源、球员姓名来源、分字段合同、转会 Deal Table 读取状态、存档身份多证据识别。
+原则：宁可 `BLOCKED` / 未验证，也不用赛程日期、电脑日期或猜测的存档冒充真实数据。
+
+### 新增
+
+- **游戏日期多来源**：界面 OCR（连续 3 次一致）+ 内存候选 + 人工确认；真实环境读到 `2027-08-24`，
+  内存赛程日期只作未验证候选；正式 `game_date` 仅接受 `verified`。
+- **球员姓名来源**：Reader 输出 `name_status / name_source / name_verified / name_language`；
+  中文名优先、英文原名保留；缺失或占位符标 `NAME_UNAVAILABLE`，不生成替代姓名。
+- **分字段合同**：每名球员输出 `contract` 对象，字段独立记录 `value / status / source / reason`；
+  仅到期日与工资可 `VERIFIED`，其余字段显式 `UNAVAILABLE`。
+- **转会逐层诊断**：`raw_deal_records / parsed_records / identity_matched / identity_unresolved /
+  deduplicated / conflicts / stored / displayed`；重复扫描幂等，多来源冲突保留既有值并告警。
+
+### 修复
+
+- **游戏日期不再用赛程日期冒充**：上游 `meta.gameDate` 只进入 `game_date_candidates`；
+  后端协议边界再次强制：状态不是 `verified` 一律置空。
+- **转会 0 条不再等于读取失败**：状态区分 `LAYOUT_UNSUPPORTED / READ_FAILED / IDENTITY_UNRESOLVED /
+  PARTIAL_DATA / SUPPORTED_EMPTY / BLOCKED`；原始 Deal 记录逐条保留，解析失败标 `REJECTED`。
+- **存档身份支持用户确认一次**：排除滚动备份；`save-identity --save-file <文件> --verify` 在无独占锁时
+  由用户明确确认当前存档，文件锁仅作辅助证据。
+- **不伪造转会日期**：已达成转会缺少生效日期时告警并跳过业务行，原始记录仍保留。
+
+### 数据库
+
+- 迁移 `d1e2f3a4b5c6`：`player_snapshots` / `player_availability` 日期来源字段、
+  `import_jobs.transfer_read_status` / `transfer_counts_json`、新表 `raw_deal_records`；
+- 迁移 `e2f3a4b5c6d7`：球员姓名来源与验证状态；
+- 迁移 `f3a4b5c6d7e8`：`player_snapshots.contract_fields_json`；
+- 转会逐层计数复用 `transfer_counts_json`，无需新表。全部可回滚。
+
+### 已知限制
+
+- **世界时钟内存字段未定位**：构建 26620374 上未找到可验证的世界日期内存字段；正式游戏日期
+  依赖界面 OCR（真实环境已验证 `2027-08-24`），赛程日期只作未验证候选。
+- **Deal Table 布局不支持（LAYOUT_UNSUPPORTED）**：身份匹配 0 条，20,619 条哨兵/日期形态候选
+  未通过身份校验，不当作 Deal 记录；转会数据仍为空，但会明确报告读取能力问题并附逐层计数。
+- **历史转会来源（BLOCKED）**：没有可靠的受支持导出通道；只能通过 CSV/JSON 手工导入。
+- **A→B→A（PASS，REAL）**：埃弗顿 → 北京国安 → 埃弗顿真实切换；两次身份均 `verified`，
+  B（18,614 人）与 A（57,081 人）数据不串；切回 A 时旧指纹因文件重写安全失效并重新确认。
+
 ## [V4.3.5] - 2026-11-30
 
 真实 FM27 环境验证、大存档性能与 Windows 发布就绪：真实埃弗顿/北京国安存档验证、导入性能优化、已知限制固化。

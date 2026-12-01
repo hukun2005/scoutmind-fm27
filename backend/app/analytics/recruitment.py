@@ -317,7 +317,7 @@ def player_score(
     target = next((item for item in pool if item.instance_id == instance_id), None)
     if target is None:
         raise ValueError("player instance not found in this save")
-    reference = game_clock.reference_date(session, save_id)
+    reference = game_clock.trusted_date(session, save_id)
     return _score_candidate(session, target, pool, build_score_context(session, pool), reference)
 
 
@@ -325,7 +325,7 @@ def compare_players(session: Session, save_id: int, instance_ids: list[int]) -> 
     """Score several players with the same weights so the comparison is apples to apples."""
     pool = candidate_pool(session, save_id)
     context = build_score_context(session, pool)
-    reference = game_clock.reference_date(session, save_id)
+    reference = game_clock.trusted_date(session, save_id)
     items = [
         _score_candidate(session, item, pool, context, reference) for item in pool if item.instance_id in set(instance_ids)
     ]
@@ -368,7 +368,7 @@ def search_recruitment(
         positions=slot_codes,
     )
     context = build_score_context(session, pool)
-    reference = game_clock.reference_date(session, save_id)
+    reference = game_clock.trusted_date(session, save_id)
     own_club = _own_club_id(session, save_id)
     scored: list[dict[str, object]] = []
     for item in pool:
@@ -432,7 +432,7 @@ def hidden_value(
     user_league_rank = _league_rank(_own_league(session, save_id))
     peers_value = _value_percentiles(pool)
     has_attributes = _attributes_present(session, save_id)
-    reference = game_clock.reference_date(session, save_id)
+    reference = game_clock.trusted_date(session, save_id)
     if has_attributes:
         _attach_fit_attributes(session, pool, peers_value, slot=slot)
     hits: list[dict[str, object]] = []

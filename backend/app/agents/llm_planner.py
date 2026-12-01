@@ -401,6 +401,133 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
             session, save_id, int(args["negotiation_id"])
         ),
     },
+    "global_transfer_market": {
+        "description": "全球转会市场统计、覆盖范围与样本置信度",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "position_group": {"type": "string", "enum": ["GK", "DF", "MF", "FW"]},
+                "age_band": {"type": "string"},
+                "league": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.get_global_transfer_market(session, save_id, dict(args)),
+    },
+    "transfer_window_history": {
+        "description": "指定赛季/窗口的历史交易记录摘要",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "season": {"type": "string"},
+                "window_type": {"type": "string", "enum": ["SUMMER", "WINTER", "UNKNOWN"]},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+            },
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.get_transfer_window_history(
+            session, save_id, season=args.get("season"), window_type=args.get("window_type"),
+            limit=int(args.get("limit", 100)),
+        ),
+    },
+    "club_transfer_profile": {
+        "description": "俱乐部买卖租画像与条款偏好（需要 club_id）",
+        "parameters": {
+            "type": "object",
+            "properties": {"club_id": {"type": "integer", "minimum": 1}},
+            "required": ["club_id"],
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.get_club_transfer_profile(
+            session, int(args["club_id"])
+        ),
+    },
+    "transfer_clause_history": {
+        "description": "历史交易条款记录（可选 clause_type）",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "clause_type": {"type": "string"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+            },
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.get_transfer_clause_history(
+            session, save_id, clause_type=args.get("clause_type"), limit=int(args.get("limit", 100))
+        ),
+    },
+    "player_affordability": {
+        "description": "球员交易可负担性（需要 instance_id 与实际费用）",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "instance_id": {"type": "integer", "minimum": 1},
+                "fee": {"type": "number", "minimum": 0},
+                "currency": {"type": "string"},
+                "upfront_fee": {"type": "number", "minimum": 0},
+            },
+            "required": ["instance_id"],
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.get_player_transfer_affordability(
+            session, save_id, int(args["instance_id"]), fee=args.get("fee"),
+            currency=str(args.get("currency", "EUR")), upfront_fee=args.get("upfront_fee"),
+        ),
+    },
+    "budget_aware_recommendations": {
+        "description": "有限预算引援推荐（可指定预算、位置、年龄）",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "budget": {"type": "number", "minimum": 0},
+                "currency": {"type": "string"},
+                "slot": {"type": "string"},
+                "position_group": {"type": "string", "enum": ["GK", "DF", "MF", "FW"]},
+                "max_age": {"type": "integer", "minimum": 14, "maximum": 60},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+            },
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.get_budget_aware_recommendations(
+            session, save_id, budget=args.get("budget"), currency=str(args.get("currency", "EUR")),
+            slot=args.get("slot"), position_group=args.get("position_group"),
+            max_age=args.get("max_age"), limit=int(args.get("limit", 10)),
+        ),
+    },
+    "compare_transfer_structures": {
+        "description": "比较永久/分期/奖金/租借买断方案（需要 instance_id）",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "instance_id": {"type": "integer", "minimum": 1},
+                "budget": {"type": "number", "minimum": 0},
+                "currency": {"type": "string"},
+            },
+            "required": ["instance_id"],
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.compare_transfer_structures(
+            session, save_id, int(args["instance_id"]), budget=args.get("budget"),
+            currency=str(args.get("currency", "EUR")),
+        ),
+    },
+    "transfer_learning_evidence": {
+        "description": "推荐/方案使用的真实历史证据（需要 instance_id）",
+        "parameters": {
+            "type": "object",
+            "properties": {"instance_id": {"type": "integer", "minimum": 1}},
+            "required": ["instance_id"],
+            "additionalProperties": False,
+        },
+        "execute": lambda session, save_id, args: tools.get_transfer_learning_evidence(
+            session, save_id, int(args["instance_id"])
+        ),
+    },
+    "learning_quality": {
+        "description": "学习样本量、覆盖与可信度",
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        "execute": lambda session, save_id, args: tools.get_learning_quality(session, save_id),
+    },
 }
 
 #: 禁止出现在参数里的键：存档/用户上下文只由服务端决定。

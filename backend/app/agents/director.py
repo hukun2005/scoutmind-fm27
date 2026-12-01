@@ -412,7 +412,7 @@ def _sell_answer(session: Session, save_id: int) -> dict[str, Any]:
             continue
         reasons: list[str] = []
         contract_months = None
-        if player.contract_end is not None:
+        if player.contract_end is not None and today is not None:
             contract_months = _months_between(today, player.contract_end)
         median = medians.get(player.slot or "")
         if age >= 30 and contract_months is not None and contract_months <= 12:

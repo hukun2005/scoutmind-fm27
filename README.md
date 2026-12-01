@@ -6,6 +6,20 @@ ScoutMind 读取 Football Manager 27 的可验证数据（游戏运行时快照�
 再用确定性统计和可解释的角色评分回答「这个球员值多少」「年轻球员该不该卖」「哪些俱乐部低买高卖」这类问题。
 LLM 只负责理解问题与组织解释，所有数字来自数据库和算法。
 
+> **V4.4.0–V4.4.4（2026-12-01）：全球转会市场学习、条款学习与有限预算引援。**
+> 新增转会窗口、全球覆盖、结构化条款、俱乐部买卖租画像、预算四桶模型、预算感知推荐、
+> 多结构交易方案与决策反馈；9 个 AI 工具接入现有 Planner。
+> 全球历史转自动来源仍为 **BLOCKED**（Deal Table `LAYOUT_UNSUPPORTED`），CSV/JSON 导入为唯一真实可用来源；
+> 未导入真实数据时不会宣称全球采集完成。报告见
+> [V4.4.0 验收](docs/testing/V4.4.0_FINAL_ACCEPTANCE.md)。
+>
+> **V4.3.7（2026-12-01）：游戏日期可信度分级与业务隔离。**
+> `GameClock` 新增 `VERIFIED_GAME_DATE / OCR_VERIFIED_GAME_DATE / SAVE_VERIFIED_GAME_DATE /
+> SYSTEM_FALLBACK / UNKNOWN` 与 `is_verified / evidence / failure_reason`；日期来源贯通到数据库。
+> 游戏日期不可信时，合同分桶、合同风险、引援评分、转会雷达等时间相关分析明确暂停，
+> 不再用电脑日期静默推算。世界时钟内存字段、Deal Table 与历史转会自动来源仍为 `BLOCKED`。
+> 报告见 [docs/testing/V4.3.7_FINAL_ACCEPTANCE.md](docs/testing/V4.3.7_FINAL_ACCEPTANCE.md)。
+>
 > **V4.3.5（2026-11-30）：真实 FM27 环境验证、大存档性能与 Windows 发布就绪。**
 > 真实埃弗顿（59,131 人）与北京国安（18,614 人）存档验证：官方中文名覆盖 38.07%，无 AI 翻译；
 > 实时复验（2027-08-21）57,096 人扫描 20.07 s，PA 稳定（6/56,658）。

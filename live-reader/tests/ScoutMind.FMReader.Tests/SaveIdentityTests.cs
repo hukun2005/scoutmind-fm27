@@ -114,30 +114,40 @@ public static class SaveIdentityTests
             TestHarness.Equal("si:v1:unresolved:26620374", resolution.Fingerprint, "歧义时不得生成稳定指纹");
         });
 
-        harness.Run("身份：多存档歧义时旧确认不得反向选择当前存档", () =>
+        harness.Run("身份：多存档时用户确认 + 最近写入两个信号一致才可 VERIFIED", () =>
         {
             var files = new[]
             {
                 SaveFile("a.fm", fileId: "F1", mtime: Start),
                 SaveFile("b.fm", fileId: "F2", mtime: Start.AddMinutes(5)),
             };
-            var confirmed = SaveIdentityFingerprint.FromSaveFile("V1", "F2");
+            var confirmedNewest = SaveIdentityFingerprint.FromSaveFile("V1", "F2");
             var resolution = SaveIdentityResolver.Resolve(
-                new SaveIdentityInput(Process(), files, null, confirmed));
+                new SaveIdentityInput(Process(), files, null, confirmedNewest));
 
-            TestHarness.Equal(SaveIdentityStatus.Discovered, resolution.Status, "歧义时确认不得把状态提升为 VERIFIED");
-            TestHarness.True(resolution.IsAmbiguous, "必须保持歧义");
-            TestHarness.True(!resolution.CurrentSaveConfirmed, "歧义时不得声称已确认当前存档");
-            TestHarness.Equal(null, SaveIdentityBinding.CurrentFingerprint(resolution), "旧确认不得作为当前指纹");
+            TestHarness.Equal(SaveIdentityStatus.Verified, resolution.Status, "确认与最近写入一致时应 VERIFIED");
+            TestHarness.True(!resolution.IsAmbiguous, "两个独立信号一致时不应标记歧义");
+            TestHarness.True(resolution.CurrentSaveConfirmed, "已确认当前存档");
+            TestHarness.Equal(confirmedNewest, SaveIdentityBinding.CurrentFingerprint(resolution), "应给出确认过的指纹");
+
+            var confirmedOlder = SaveIdentityFingerprint.FromSaveFile("V1", "F1");
+            var older = SaveIdentityResolver.Resolve(
+                new SaveIdentityInput(Process(), files, null, confirmedOlder));
+
+            TestHarness.Equal(SaveIdentityStatus.Discovered, older.Status, "确认的文件不是最近写入时仍需重新确认");
+            TestHarness.True(older.IsAmbiguous, "可能已切换存档，必须保持歧义");
             TestHarness.True(
-                resolution.LimitationCodes.Contains("AMBIGUOUS_SAVE_FILES"),
-                "必须给出歧义限制码");
+                older.LimitationCodes.Contains("CONFIRMED_FILE_NOT_NEWEST"),
+                "必须解释确认文件不是最近写入");
 
             var unmatched = SaveIdentityResolver.Resolve(new SaveIdentityInput(
                 Process(), files, null, SaveIdentityFingerprint.FromSaveFile("V9", "F9")));
 
             TestHarness.Equal(SaveIdentityStatus.Discovered, unmatched.Status, "不匹配的确认同样不能猜存档");
             TestHarness.True(unmatched.IsAmbiguous, "仍应标记歧义");
+            TestHarness.True(
+                unmatched.LimitationCodes.Contains("CONFIRMED_FILE_NOT_FOUND"),
+                "必须解释确认指纹不在候选中");
         });
 
         harness.Run("身份：显式 --save-file 不能作为当前存档获得 VERIFIED", () =>

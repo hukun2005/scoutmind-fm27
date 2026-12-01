@@ -249,7 +249,21 @@ def contract_risk_center(session: Session, save_id: int) -> dict[str, Any]:
     if not club:
         return {"save_id": save_id, "available": False, "reason": "尚未确认执教俱乐部", "items": [], "gaps": []}
     players = roster(session, save_id, club["id"])
-    today = game_clock.reference_date(session, save_id)
+    today = game_clock.trusted_date(session, save_id)
+    if today is None:
+        # 游戏日期不可信时不得用电脑日期推算合同剩余月数：暂停该分析并明确说明。
+        return {
+            "save_id": save_id,
+            "available": False,
+            "reason": "游戏日期暂不可用，部分时间相关分析已暂停。",
+            "club": club,
+            "reference_date": None,
+            "items": [],
+            "summary": {"total": 0, "critical": 0, "high": 0},
+            "gaps": ["游戏日期未验证：合同到期风险分析已暂停"],
+            "algorithm_version": ALGORITHM_VERSION,
+            "generated_at": iso(utcnow()),
+        }
     cas = [player.ca for player in players if player.ca is not None]
     median_ca = _safe_median(cas)
     wages = [player.wage for player in players if player.wage is not None]

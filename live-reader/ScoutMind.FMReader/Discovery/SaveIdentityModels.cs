@@ -351,13 +351,22 @@ public static class SaveIdentityResolver
         }
 
         var files = input.SaveFiles ?? Array.Empty<SaveFileSnapshot>();
-        // 选择当前存档只允许使用运行时证据（哪个文件被游戏占用 / 是否只有唯一文件）。
-        // 用户历史确认的指纹只用于事后校验，绝不能反过来"选中"某个文件，否则切档后会继续返回旧指纹。
-        var selection = SelectActiveFile(files);
+        // 选择当前存档只允许使用运行时证据（哪个文件被游戏占用 / 是否只有唯一文件），
+        // 或者“用户确认过的稳定文件指纹 + 该文件是最近写入候选”这两个独立信号同时成立。
+        // 仅有历史确认、但确认的文件不是最近写入时，仍然判为歧义，绝不静默切换到别的存档。
+        var selection = SelectActiveFile(files, input.UserConfirmedFingerprint);
 
         if (selection.Ambiguous)
         {
             explanation.Add("存在多个可能的存档文件，无法唯一确定当前存档。");
+            if (!string.IsNullOrWhiteSpace(input.UserConfirmedFingerprint))
+            {
+                explanation.Add(
+                    selection.Reason == "CONFIRMED_FILE_NOT_NEWEST"
+                        ? "用户确认过的文件当前不是最近写入的候选项：可能已切换存档，需重新确认。"
+                        : "用户确认过的文件指纹不在当前候选中：存档文件可能已被游戏重写，需重新确认。");
+            }
+
             evidence.AddRange(files.Take(3).Select(f => FileMetadataEvidence(f, SaveIdentityConfidence.Low)));
             return new SaveIdentityResolution(
                 SaveIdentityStatus.Discovered,
@@ -374,7 +383,7 @@ public static class SaveIdentityResolver
                 IsAmbiguous: true,
                 SnapshotEligible: false,
                 CurrentSaveConfirmed: false,
-                Limitations: new[] { "AMBIGUOUS_SAVE_FILES" });
+                Limitations: new[] { selection.Reason ?? "AMBIGUOUS_SAVE_FILES" });
         }
 
         if (selection.File is null)
@@ -445,7 +454,9 @@ public static class SaveIdentityResolver
         explanation.Add(
             file.IsLocked
                 ? "存档文件被游戏进程占用，按当前存档处理。"
-                : "按最近写入的存档文件处理（未能确认被游戏占用）。");
+                : string.Equals(input.UserConfirmedFingerprint, fingerprint, StringComparison.Ordinal)
+                    ? "用户确认过的稳定文件指纹与最近写入候选一致。"
+                    : "没有文件锁证据，按唯一候选处理。");
 
         var conflicts = new List<string>();
         var status = SaveIdentityStatus.Candidate;
@@ -523,30 +534,60 @@ public static class SaveIdentityResolver
             ? "存档文件稳定元数据（卷序列号 + FileId）。"
             : "仅有文件路径/大小，不能作为稳定身份。");
 
-    private static (SaveFileSnapshot? File, bool Ambiguous) SelectActiveFile(IReadOnlyList<SaveFileSnapshot> files)
+    private static (SaveFileSnapshot? File, bool Ambiguous, string? Reason) SelectActiveFile(
+        IReadOnlyList<SaveFileSnapshot> files,
+        string? confirmedFingerprint)
     {
         if (files.Count == 0)
         {
-            return (null, false);
+            return (null, false, null);
         }
 
         var locked = files.Where(file => file.IsLocked).ToList();
         if (locked.Count == 1)
         {
-            return (locked[0], false);
+            return (locked[0], false, null);
         }
 
         if (locked.Count > 1)
         {
-            return (null, true);
+            return (null, true, "MULTIPLE_LOCKED_SAVE_FILES");
         }
 
         if (files.Count == 1)
         {
-            return (files[0], false);
+            return (files[0], false, null);
         }
 
-        return (files.OrderByDescending(file => file.LastWriteUtc).First(), true);
+        if (!string.IsNullOrWhiteSpace(confirmedFingerprint))
+        {
+            var matches = files
+                .Where(file => file.HasStableMetadata
+                               && string.Equals(
+                                   SaveIdentityFingerprint.FromSaveFile(file.VolumeSerial!, file.FileId!),
+                                   confirmedFingerprint,
+                                   StringComparison.Ordinal))
+                .ToList();
+            if (matches.Count == 1)
+            {
+                var match = matches[0];
+                var newest = files.OrderByDescending(file => file.LastWriteUtc).First();
+                if (string.Equals(match.Path, newest.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    // 用户确认过这份文件，并且它确实是最近写入的候选：两个独立信号一致。
+                    return (match, false, null);
+                }
+
+                return (null, true, "CONFIRMED_FILE_NOT_NEWEST");
+            }
+
+            if (matches.Count == 0)
+            {
+                return (null, true, "CONFIRMED_FILE_NOT_FOUND");
+            }
+        }
+
+        return (null, true, "AMBIGUOUS_SAVE_FILES");
     }
 
     private static IReadOnlyList<SaveEvidenceType> AddSaveFileMissing(

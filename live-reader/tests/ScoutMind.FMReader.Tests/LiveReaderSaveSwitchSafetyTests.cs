@@ -119,7 +119,23 @@ public static class LiveReaderSaveSwitchSafetyTests
             TestHarness.True(!restarted.Report.ConfirmationInvalidated, "同一存档的进程重启不应误判为切档");
         });
 
-        harness.Run("显式文件：--save-file 不得绕过身份校验", () =>
+        harness.Run("显式文件：没有 --verify 时不得绕过身份校验", () =>
+        {
+            using var workspace = new Workspace();
+            var run = workspace.Run(
+                Files(Save("a.fm", "F1")),
+                verify: false,
+                explicitFile: @"C:\saves\a.fm");
+
+            TestHarness.Equal(SaveIdentityStatus.Candidate, run.Report.Resolution.Status, "未确认时显式文件最高只能是 CANDIDATE");
+            TestHarness.True(!run.Report.VerifyApplied, "未请求确认时不得完成当前存档确认");
+            TestHarness.True(
+                run.Report.Resolution.LimitationCodes.Contains("CURRENT_SAVE_UNCONFIRMED"),
+                "必须返回 CURRENT_SAVE_UNCONFIRMED");
+            TestHarness.Equal(null, SaveIdentityBinding.CurrentFingerprint(run.Report.Resolution), "不得交给 Verified 门控");
+        });
+
+        harness.Run("显式文件：--verify 是用户确认一次，不依赖文件独占锁", () =>
         {
             using var workspace = new Workspace();
             var run = workspace.Run(
@@ -127,12 +143,12 @@ public static class LiveReaderSaveSwitchSafetyTests
                 verify: true,
                 explicitFile: @"C:\saves\a.fm");
 
-            TestHarness.Equal(SaveIdentityStatus.Candidate, run.Report.Resolution.Status, "显式文件最高只能是 CANDIDATE");
-            TestHarness.True(!run.Report.VerifyApplied, "显式文件不得完成当前存档确认");
-            TestHarness.True(
-                run.Report.Resolution.LimitationCodes.Contains("CURRENT_SAVE_UNCONFIRMED"),
-                "必须返回 CURRENT_SAVE_UNCONFIRMED");
-            TestHarness.Equal(null, SaveIdentityBinding.CurrentFingerprint(run.Report.Resolution), "不得交给 Verified 门控");
+            TestHarness.Equal(SaveIdentityStatus.Verified, run.Report.Resolution.Status, "用户确认后应为 VERIFIED");
+            TestHarness.True(run.Report.VerifyApplied, "用户确认必须生效");
+            TestHarness.Equal(
+                SaveIdentityFingerprint.FromSaveFile("V1", "F1"),
+                SaveIdentityBinding.CurrentFingerprint(run.Report.Resolution),
+                "确认后应给出稳定文件指纹");
         });
 
         harness.Run("显式文件：文件缺失时必须失败关闭", () =>

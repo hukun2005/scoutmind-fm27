@@ -34,6 +34,8 @@ import SectionCard from '../components/SectionCard.vue'
 import StatHeader from '../components/StatHeader.vue'
 import StatStrip from '../components/StatStrip.vue'
 import type {
+  ContractFieldName,
+  ContractFieldStatus,
   DevelopmentPeriod,
   PlayerAttribute,
   PlayerDetail,
@@ -150,6 +152,53 @@ const profileFacts = computed(() => [
   { label: '合同到期', value: formatDate(summary.value?.contract_end) },
   { label: '周薪（€）', value: formatMoney(summary.value?.wage) },
 ])
+
+/** 合同字段展示顺序与中文标签（与后端 CONTRACT_FIELD_NAMES 一致）。 */
+const CONTRACT_FIELD_LABELS: Array<{ name: ContractFieldName; label: string }> = [
+  { name: 'end_date', label: '合同到期' },
+  { name: 'wage', label: '工资' },
+  { name: 'wage_period', label: '工资周期' },
+  { name: 'start_date', label: '合同开始' },
+  { name: 'contract_type', label: '合同类型' },
+  { name: 'renewal_status', label: '续约状态' },
+  { name: 'release_clause', label: '解约条款' },
+  { name: 'bonuses', label: '奖金' },
+  { name: 'state', label: '合同状态' },
+]
+
+/** 合同字段状态文案（与后端 CONTRACT_FIELD_STATUSES 一致）。 */
+const CONTRACT_STATUS_LABELS: Record<ContractFieldStatus, string> = {
+  VERIFIED: '已验证',
+  PARTIALLY_VERIFIED: '部分验证',
+  UNAVAILABLE: '不可用',
+  UNVERIFIED: '未验证',
+  CONFLICT: '冲突',
+}
+
+/** 单个合同字段的展示值：缺值为 —，工资与日期用统一格式，其余原样显示。 */
+function contractFieldDisplay(name: ContractFieldName, value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return EMPTY
+  if (name === 'wage') return formatMoney(Number(value))
+  if (name === 'start_date' || name === 'end_date') return formatDate(String(value))
+  return String(value)
+}
+
+/** 逐字段合同状态：一个字段不可用不影响其他字段的展示。 */
+const contractFieldRows = computed(() => {
+  const fields = summary.value?.contract_fields
+  if (!fields) return []
+  return CONTRACT_FIELD_LABELS.filter(({ name }) => fields[name]).map(({ name, label }) => {
+    const field = fields[name]!
+    return {
+      name,
+      label,
+      display: contractFieldDisplay(name, field.value),
+      statusLabel: CONTRACT_STATUS_LABELS[field.status] ?? field.status,
+      tone: field.status.toLowerCase(),
+      hint: field.reason ?? '',
+    }
+  })
+})
 
 /** Currency used by valuation and comparable transfers. */
 const currency = computed(() => valuation.value?.currency ?? 'EUR')
@@ -832,7 +881,7 @@ void loadRoles()
           <div class="player-hero__identity">
             <div class="player-hero__avatar" aria-hidden="true">{{ initials }}</div>
             <div class="player-hero__id">
-              <h2 class="player-hero__name"><PlayerName :name="summary.name" :name-zh="summary.name_zh" size="lg" show-original /></h2>
+              <h2 class="player-hero__name"><PlayerName :name="summary.name" :name-zh="summary.name_zh" :name-status="summary.name_status" size="lg" show-original /></h2>
               <p class="player-hero__sub">
                 {{ positionLabel(summary.position) }} · {{ positionGroupLabel(summary.position_group) }} ·
                 {{ displayText(summary.club) }}
@@ -1431,19 +1480,35 @@ void loadRoles()
 
             <div class="sm-stack">
               <SectionCard
-                v-if="summary.contract_end"
+                v-if="summary.contract_end || summary.contract_fields"
                 title="合同与身份"
+                subtitle="每个合同字段独立标注来源与验证状态"
                 dense
               >
                 <dl class="facts">
-                  <div class="facts__row">
-                    <dt>合同到期</dt>
-                    <dd>{{ formatDate(summary.contract_end) }}</dd>
-                  </div>
-                  <div class="facts__row">
-                    <dt>周薪</dt>
-                    <dd class="sm-num">{{ formatMoney(summary.wage) }}</dd>
-                  </div>
+                  <template v-if="contractFieldRows.length > 0">
+                    <div v-for="row in contractFieldRows" :key="row.name" class="facts__row">
+                      <dt>{{ row.label }}</dt>
+                      <dd class="sm-num">
+                        {{ row.display }}
+                        <span
+                          class="contract-status"
+                          :class="`contract-status--${row.tone}`"
+                          :title="row.hint"
+                        >{{ row.statusLabel }}</span>
+                      </dd>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <div class="facts__row">
+                      <dt>合同到期</dt>
+                      <dd>{{ formatDate(summary.contract_end) }}</dd>
+                    </div>
+                    <div class="facts__row">
+                      <dt>周薪</dt>
+                      <dd class="sm-num">{{ formatMoney(summary.wage) }}</dd>
+                    </div>
+                  </template>
                   <div class="facts__row">
                     <dt>最近一次快照</dt>
                     <dd>{{ formatDateTime(summary.observed_at) }} · snapshot #{{ displayText(detail.latest_snapshot_id) }}</dd>
@@ -1764,6 +1829,31 @@ void loadRoles()
   margin: 0;
   color: var(--sm-text);
   text-align: right;
+}
+
+.contract-status {
+  margin-left: var(--sm-space-2);
+  padding: 0 var(--sm-space-1);
+  border-radius: var(--sm-radius-sm);
+  border: 1px solid var(--sm-border);
+  font-size: var(--sm-fs-2xs);
+  color: var(--sm-text-3);
+  white-space: nowrap;
+}
+
+.contract-status--verified {
+  color: var(--sm-success);
+  border-color: var(--sm-success);
+}
+
+.contract-status--partially_verified {
+  color: var(--sm-warn);
+  border-color: var(--sm-warn);
+}
+
+.contract-status--conflict {
+  color: var(--sm-danger);
+  border-color: var(--sm-danger);
 }
 
 .warnings {

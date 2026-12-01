@@ -133,9 +133,21 @@ public sealed partial class ObjectProbes
                 if (IsPlausibleHeapPointer(player.Person)) personInModule++;
 
                 var contract = _memory.Pointer(player.Person + _layout["PERO_FULL_CONTRACT"]);
-                if (IsPlausibleHeapPointer(contract) && _memory.IsReadable(contract + _layout["CON_EXPIRY"], 4))
+                if (contract == 0)
                 {
-                    contractPointerValid++;
+                    contractMissing++;
+                }
+                else if (IsPlausibleHeapPointer(contract))
+                {
+                    contractApplicable++;
+                    if (_memory.IsReadable(contract + _layout["CON_EXPIRY"], 4))
+                    {
+                        contractPointerValid++;
+                    }
+                }
+                else
+                {
+                    contractMissing++;
                 }
             }
             catch (MemoryUnreadableException)
@@ -261,6 +273,8 @@ public sealed partial class ObjectProbes
                     continue;
                 }
 
+                chainApplicable++;
+
                 var team = _memory.Pointer(contract + _layout["CON_TEAM"]);
                 if (!IsPlausibleHeapPointer(team))
                 {
@@ -268,6 +282,7 @@ public sealed partial class ObjectProbes
                 }
 
                 teamReachable++;
+                vectorApplicable++;
                 var teamType = _memory.Byte(team + _layout["TEAM_TYPE"]);
                 if (teamType <= 20) teamTypeSane++;
 
@@ -280,7 +295,14 @@ public sealed partial class ObjectProbes
                 var begin = _memory.Pointer(team + _layout["TEAM_PLAYERS_BEGIN"]);
                 var end = _memory.Pointer(team + _layout["TEAM_PLAYERS_END"]);
                 var sane = begin != 0 && end > begin && end - begin <= 0x40 * 200;
-                if (sane) playersRangeSane++;
+                if (sane)
+                {
+                    playersRangeSane++;
+                }
+                else
+                {
+                    vectorMissing++;
+                }
 
                 // 跨字段一致性：球员必须出现在自己球队的球员向量里（读前 200 个指针抽样）。
                 if (sane && ContainsPointer(begin, end, player.Address))

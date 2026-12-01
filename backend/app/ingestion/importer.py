@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable
 from uuid import uuid4
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,7 @@ from ..models import (
     PlayerInstance,
     PlayerSnapshot,
     PlayerStatistic,
+    RawDealRecord,
     SaveEvidence,
     SaveIdentity,
     Transfer,
@@ -86,6 +87,12 @@ class ImportOutcome:
     transfers_created: int = 0
     transfers_updated: int = 0
     transfers_skipped: int = 0
+    #: V4.3.6 Phase 4：逐层诊断计数（解析 / 身份匹配 / 去重 / 入库 / 展示）。
+    transfers_parsed: int = 0
+    transfers_identity_matched: int = 0
+    transfers_identity_unresolved: int = 0
+    transfers_deduplicated: int = 0
+    transfers_conflicts: int = 0
     statistics_created: int = 0
     statistics_updated: int = 0
     availability_created: int = 0
@@ -461,6 +468,8 @@ class ScanImporter:
             job.rejected_reason = None
             job.warnings_json = "[]"
             job.coverage_json = "{}"
+            job.transfer_read_status = None
+            job.transfer_counts_json = "{}"
             job.player_count = 0
             job.transfer_count = 0
             job.received_at = utcnow()
@@ -783,6 +792,28 @@ class ScanImporter:
         job.transfer_count = outcome.transfers_created
         job.warnings_json = json.dumps(outcome.warnings, ensure_ascii=False)
         job.coverage_json = json.dumps(outcome.coverage, ensure_ascii=False)
+        job.transfer_read_status = payload.transfers_read_status
+        stored_transfers = self.session.scalar(
+            select(func.count()).select_from(Transfer).where(Transfer.fm_save_id == job.fm_save_id)
+        )
+        job.transfer_counts_json = json.dumps(
+            {
+                **payload.transfer_diagnostics,
+                "payload_transfers": len(payload.transfers),
+                "parsed_records": outcome.transfers_parsed,
+                "identity_matched": outcome.transfers_identity_matched,
+                "identity_unresolved": outcome.transfers_identity_unresolved,
+                "deduplicated": outcome.transfers_deduplicated,
+                "conflicts": outcome.transfers_conflicts,
+                "stored": outcome.transfers_created,
+                "displayed": stored_transfers or 0,
+                "transfers_created": outcome.transfers_created,
+                "transfers_updated": outcome.transfers_updated,
+                "transfers_skipped": outcome.transfers_skipped,
+                "pending_transfers_created": outcome.pending_transfers_created,
+            },
+            ensure_ascii=False,
+        )
         label = f"扫描 {payload.scan.scan_id}"
         self.session.add(
             ImportRow(
@@ -977,18 +1008,27 @@ class ScanImporter:
         if unknown:
             outcome.warnings.append(f"球员 {record.name} 含未知属性 {', '.join(unknown)}，已忽略")
         completeness = _completeness(record)
+        game_date, date_status, date_source, date_candidate = _game_date_fields(payload)
         snapshot = PlayerSnapshot(
             player_instance_id=instance.id,
             import_job_id=job.id,
             observed_at=observed_at,
-            game_date=payload.scan.game_date,
+            game_date=game_date,
+            game_date_status=date_status,
+            game_date_source=date_source,
+            game_date_candidate=date_candidate,
             imported_at=utcnow(),
-            age=_age(record, payload.scan.game_date),
+            age=_age(record, game_date),
             ca=record.ca,
             pa=record.pa,
             market_value=record.market_value,
             wage=record.wage,
             contract_end=record.contract_end,
+            contract_fields_json=(
+                json.dumps(record.contract.model_dump(), ensure_ascii=False)
+                if record.contract is not None
+                else None
+            ),
             club_id=club.id if club is not None else None,
             club_uid=record.club_uid,
             position=record.position,
@@ -1076,11 +1116,15 @@ class ScanImporter:
         parent = _club_by_name(clubs, ownership.parent_club_uid if ownership else None)
         loan = _club_by_name(clubs, ownership.loan_club_uid if ownership else None)
         target = _club_by_name(clubs, agreed.to_club_uid if agreed else None)
+        game_date, date_status, date_source, date_candidate = _game_date_fields(payload)
         row = PlayerAvailability(
             player_instance_id=instance.id,
             import_job_id=job.id,
             observed_at=observed_at,
-            game_date=payload.scan.game_date,
+            game_date=game_date,
+            game_date_status=date_status,
+            game_date_source=date_source,
+            game_date_candidate=date_candidate,
             listed=availability.listed if availability else None,
             loan_listed=availability.loan_listed if availability else None,
             not_for_sale=availability.not_for_sale if availability else None,
@@ -1193,7 +1237,13 @@ class ScanImporter:
             outcome.warnings.append(f"球员 {record.name} 存在多条已达成未生效交易，全部保留待核实")
         target = _club_by_name(clubs, agreed.to_club_uid)
         current = self.session.get(Club, instance.club_id) if instance.club_id else None
-        transfer_date = agreed.transfer_date or payload.scan.game_date or payload.scan.observed_at.date()
+        transfer_date = agreed.transfer_date
+        if transfer_date is None:
+            # 没有生效日期时不得用电脑日期或未验证的游戏日期补位：保留告警，不写入伪日期。
+            outcome.warnings.append(
+                f"球员 {record.name} 的已达成转会缺少生效日期，本次未写入交易（等待来源提供日期）。"
+            )
+            return
         self.session.add(
             Transfer(
                 fm_save_id=job.fm_save_id,
@@ -1357,11 +1407,27 @@ class ScanImporter:
     ) -> None:
         for index, raw in enumerate(payload.transfers, start=1):
             self._check_cancel(job, index)
+            raw_record = RawDealRecord(
+                fm_save_id=job.fm_save_id,
+                import_job_id=job.id,
+                scan_id=payload.scan.scan_id,
+                record_index=index,
+                raw_json=json.dumps(raw, ensure_ascii=False, default=str),
+                player_uid=_raw_uid(raw, "player", "player_uid", "player_id"),
+                from_club_uid=_raw_uid(raw, "from_club", "from_club_uid", "from_club_id"),
+                to_club_uid=_raw_uid(raw, "to_club", "to_club_uid", "to_club_id"),
+                status_raw=_raw_uid(raw, "status"),
+                read_status="RAW",
+            )
+            self.session.add(raw_record)
             try:
                 record = validate_transfer_row(raw)
             except RowValidationError as exc:
+                raw_record.read_status = "REJECTED"
                 self._reject(job, index, "transfer", exc, outcome, raw)
                 continue
+            raw_record.read_status = "PARSED"
+            outcome.transfers_parsed += 1
             existing = self.session.scalar(
                 select(Transfer).where(
                     Transfer.fm_save_id == job.fm_save_id,
@@ -1370,6 +1436,25 @@ class ScanImporter:
             )
             effective_fee = _effective_fee(record)
             if existing is not None:
+                outcome.transfers_deduplicated += 1
+                # 多来源冲突必须显式报告：同一交易 ID 的日期/金额不一致时保留既有值，
+                # 不用新来源覆盖旧来源（更不能把低可信度数据当高可信度）。
+                conflicts = []
+                if record.status == existing.status:
+                    if existing.transfer_date != record.transfer_date:
+                        conflicts.append(
+                            f"日期 {existing.transfer_date} → {record.transfer_date}"
+                        )
+                    if (existing.effective_fee or 0) != (effective_fee or 0):
+                        conflicts.append(
+                            f"成交金额 {existing.effective_fee} → {effective_fee}"
+                        )
+                if conflicts:
+                    outcome.transfers_conflicts += 1
+                    outcome.warnings.append(
+                        f"转会 {record.record_id} 与既有记录不一致（{'；'.join(conflicts)}）："
+                        + "已保留既有值，未覆盖。"
+                    )
                 if existing.status in {"pending", "future", "unknown"} and record.status != existing.status:
                     previous_status = existing.status
                     existing.status = record.status
@@ -1403,6 +1488,10 @@ class ScanImporter:
                         )
                     )
                     instance_id = instance.id if instance is not None else None
+            if instance_id is not None:
+                outcome.transfers_identity_matched += 1
+            else:
+                outcome.transfers_identity_unresolved += 1
             transfer = Transfer(
                 fm_save_id=job.fm_save_id,
                 import_job_id=job.id,
@@ -1560,6 +1649,42 @@ def _field_ratio(rows: list[dict[str, object]], fields: tuple[str, ...]) -> floa
             if value is not None and value != "":
                 present += 1
     return present / total if total else 0.0
+
+
+def _raw_uid(raw: dict, *keys: str) -> str | None:
+    """从原始记录中取一个可审计的标识；空值不写入，避免把缺失当成 0。"""
+    for key in keys:
+        value = raw.get(key)
+        if value is None or value == "":
+            continue
+        text = str(value).strip()
+        if text:
+            return text[:64]
+    return None
+
+
+def _game_date_fields(payload: ScanPayload) -> tuple[date | None, str | None, str | None, date | None]:
+    """Resolve one scan's game date into (trusted date, status, source, unverified candidate).
+
+    只有 ``game_date_status`` 为空（旧来源自行声明可信）或等于 ``verified`` 时，``game_date`` 才能落库；
+    其余状态一律只保留候选日期，绝不用赛程日期或系统日期冒充游戏世界日期。
+    """
+    scan = payload.scan
+    status = scan.game_date_status
+    trusted = scan.trusted_game_date
+    if trusted is not None:
+        source = (scan.game_date_source or "").strip() or "protocol_game_date"
+        return trusted, status or "verified", source, None
+
+    candidate_date: date | None = None
+    candidate_source: str | None = None
+    for candidate in scan.game_date_candidates:
+        if candidate.date_value is not None:
+            candidate_date = candidate.date_value
+            candidate_source = candidate.source
+            break
+
+    return None, status, candidate_source or status, candidate_date
 
 
 def _completeness(record: PlayerRecord) -> float:

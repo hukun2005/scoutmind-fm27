@@ -1,0 +1,301 @@
+"""V4.4.4 AI 交易方案优化与决策反馈。
+
+* 生成多种结构（永久、分期、固定+奖金、租借+买断、租借+强制买断）；
+* 每种结构分别展示首付款、确定未来支出、条件性支出、潜在费用与工资成本；
+* 方案接受概率**不**伪装成真实概率，只给出定性难度与历史支持程度；
+* 决策反馈写入 ``DecisionRecord``，AI 预测不会回流成真实交易样本。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import DecisionRecord, PlayerInstance, Transfer, TransferProposal, PlayerSnapshot
+from . import budget_affordability, club_profiles, market_knowledge
+
+ALGORITHM_VERSION = "v4.4.4"
+
+STRUCTURE_PERMANENT = "PERMANENT"
+STRUCTURE_INSTALLMENTS = "INSTALLMENTS"
+STRUCTURE_FEE_PLUS_ADDONS = "FEE_PLUS_ADDONS"
+STRUCTURE_LOAN_WITH_OPTION = "LOAN_WITH_OPTION"
+STRUCTURE_LOAN_WITH_OBLIGATION = "LOAN_WITH_OBLIGATION"
+
+STRUCTURE_LABELS = {
+    STRUCTURE_PERMANENT: "普通永久转会",
+    STRUCTURE_INSTALLMENTS: "分期付款",
+    STRUCTURE_FEE_PLUS_ADDONS: "固定费用 + 附加奖金",
+    STRUCTURE_LOAN_WITH_OPTION: "租借 + 买断选项",
+    STRUCTURE_LOAN_WITH_OBLIGATION: "租借 + 强制买断",
+}
+
+
+def _dedupe_key(save_id: int, instance_id: int, structure: str, fee: float | None) -> str:
+    payload = f"{save_id}|{instance_id}|{structure}|{'' if fee is None else round(fee, 2)}|{ALGORITHM_VERSION}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:40]
+
+
+def _player_fee_basis(session: Session, save_id: int, instance: PlayerInstance) -> dict[str, Any]:
+    snapshot = session.get(PlayerSnapshot, instance.latest_snapshot_id) if instance.latest_snapshot_id else None
+    group = None
+    if snapshot is not None:
+        from ..ingestion.attributes import position_group
+
+        group = position_group(snapshot.position or instance.position)
+    baseline = market_knowledge.market_baseline(session, save_id, {"position_group": group})
+    if baseline.get("sample_size", 0) >= 8 and baseline.get("median") is not None:
+        return {
+            "fee": float(baseline["median"]),
+            "currency": baseline.get("currency"),
+            "basis": "market_knowledge",
+            "sample": baseline["sample_size"],
+            "confidence": baseline.get("confidence", "low"),
+        }
+    value = snapshot.market_value if snapshot is not None else None
+    if value is not None:
+        return {
+            "fee": float(value),
+            "currency": "EUR",
+            "basis": "market_value",
+            "sample": 0,
+            "confidence": "ESTIMATED",
+        }
+    return {"fee": None, "currency": None, "basis": "unknown", "sample": 0, "confidence": "UNKNOWN"}
+
+
+def _structures(fee: float | None) -> list[dict[str, Any]]:
+    if fee is None:
+        return []
+    return [
+        {
+            "structure": STRUCTURE_PERMANENT,
+            "fixed_fee": fee,
+            "upfront_fee": fee,
+            "installments_total": None,
+            "conditional_amount": None,
+            "potential_amount": None,
+        },
+        {
+            "structure": STRUCTURE_INSTALLMENTS,
+            "fixed_fee": fee,
+            "upfront_fee": round(fee * 0.5, 2),
+            "installments_total": round(fee * 0.5, 2),
+            "conditional_amount": None,
+            "potential_amount": None,
+        },
+        {
+            "structure": STRUCTURE_FEE_PLUS_ADDONS,
+            "fixed_fee": round(fee * 0.9, 2),
+            "upfront_fee": round(fee * 0.9, 2),
+            "installments_total": None,
+            "conditional_amount": round(fee * 0.15, 2),
+            "potential_amount": None,
+        },
+        {
+            "structure": STRUCTURE_LOAN_WITH_OPTION,
+            "fixed_fee": None,
+            "upfront_fee": round(fee * 0.1, 2),
+            "installments_total": None,
+            "conditional_amount": None,
+            "potential_amount": fee,
+        },
+        {
+            "structure": STRUCTURE_LOAN_WITH_OBLIGATION,
+            "fixed_fee": round(fee * 0.9, 2),
+            "upfront_fee": round(fee * 0.1, 2),
+            "installments_total": round(fee * 0.9, 2),
+            "conditional_amount": None,
+            "potential_amount": None,
+        },
+    ]
+
+
+def generate_proposals(
+    session: Session,
+    save_id: int,
+    instance_id: int,
+    *,
+    budget: float | None = None,
+    currency: str = "EUR",
+    persist: bool = True,
+) -> dict[str, Any]:
+    instance = session.get(PlayerInstance, instance_id)
+    if instance is None or instance.fm_save_id != save_id:
+        raise ValueError(f"player instance {instance_id} not in save {save_id}")
+
+    basis = _player_fee_basis(session, save_id, instance)
+    snapshot = None
+    if budget is not None:
+        snapshot = budget_affordability.record_budget_snapshot(
+            session, save_id, total_budget=budget, currency=currency
+        )
+    else:
+        snapshot = budget_affordability.latest_budget(session, save_id)
+
+    profile = club_profiles.get_profile(session, save_id, instance.club_id) if instance.club_id else {}
+    proposals: list[dict[str, Any]] = []
+    for structure in _structures(basis["fee"]):
+        affordability = budget_affordability.assess_affordability(
+            session,
+            save_id,
+            fixed_fee=structure["fixed_fee"],
+            currency=basis["currency"] or currency,
+            upfront_fee=structure["upfront_fee"],
+            installments_total=structure["installments_total"],
+            conditional_amount=structure["conditional_amount"],
+            potential_amount=structure["potential_amount"],
+            snapshot=snapshot,
+        )
+        evidence_support = "NONE"
+        seller_sample = (profile or {}).get("seller_profile", {}).get("deals") if profile else 0
+        if seller_sample:
+            evidence_support = "HIGH" if seller_sample >= 20 else "MEDIUM" if seller_sample >= 8 else "LOW"
+        difficulty = (
+            "UNKNOWN"
+            if affordability["status"] in {budget_affordability.UNKNOWN_BUDGET, budget_affordability.UNKNOWN_CURRENCY}
+            else "HIGH"
+            if affordability["status"] == budget_affordability.OVER_BUDGET
+            else "MEDIUM"
+            if evidence_support == "NONE"
+            else "LOW"
+        )
+        risks: list[str] = []
+        if affordability["status"] == budget_affordability.OVER_BUDGET:
+            risks.append(f"超出预算 {affordability.get('over_by')}")
+        if structure["conditional_amount"]:
+            risks.append("附加奖金为条件性支出，未触发前不计入确定成本")
+        if structure["potential_amount"]:
+            risks.append("买断费用为潜在支出，是否执行取决于租借表现或约定条件")
+        if basis["basis"] == "market_value":
+            risks.append("基准来自球员身价，不是历史成交价")
+        if evidence_support == "NONE":
+            risks.append("目标俱乐部缺少已验证交易样本，方案只能算推断")
+        proposal = {
+            "structure_type": structure["structure"],
+            "structure_label": STRUCTURE_LABELS[structure["structure"]],
+            "fixed_fee": structure["fixed_fee"],
+            "upfront_fee": structure["upfront_fee"],
+            "installments_total": structure["installments_total"],
+            "conditional_amount": structure["conditional_amount"],
+            "potential_amount": structure["potential_amount"],
+            "currency": basis["currency"],
+            "budget_pressure": affordability["pressure"],
+            "affordability": affordability,
+            "evidence_support": evidence_support,
+            "negotiation_difficulty": difficulty,
+            "confidence": "DERIVED" if basis["basis"] == "market_knowledge" else "INFERRED",
+            "risks": risks,
+            "basis": basis,
+        }
+        proposals.append(proposal)
+
+        if persist:
+            key = _dedupe_key(save_id, instance_id, structure["structure"], basis["fee"])
+            row = session.scalar(
+                select(TransferProposal).where(
+                    TransferProposal.fm_save_id == save_id,
+                    TransferProposal.dedupe_key == key,
+                )
+            )
+            if row is None:
+                row = TransferProposal(
+                    fm_save_id=save_id,
+                    player_instance_id=instance_id,
+                    structure_type=structure["structure"],
+                    dedupe_key=key,
+                )
+                session.add(row)
+            row.target_club_id = instance.club_id
+            row.upfront_fee = structure["upfront_fee"]
+            row.fixed_fee = structure["fixed_fee"]
+            row.installments_total = structure["installments_total"]
+            row.future_certain_amount = (
+                (structure["upfront_fee"] or 0) + (structure["installments_total"] or 0)
+                if structure["upfront_fee"] is not None or structure["installments_total"] is not None
+                else None
+            )
+            row.conditional_amount = structure["conditional_amount"]
+            row.potential_amount = structure["potential_amount"]
+            row.currency = basis["currency"]
+            row.budget_pressure = affordability["pressure"]
+            row.evidence_support = evidence_support
+            row.negotiation_difficulty = difficulty
+            row.confidence = proposal["confidence"]
+            row.risks_json = json.dumps(risks, ensure_ascii=False)
+            row.basis_json = json.dumps(basis, ensure_ascii=False, sort_keys=True)
+    if persist:
+        session.commit()
+
+    return {
+        "save_id": save_id,
+        "player_instance_id": instance_id,
+        "club_id": instance.club_id,
+        "fee_basis": basis,
+        "budget": (
+            {
+                "total": snapshot.total_budget,
+                "currency": snapshot.currency,
+                "available": snapshot.available_total,
+                "is_user_input": snapshot.is_user_input,
+            }
+            if snapshot
+            else None
+        ),
+        "proposals": proposals,
+        "algorithm_version": ALGORITHM_VERSION,
+        "note": "方案接受概率不提供数值；难度是基于历史证据的定性判断，不构成成交承诺。",
+    }
+
+
+def record_decision_feedback(
+    session: Session,
+    save_id: int,
+    *,
+    instance_id: int,
+    structure_type: str,
+    adopted: bool,
+    outcome: str | None = None,
+    actual_fee: float | None = None,
+    actual_terms: dict[str, Any] | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    """记录 AI 建议 → 用户是否采纳 → 真实结果；未确认的结果保持 NULL。"""
+    if session.get(PlayerInstance, instance_id) is None:
+        raise ValueError(f"player instance {instance_id} not found")
+    dedupe = hashlib.sha256(
+        f"{save_id}|{instance_id}|{structure_type}|feedback".encode("utf-8")
+    ).hexdigest()[:40]
+    record = session.scalar(select(DecisionRecord).where(DecisionRecord.dedupe_key == dedupe))
+    if record is None:
+        record = DecisionRecord(
+            fm_save_id=save_id,
+            kind="transfer_proposal",
+            subject_type="player",
+            subject_id=instance_id,
+            direction="buy",
+            action=structure_type,
+            dedupe_key=dedupe,
+            source="proposal_optimizer",
+        )
+        session.add(record)
+    record.status = "adopted" if adopted else "rejected"
+    record.outcome = outcome  # 仅写真实结果；None 表示尚未确认
+    record.outcome_amount = actual_fee
+    record.recommendation_json = json.dumps(
+        {"structure_type": structure_type, "actual_terms": actual_terms or {}, "note": note},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    session.commit()
+    return {
+        "decision_id": record.id,
+        "status": record.status,
+        "outcome": record.outcome,
+        "outcome_amount": record.outcome_amount,
+        "note": "AI 预测不会回流为真实交易样本；只有用户确认的结果才进入评估。",
+    }

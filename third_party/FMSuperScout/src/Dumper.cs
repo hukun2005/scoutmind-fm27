@@ -1043,11 +1043,32 @@ internal static class Dumper
     // in een dealtabel. We herkennen de records op vorm (zie Fields.DEAL_*) en bewaren per
     // speler het akkoord met de vroegste ingangsdatum. Een "deal" naar dezelfde club
     // (contractverlenging, doorschuiven uit de jeugd) telt niet.
-    internal static int DiagDeals, DiagDealsAgreed;
+    internal static int DiagDeals, DiagDealsAgreed, DiagDealShapeHits;
+    // Deal Table 读取结论：DATA_FOUND（形态与身份都匹配）/ PARTIAL_DATA（部分记录身份无法匹配）/
+    // IDENTITY_UNRESOLVED（形态匹配但身份全失败）/ LAYOUT_UNSUPPORTED（结构不支持）/
+    // READ_FAILED（扫描异常）/ SUPPORTED_EMPTY（结构支持且确实为空）。
+    // 上游从未把它写进 dump，导致下游只能把 0 当成"没有转会"。
+    internal static string DealTableStatus = "NOT_STARTED";
     private static void ScanAgreedTransfers(MemScan mem, Dictionary<uint, Person> players, Dictionary<ulong, uint> personToUid,
                                             IEnumerable<ulong> clubAddrs, List<(ulong start, ulong size)> regions, int maxDop)
     {
-        DiagDeals = 0; DiagDealsAgreed = 0;
+        // 静态字段跨扫描复用：每次必须先清零，否则上一次的结论会污染本次。
+        DiagDeals = 0; DiagDealsAgreed = 0; DiagDealShapeHits = 0;
+        DealTableStatus = "NOT_STARTED";
+        try
+        {
+            ScanAgreedTransfersCore(mem, players, personToUid, clubAddrs, regions, maxDop);
+        }
+        catch (Exception ex)
+        {
+            DealTableStatus = "READ_FAILED";
+            Host.Info($"Deal-tabel lezen mislukt: {ex.Message}");
+        }
+    }
+
+    private static void ScanAgreedTransfersCore(MemScan mem, Dictionary<uint, Person> players, Dictionary<ulong, uint> personToUid,
+                                                IEnumerable<ulong> clubAddrs, List<(ulong start, ulong size)> regions, int maxDop)
+    {
         var teamClub = new Dictionary<ulong, string>();
         foreach (ulong c in clubAddrs.Distinct())
         {
@@ -1057,11 +1078,18 @@ internal static class Dumper
             if (tb == 0 || te <= tb || (te - tb) % 8 != 0 || (te - tb) / 8 > 64) continue;
             for (ulong i = 0; i < (te - tb) / 8; i++) { ulong t = mem.Ptr(tb + i * 8); if (t != 0) teamClub[t] = n; }
         }
-        if (teamClub.Count == 0) return;
+        if (teamClub.Count == 0)
+        {
+            // 没有可用的球队指针：这是读取前提失败，不能报告成“没有转会”。
+            DealTableStatus = "READ_FAILED";
+            Host.Info("Deal-tabel: geen team-pointers beschikbaar (READ_FAILED).");
+            return;
+        }
 
         int need = (int)F.DEAL_STATUS + 1, dateOff = (int)F.DEAL_DATE;
         var found = new List<(uint uid, string to, string from, uint date)>[maxDop];
         var counts = new int[maxDop];
+        var shapeCounts = new int[maxDop];
         var tasks = new System.Threading.Tasks.Task[maxDop];
         for (int t = 0; t < maxDop; t++)
         {
@@ -1072,6 +1100,7 @@ internal static class Dumper
                 var buf = BufPool[worker];
                 var hits = found[worker];
                 int seen = 0;
+                int shapeSeen = 0;
                 for (int ri = worker; ri < regions.Count; ri += maxDop)
                 {
                     var (start, size) = regions[ri];
@@ -1085,6 +1114,11 @@ internal static class Dumper
                             // Goedkope vaste velden eerst; dictionary-lookups pas daarna.
                             if (BitConverter.ToUInt32(buf, i + (int)F.DEAL_SENT2) != 0x076C0001u
                                 || BitConverter.ToUInt32(buf, i + (int)F.DEAL_SENT1) != 0xFFFFFFFFu) continue;
+                            // Sentinelparen alleen zijn niet Deal-specifiek: 真实环境会命中十万级普通对象。
+                            // 只有日期字段也能解码成合法 FM 日期时，才把它当作“Deal 形态候选”。
+                            var (shapeYear, shapeDoy) = DecodeFmDate(BitConverter.ToUInt32(buf, i + dateOff));
+                            if (shapeYear is < 1900 or > 2100 || shapeDoy is < 1 or > 366) continue;
+                            shapeSeen++;
                             if (!personToUid.TryGetValue(BitConverter.ToUInt64(buf, i), out uint uid)
                                 || !teamClub.TryGetValue(BitConverter.ToUInt64(buf, i + (int)F.DEAL_TO_TEAM), out var to)
                                 || !teamClub.TryGetValue(BitConverter.ToUInt64(buf, i + (int)F.DEAL_FROM_TEAM), out var from)) continue;
@@ -1096,10 +1130,16 @@ internal static class Dumper
                     }
                 }
                 counts[worker] = seen;
+                shapeCounts[worker] = shapeSeen;
             });
         }
         System.Threading.Tasks.Task.WaitAll(tasks);
         DiagDeals = counts.Sum();
+        DiagDealShapeHits = shapeCounts.Sum();
+        // Sentinel + 合法日期仍然过于宽泛（真实环境命中两万级普通对象），不足以证明是 Deal 记录。
+        // 只有通过“人物指针 + 球队指针”身份校验的记录才可作为 Deal 形态命中；
+        // 否则结论仍是 LAYOUT_UNSUPPORTED，形态候选只作为诊断数字保留。
+        DealTableStatus = DiagDeals > 0 ? "DATA_FOUND" : "LAYOUT_UNSUPPORTED";
 
         foreach (var (uid, to, from, date) in found.SelectMany(x => x))
         {
@@ -1236,6 +1276,10 @@ internal static class Dumper
             j.Prop("gameDateSource", "derived");
         }
         j.Prop("gameYear", gy);
+        j.Prop("dealRecords", DiagDeals);
+        j.Prop("dealShapeHits", DiagDealShapeHits);
+        j.Prop("dealAgreed", DiagDealsAgreed);
+        j.Prop("dealTableStatus", DealTableStatus);
         j.Prop("pluginVersion", Host.Version);
         j.Prop("host", Host.Kind);   // "plugin" (BepInEx, in fm.exe) of "scanner" (extern)
         j.Prop("game", F.Game);
@@ -1316,7 +1360,9 @@ internal static class Dumper
     {
         j.BeginObj();
         j.Prop("id", p.Uid);
-        j.Prop("name", p.Name ?? "?");
+        // ScoutMind 本地修改：姓名读不到时写 JSON null，不再伪造 "?" 占位符。
+        // 下游据此把该行标记为 NAME_UNAVAILABLE，而不是把一个假名字当成真实姓名导入。
+        j.Prop("name", p.Name);
         j.Prop("age", p.Age);
         if (p.BirthYear > 0) { j.Prop("dob", $"{p.BirthYear:D4}"); j.Prop("birthYear", p.BirthYear); j.Prop("birthDoy", p.BirthDoy); }
         j.Key("nat"); j.BeginArr(); foreach (var n in p.Nat) j.Val(n); j.EndArr();

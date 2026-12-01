@@ -160,12 +160,29 @@ public sealed class WinMemoryEnvironment : IProbeEnvironment
     public IObjectLocator CreateLocator(IMemorySource memory) => new HeapObjectLocator((WinMemorySource)memory);
 }
 
+/// <summary>定位结果：通过身份字段校验的球员样本，以及候选/跳过计数。</summary>
+/// <param name="Players">样本。</param>
+/// <param name="Candidates">扫描到的同类候选总数。</param>
+/// <param name="Skipped">因没有任何身份字段而被跳过的候选数。</param>
+public sealed record PlayerLocateSample(IReadOnlyList<LocatedObject> Players, int Candidates, int Skipped);
+
+/// <summary>可做身份字段校验的定位器（真实扫描器实现；测试替身可以不实现）。</summary>
+public interface IValidatedPlayerLocator
+{
+    /// <summary>只返回带身份字段的球员记录。</summary>
+    /// <param name="layout">布局。</param>
+    /// <param name="max">最多返回数量。</param>
+    /// <param name="budget">时间预算。</param>
+    /// <returns>样本与计数。</returns>
+    PlayerLocateSample FindPlayersValidated(ScoutMind.FMReader.Layouts.ILayout layout, int max, TimeSpan budget);
+}
+
 /// <summary>
 /// 有界对象定位：按上游的分类器在堆里找对象，只收集少量样本，并且有时间预算。
 ///
 /// 这里只做"定位 + 分类"，不做字段解读——字段正确性由 <see cref="ObjectProbes"/> 判断。
 /// </summary>
-public sealed class HeapObjectLocator : IObjectLocator
+public sealed class HeapObjectLocator : IObjectLocator, IValidatedPlayerLocator
 {
     private readonly WinMemorySource _memory;
 
@@ -180,11 +197,65 @@ public sealed class HeapObjectLocator : IObjectLocator
     public IReadOnlyList<LocatedObject> FindPlayers(ScoutMind.FMReader.Layouts.ILayout layout, int max, TimeSpan budget) =>
         ScanFor(ObjKind.Player, max, budget);
 
+    /// <summary>
+    /// 跨内存区域取样：每个区域最多取 <paramref name="perRegion"/> 个对象，避免"地址最靠前的
+    /// 一个分配区"垄断样本。匿名/未加载记录集中在低地址区，固定取前 N 个会产生采样偏差。
+    /// </summary>
+    /// <param name="layout">布局。</param>
+    /// <param name="perRegion">每个区域最多取样数。</param>
+    /// <param name="maxTotal">总上限（防止区域很多时无限增长）。</param>
+    /// <param name="budget">时间预算。</param>
+    /// <returns>多样化样本。</returns>
+    public IReadOnlyList<LocatedObject> FindPlayersDiverse(ScoutMind.FMReader.Layouts.ILayout layout, int perRegion, int maxTotal, TimeSpan budget) =>
+        ScanFor(ObjKind.Player, Math.Max(1, maxTotal), budget, Math.Max(1, perRegion));
+
+    /// <summary>
+    /// 只收集"带身份字段"的球员记录：姓名槽或合同槽至少一个指向可读对象。
+    ///
+    /// 同一个 dynamic-offset（0x288）会命中多个人物类；地址最靠前的一批记录没有姓名也没有合同，
+    /// 固定取前 N 个会让姓名/合同探测恒为 0。这里按结构字段做接受判定，并统计被跳过的候选，
+    /// 让"采样偏差"变成可解释的诊断数字，而不是静默过滤。
+    /// </summary>
+    /// <param name="layout">布局。</param>
+    /// <param name="max">最多返回数量。</param>
+    /// <param name="budget">时间预算。</param>
+    /// <returns>样本与被跳过的候选数量。</returns>
+    public PlayerLocateSample FindPlayersValidated(ScoutMind.FMReader.Layouts.ILayout layout, int max, TimeSpan budget)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        var candidates = 0;
+        var skipped = 0;
+        var players = ScanFor(
+            ObjKind.Player,
+            max,
+            budget,
+            accept: player =>
+            {
+                candidates++;
+                if (HasIdentityField(player, layout))
+                {
+                    return true;
+                }
+
+                skipped++;
+                return false;
+            });
+        return new PlayerLocateSample(players, candidates, skipped);
+    }
+
+    private bool HasIdentityField(LocatedObject player, ScoutMind.FMReader.Layouts.ILayout layout) =>
+        ScoutMind.FMReader.Probes.PlayerIdentityFields.HasReadableIdentityField(_memory, player, layout);
+
     /// <inheritdoc />
     public IReadOnlyList<LocatedObject> FindClubs(ScoutMind.FMReader.Layouts.ILayout layout, int max, TimeSpan budget) =>
         ScanFor(ObjKind.Club, max, budget);
 
-    private List<LocatedObject> ScanFor(ObjKind kind, int max, TimeSpan budget)
+    private List<LocatedObject> ScanFor(
+        ObjKind kind,
+        int max,
+        TimeSpan budget,
+        int perRegionLimit = 0,
+        Func<LocatedObject, bool>? accept = null)
     {
         var found = new List<LocatedObject>(max);
         var scan = _memory.Scan;
@@ -200,11 +271,17 @@ public sealed class HeapObjectLocator : IObjectLocator
             }
 
             ulong scanned = 0;
+            var regionHits = 0;
             while (scanned < size)
             {
                 if (DateTime.UtcNow > deadline || found.Count >= max)
                 {
                     return found;
+                }
+
+                if (perRegionLimit > 0 && regionHits >= perRegionLimit)
+                {
+                    break;
                 }
 
                 var want = (int)Math.Min((ulong)buffer.Length, size - scanned);
@@ -230,7 +307,15 @@ public sealed class HeapObjectLocator : IObjectLocator
                         continue;
                     }
 
-                    found.Add(new LocatedObject(address, cls.BlockOff, cls.PersonOff, cls.DbOff));
+                    var located = new LocatedObject(address, cls.BlockOff, cls.PersonOff, cls.DbOff);
+                    if (accept is not null && !accept(located))
+                    {
+                        offset += 0x10;
+                        continue;
+                    }
+
+                    found.Add(located);
+                    regionHits++;
                     if (found.Count >= max)
                     {
                         return found;

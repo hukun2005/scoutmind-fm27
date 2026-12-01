@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import IdentityConflict, IdentityMatch, Player, PlayerInstance
+from ..localization import resolve_player_name_info
 from ..utils import normalize_name, utcnow
 from .protocol import PlayerRecord
 
@@ -35,6 +36,38 @@ def _new_player(record: PlayerRecord) -> Player:
         birth_date=record.birth_date,
         nationality=record.nationality,
     )
+
+
+def _contains_cjk(value: str) -> bool:
+    return any("\u3400" <= ch <= "\u9fff" for ch in value)
+
+
+def _refresh_player_name(player: Player, record: PlayerRecord) -> None:
+    """把姓名作为可更新展示属性落库；身份仍以 UID 为准，姓名变化不改写 full_name。
+
+    中文名只能来自游戏自身数据：离线官方词典，或读取器直接读到的游戏内中文姓名。
+    没有可靠中文名时保留 NULL 并记录状态，绝不生成翻译。
+    """
+    info = resolve_player_name_info(record.name)
+    zh = info["name_zh"]
+    source = record.name_source
+    status = record.name_status
+    if not zh and (status == "VERIFIED_CHINESE_NAME" or _contains_cjk(record.name)):
+        zh = record.name
+        source = source or "game_memory_name"
+
+    if zh:
+        if not player.name_zh:
+            player.name_zh = zh
+        player.name_status = "VERIFIED_CHINESE_NAME"
+        if not player.name_source:
+            player.name_source = info["name_source"] or source
+        return
+
+    if not player.name_status:
+        player.name_status = status or "VERIFIED_ORIGINAL_NAME"
+    if not player.name_source:
+        player.name_source = source or "game_memory_name"
 
 
 def _record_match(session: Session, save_id: int, player: Player, strategy: str, confidence: float, **evidence: object) -> None:
@@ -99,6 +132,7 @@ def resolve_player_instance(
     lookup: NameBirthLookup | None = None,
 ) -> ResolvedInstance:
     resolved = _resolve_player_instance(session, save_id, record, warnings, lookup)
+    _refresh_player_name(resolved.instance.player, record)
     if lookup is not None:
         lookup.remember(resolved.instance.player)
     return resolved

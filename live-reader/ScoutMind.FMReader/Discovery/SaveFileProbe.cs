@@ -68,6 +68,7 @@ public sealed class SaveFileLocator : ISaveFileProbe
                 snapshots.AddRange(Directory
                     .EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly)
                     .Where(path => SaveExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+                    .Where(path => !IsRollingBackup(path))
                     .Select(path => Describe(path, includeContentHash, _options))
                     .Where(snapshot => snapshot is not null)
                     .Select(snapshot => snapshot!));
@@ -108,6 +109,19 @@ public sealed class SaveFileLocator : ISaveFileProbe
         return FolderNames
             .Select(folder => Path.Combine(documents, "Sports Interactive", folder, "games"))
             .ToArray();
+    }
+
+    /// <summary>
+    /// FM 的滚动备份（例如 <c>last save overwrite backup.fm</c>）不是可加载的当前存档。
+    /// 把它排除在候选之外，避免它让“唯一存档”永远无法成立；文件锁仍只作辅助信号。
+    /// </summary>
+    /// <param name="path">候选文件路径。</param>
+    /// <returns>是滚动备份时返回 <c>true</c>。</returns>
+    public static bool IsRollingBackup(string path)
+    {
+        var name = Path.GetFileName(path);
+        return name.Contains("backup", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>只读描述一个存档文件；文件不存在或不可读时返回 <c>null</c>。</summary>

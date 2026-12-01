@@ -163,14 +163,12 @@ public sealed class FmSaveIdentityDiagnostics
 
         if (verify)
         {
-            if (explicitSelection)
-            {
-                diagnostics.Add(
-                    "--verify 被拒绝：显式 --save-file 只能证明该文件自身的身份，不能证明它是当前加载存档（CURRENT_SAVE_UNCONFIRMED）。");
-            }
-            else if (resolution.CurrentSaveConfirmed
-                     && (resolution.Status is SaveIdentityStatus.Candidate or SaveIdentityStatus.Conflict)
-                     && resolution.Kind == SaveIdentityKind.SaveFile)
+            // 显式 --save-file + --verify 是“用户确认一次”的入口：文件锁只是辅助信号，
+            // 用户主动指定的稳定文件身份可以由用户确认，不必依赖游戏持有独占锁。
+            var canConfirm = resolution.Kind == SaveIdentityKind.SaveFile
+                             && resolution.Status is SaveIdentityStatus.Candidate or SaveIdentityStatus.Conflict
+                             && (resolution.CurrentSaveConfirmed || explicitSelection);
+            if (canConfirm)
             {
                 // 显式 --verify 表示用户确认「就是这份存档」：candidate 与 conflict 都允许确认，
                 // 后者等价于用户主动切换确认到新存档（旧存档不再被视为当前存档）。
@@ -181,7 +179,10 @@ public sealed class FmSaveIdentityDiagnostics
                 verifyApplied = resolution.Status == SaveIdentityStatus.Verified;
                 if (verifyApplied)
                 {
-                    diagnostics.Add($"已确认当前存档（generation {generation}）。");
+                    diagnostics.Add(
+                        explicitSelection
+                            ? $"已按用户指定的存档文件确认当前存档（generation {generation}）；文件锁不是确认条件。"
+                            : $"已确认当前存档（generation {generation}）。");
                 }
 
                 if (verifyApplied && previousStatus == SaveIdentityStatus.Conflict)

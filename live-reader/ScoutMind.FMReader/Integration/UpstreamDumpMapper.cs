@@ -18,6 +18,12 @@ public sealed class MappingDiagnostics
     /// <summary>无法解析的合同日期个数。</summary>
     public int InvalidContractDates { get; set; }
 
+    /// <summary>成功读到合同到期日的球员数。</summary>
+    public int ContractEndRead { get; set; }
+
+    /// <summary>成功读到工资的球员数。</summary>
+    public int WageRead { get; set; }
+
     /// <summary>无法解析出生日期的球员数。</summary>
     public int InvalidBirthDates { get; set; }
 
@@ -35,6 +41,9 @@ public sealed class MappingDiagnostics
 
     /// <summary>上游完全没有 id 的球员数。</summary>
     public int MissingUidPlayers { get; set; }
+
+    /// <summary>上游姓名缺失或只是占位符（例如 <c>?</c>）的球员数。</summary>
+    public int MissingNames { get; set; }
 
     /// <summary>id 存在但不是合法身份的球员数。</summary>
     public int InvalidUidPlayers { get; set; }
@@ -161,7 +170,12 @@ public sealed partial class UpstreamDumpMapper
         }
 
         var gameDate = ReadString(meta, "gameDate");
+        var gameDateSource = ReadString(meta, "gameDateSource");
         var generated = ReadString(meta, "generated");
+        var dealRecords = ReadInt(meta, "dealRecords");
+        var dealShapeHits = ReadInt(meta, "dealShapeHits");
+        var dealAgreed = ReadInt(meta, "dealAgreed");
+        var dealTableStatus = ReadString(meta, "dealTableStatus");
         var rowIndex = 0;
         foreach (var player in players.EnumerateArray())
         {
@@ -188,8 +202,10 @@ public sealed partial class UpstreamDumpMapper
             }
         }
 
-        var coverage = BuildCoverage(players.GetArrayLength(), clubs.Count, diagnostics);
-        warnings.AddRange(BuildWarnings(meta, diagnostics, coverage, players.GetArrayLength()));
+        var coverage = BuildCoverage(playerNodes.Count, clubs.Count, diagnostics);
+        // 分母用实际输出的球员数：姓名缺失被跳过的行不应算进合同可读比例。
+        warnings.AddRange(BuildWarnings(meta, diagnostics, coverage, playerNodes.Count));
+        warnings.AddRange(BuildDateAndTransferWarnings(gameDate, gameDateSource, dealRecords, dealShapeHits, dealTableStatus));
 
         var payload = new JsonObject
         {
@@ -206,8 +222,25 @@ public sealed partial class UpstreamDumpMapper
             {
                 ["scan_id"] = scanId ?? StableScanId(game, generated, players.GetArrayLength()),
                 ["observed_at"] = NormalizeTimestamp(generated),
-                ["game_date"] = NormalizeDate(gameDate),
+                // 上游 gameDate 来自球队赛程（最近/下一场比赛日期）或系统日期回退，不是世界时钟。
+                // 依据任务书禁止把这类日期当游戏日期，这里只保留为未验证候选。
+                ["game_date"] = null,
+                ["game_date_status"] = GameDateStatus(gameDate, gameDateSource),
+                ["game_date_candidates"] = BuildGameDateCandidates(gameDate, gameDateSource),
                 ["user_club_uid"] = userClubUid,
+            },
+            ["transfers_read_status"] = TransferReadStatus(dealRecords, dealShapeHits, dealTableStatus),
+            ["transfer_diagnostics"] = new JsonObject
+            {
+                ["raw_deal_records"] = dealRecords,
+                // 形态命中数：在身份/球队过滤之前统计，用来区分“结构不支持”与“身份匹配失败”。
+                ["shape_hits"] = dealShapeHits,
+                ["identity_matched"] = dealRecords,
+                ["identity_unresolved"] = dealShapeHits is { } shape && dealRecords is { } matched
+                    ? Math.Max(0, shape - matched)
+                    : (int?)null,
+                ["agreed_deals"] = dealAgreed,
+                ["table_status"] = dealTableStatus,
             },
             ["coverage"] = ToJsonObject(coverage),
             ["warnings"] = new JsonArray(warnings.Select(static item => (JsonNode)JsonValue.Create(item)!).ToArray()),
@@ -231,6 +264,204 @@ public sealed partial class UpstreamDumpMapper
             unresolvedPlayers);
     }
 
+    /// <summary>
+    /// 游戏日期状态。上游 <c>gameDateSource=memory</c> 实际读的是球队赛程的比赛日期，
+    /// <c>derived</c> 是系统日期回退，两者都不是世界时钟，因此绝不写成可信游戏日期。
+    /// </summary>
+    public static string GameDateStatus(string? gameDate, string? source)
+    {
+        if (string.IsNullOrWhiteSpace(gameDate))
+        {
+            return "absent";
+        }
+
+        return source?.Trim().ToLowerInvariant() switch
+        {
+            "memory" => "unverified_schedule_reference",
+            "derived" => "unverified_derived_system_date",
+            _ => "unverified_unknown_source",
+        };
+    }
+
+    private static JsonArray BuildGameDateCandidates(string? gameDate, string? source)
+    {
+        var array = new JsonArray();
+        var normalized = NormalizeDate(gameDate);
+        if (normalized is null)
+        {
+            return array;
+        }
+
+        var sourceKey = source?.Trim().ToLowerInvariant() switch
+        {
+            "memory" => "team_schedule_match_date",
+            "derived" => "derived_system_date",
+            _ => "unknown_upstream_source",
+        };
+        var note = sourceKey switch
+        {
+            "team_schedule_match_date" => "上游从球队赛程对象读取的比赛日期，不是游戏世界时钟；仅作赛程参考。",
+            "derived_system_date" => "上游用系统月日拼出的回退日期，不是游戏世界时钟。",
+            _ => "上游未说明日期来源，不能当作游戏世界日期。",
+        };
+        array.Add(new JsonObject
+        {
+            ["date"] = normalized,
+            ["source"] = sourceKey,
+            ["verification"] = "unverified",
+            ["note"] = note,
+        });
+        return array;
+    }
+
+    /// <summary>
+    /// 姓名状态：来自游戏人物对象的姓名只要非空即视为已验证；含中日韩文字时标记为中文名。
+    /// 缺失时返回 <c>NAME_UNAVAILABLE</c>，绝不生成替代姓名。
+    /// </summary>
+    public static string NameStatus(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || IsNamePlaceholder(name))
+        {
+            return "NAME_UNAVAILABLE";
+        }
+
+        return ContainsCjk(name) ? "VERIFIED_CHINESE_NAME" : "VERIFIED_GAME_NAME";
+    }
+
+    /// <summary>上游历史版本会用 <c>?</c> 等占位符表示“读不到姓名”，不能当成真名。</summary>
+    private static bool IsNamePlaceholder(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return true;
+        }
+
+        var trimmed = name.Trim();
+        return trimmed is "?" or "-" or "—" or "unknown" or "Unknown" or "UNKNOWN";
+    }
+
+    /// <summary>是否含有中日韩统一表意文字。</summary>
+    private static bool ContainsCjk(string value)
+    {
+        foreach (var ch in value)
+        {
+            if (ch is >= '\u3400' and <= '\u9fff')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string TransferReadStatus(int? dealRecords, int? shapeHits, string? tableStatus)
+    {
+        var status = tableStatus?.Trim().ToUpperInvariant();
+        if (dealRecords is null)
+        {
+            // 没有记录计数时，只有上游明确给出的状态可用；其余一律 NOT_STARTED。
+            return status switch
+            {
+                "READ_FAILED" => "READ_FAILED",
+                "BLOCKED" => "BLOCKED",
+                "LAYOUT_UNSUPPORTED" => "LAYOUT_UNSUPPORTED",
+                "SUPPORTED_EMPTY" => "SUPPORTED_EMPTY",
+                _ => "NOT_STARTED",
+            };
+        }
+
+        if (dealRecords > 0)
+        {
+            return status switch
+            {
+                // Reader 已经确认部分记录身份无法匹配，必须原样上报，不能降级成完整数据。
+                "PARTIAL_DATA" => "PARTIAL_DATA",
+                "IDENTITY_UNRESOLVED" => "IDENTITY_UNRESOLVED",
+                _ => "DATA_FOUND",
+            };
+        }
+
+        // 形态命中 > 0 但身份匹配为 0：这是身份匹配失败，不是结构不支持。
+        if (shapeHits is > 0 || status is "IDENTITY_UNRESOLVED")
+        {
+            return "IDENTITY_UNRESOLVED";
+        }
+
+        return status switch
+        {
+            "SUPPORTED_EMPTY" => "SUPPORTED_EMPTY",
+            "LAYOUT_UNSUPPORTED" => "LAYOUT_UNSUPPORTED",
+            "READ_FAILED" => "READ_FAILED",
+            "BLOCKED" => "BLOCKED",
+            "PARTIAL_DATA" => "PARTIAL_DATA",
+            _ => "UNKNOWN",
+        };
+    }
+
+    private static IEnumerable<string> BuildDateAndTransferWarnings(
+        string? gameDate,
+        string? source,
+        int? dealRecords,
+        int? shapeHits,
+        string? tableStatus)
+    {
+        var warnings = new List<string>();
+        if (!string.IsNullOrWhiteSpace(gameDate))
+        {
+            warnings.Add(
+                $"上游 gameDate={NormalizeDate(gameDate) ?? gameDate}（来源 {source ?? "未知"}）不是经过验证的世界时钟："
+                + "已作为未验证候选保留，没有写入游戏日期。");
+        }
+
+        if (dealRecords is null)
+        {
+            warnings.Add("上游没有报告 Deal Table 读取结果：转会状态为 NOT_STARTED，不能当作 0 条。");
+        }
+        else if (dealRecords == 0)
+        {
+            var status = tableStatus?.Trim().ToUpperInvariant();
+            string message;
+            if (status == "SUPPORTED_EMPTY")
+            {
+                message = "Deal Table 结构受支持但本次确实没有记录（SUPPORTED_EMPTY）。";
+            }
+            else if (status == "READ_FAILED")
+            {
+                message = "Deal Table 扫描失败（READ_FAILED）：这是读取失败，不是转会数为 0。";
+            }
+            else if (status == "BLOCKED")
+            {
+                message = "Deal Table 读取被安全门拒绝（BLOCKED）：没有产生任何转会结论。";
+            }
+            else if (status == "IDENTITY_UNRESOLVED")
+            {
+                message = shapeHits is { } identityShape
+                    ? $"Deal Table 形态匹配到 {identityShape} 条记录，但身份/球队无法匹配（IDENTITY_UNRESOLVED）："
+                      + "这是身份映射问题，不是转会数为 0。"
+                    : "Deal Table 读取到记录形态，但身份无法匹配（IDENTITY_UNRESOLVED）：这是身份映射问题，不是转会数为 0。";
+            }
+            else if (shapeHits is > 0)
+            {
+                message =
+                    $"Deal Table 未匹配到可确认记录（LAYOUT_UNSUPPORTED）：另有 {shapeHits} 条哨兵/日期形态候选"
+                    + "未通过身份/球队校验，不作为 Deal 记录，也不推断为转会。";
+            }
+            else
+            {
+                message = "Deal Table 未匹配到任何记录（LAYOUT_UNSUPPORTED/UNKNOWN）：这是读取能力问题，不是转会数为 0。";
+            }
+            warnings.Add(message);
+        }
+        else if (shapeHits is { } shape && shape > dealRecords)
+        {
+            warnings.Add(
+                $"Deal Table 形态匹配 {shape} 条，其中 {dealRecords} 条身份匹配成功（PARTIAL_DATA）："
+                + "未匹配的记录保持未知，不做推断。");
+        }
+
+        return warnings;
+    }
+
     private JsonObject? MapPlayer(
         JsonElement player,
         int rowIndex,
@@ -240,24 +471,51 @@ public sealed partial class UpstreamDumpMapper
         string? userClubUid)
     {
         var name = ReadString(player, "name");
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(name) || IsNamePlaceholder(name))
         {
-            diagnostics.Notes.Add($"存在没有姓名的球员行（第 {rowIndex} 行），已跳过。");
+            // 逐行记录会产生数万条告警；只在汇总告警里报告数量。
+            diagnostics.MissingNames++;
             return null;
         }
 
         var identity = ReadIdentity(player);
+        var rawExpires = ReadString(player, "expires");
+        var contractEnd = NormalizeDate(rawExpires);
+        if (contractEnd is not null)
+        {
+            diagnostics.ContractEndRead++;
+        }
+        else if (rawExpires is not null)
+        {
+            diagnostics.InvalidContractDates++;
+        }
+
+        var rawWage = ReadInt(player, "wage");
+        var wage = rawWage is > 0 ? rawWage : null;
+        if (wage is not null)
+        {
+            diagnostics.WageRead++;
+        }
+
         var node = new JsonObject
         {
             ["name"] = name,
+            // 姓名来自游戏自身的人物对象（probe 已验证该字段可读），不是翻译或推断。
+            ["name_status"] = NameStatus(name),
+            ["name_source"] = "game_memory_name",
+            ["name_verified"] = true,
+            ["name_language"] = ContainsCjk(name) ? "zh-CN" : null,
             ["birth_date"] = BirthDate(player, diagnostics),
             ["nationality"] = Nationality(player),
             ["position"] = ReadString(player, "pos"),
             ["ca"] = PositiveOrNull(player, "ca"),
             ["pa"] = PositiveOrNull(player, "pa"),
             ["market_value"] = PositiveOrNull(player, "value"),
-            ["wage"] = PositiveOrNull(player, "wage"),
-            ["contract_end"] = NormalizeDate(ReadString(player, "expires")) ?? InvalidContract(player, diagnostics),
+            ["wage"] = wage,
+            ["contract_end"] = contractEnd,
+            // V4.3.6 Phase 3：合同按字段拆分，每个字段独立记录状态与来源。
+            // 只有游戏人物对象里真实读到的到期日和工资可标 VERIFIED；其余字段没有已验证布局，保持 UNAVAILABLE。
+            ["contract"] = BuildContract(contractEnd, rawExpires is not null, wage, rawWage is not null),
             ["height_cm"] = PositiveOrNull(player, "height"),
             ["foot"] = MapFoot(ReadString(player, "foot")),
             ["world_reputation"] = ReadInt(player, "worldRep"),
@@ -469,10 +727,13 @@ public sealed partial class UpstreamDumpMapper
         return new Dictionary<string, bool>(StringComparer.Ordinal)
         {
             ["players"] = players > 0,
+            ["player_names"] = players > 0 && diagnostics.MissingNames < players,
             ["clubs"] = clubs > 0,
             ["identity"] = players > 0,
             ["unresolved_identity"] = players > 0,
-            ["contracts"] = diagnostics.InvalidContractDates < players,
+            // 合同是分字段能力：只有真正读到到期日才认为合同域有数据，工资单独统计。
+            ["contracts"] = diagnostics.ContractEndRead > 0,
+            ["contract_wages"] = diagnostics.WageRead > 0,
             ["teams"] = false,
             ["team_tiers"] = false,
             ["loans"] = false,
@@ -523,6 +784,13 @@ public sealed partial class UpstreamDumpMapper
             warnings.Add($"{diagnostics.PlayersWithoutClub} 名球员没有俱乐部名称：保持为未知，不归入任何俱乐部。");
         }
 
+        if (diagnostics.MissingNames > 0)
+        {
+            warnings.Add(
+                $"{diagnostics.MissingNames} 名球员的姓名缺失或只是占位符：标记为 NAME_UNAVAILABLE 并跳过，"
+                + "没有生成替代姓名。");
+        }
+
         if (diagnostics.SentinelUidPlayers > 0)
         {
             warnings.Add(
@@ -550,6 +818,13 @@ public sealed partial class UpstreamDumpMapper
             warnings.Add($"{diagnostics.InvalidContractDates} 条合同到期日无法解析，留空未填。");
         }
 
+        if (players > 0)
+        {
+            warnings.Add(
+                $"合同分字段读取：到期日可读 {diagnostics.ContractEndRead}/{players}，工资可读 {diagnostics.WageRead}/{players}；"
+                + "开始日期、合同类型、续约状态、解约条款、奖金与合同状态没有已验证字段，已逐字段标记 UNAVAILABLE。");
+        }
+
         if (diagnostics.InvalidBirthDates > 0)
         {
             warnings.Add($"{diagnostics.InvalidBirthDates} 名球员出生日期无法解析，留空未填。");
@@ -571,14 +846,79 @@ public sealed partial class UpstreamDumpMapper
         return warnings;
     }
 
-    private static string? InvalidContract(JsonElement player, MappingDiagnostics diagnostics)
+    /// <summary>
+    /// 合同字段记录。每个字段独立给出 <c>value / status / source / reason</c>；
+    /// 一个字段读不到不会把其他字段一起判为无效。
+    /// </summary>
+    /// <param name="value">字段值；<c>null</c> 表示不可用。</param>
+    /// <param name="status">VERIFIED / PARTIALLY_VERIFIED / UNAVAILABLE / UNVERIFIED / CONFLICT。</param>
+    /// <param name="source">取值来源。</param>
+    /// <param name="reason">不可用或未验证时的具体原因。</param>
+    private static JsonObject ContractField(object? value, string status, string source, string? reason)
     {
-        if (ReadString(player, "expires") is not null)
+        // JsonValue.Create(object) 会生成无法序列化的自定义节点，这里按实际类型显式转换。
+        JsonNode? valueNode = value switch
         {
-            diagnostics.InvalidContractDates++;
-        }
+            null => null,
+            int number => JsonValue.Create(number),
+            long number => JsonValue.Create(number),
+            string text => JsonValue.Create(text),
+            _ => JsonValue.Create(value.ToString()),
+        };
 
-        return null;
+        return new JsonObject
+        {
+            ["value"] = valueNode,
+            ["status"] = status,
+            ["source"] = source,
+            ["reason"] = reason,
+        };
+    }
+
+    private static JsonObject UnavailableContractField(string reason)
+        => ContractField(null, "UNAVAILABLE", "not_provided_by_reader", reason);
+
+    /// <summary>
+    /// 构建分字段合同对象。
+    ///
+    /// 已由真实内存/界面探索确认可读的只有两个字段：
+    /// <list type="bullet">
+    /// <item>到期日：人物对象完整合同 <c>CON_EXPIRY</c>（probe 通过）；</item>
+    /// <item>周薪：完整合同 <c>CON_WEEKLY_WAGE</c>（probe 通过），但周期单位只有上游注释，未在界面核对。</item>
+    /// </list>
+    /// 其余字段（开始日期、类型、续约、解约条款、奖金、合同状态）没有已验证的布局或 OCR 证据，
+    /// 一律标 <c>UNAVAILABLE</c>，绝不猜测数值。
+    /// </summary>
+    private static JsonObject BuildContract(string? endDate, bool expiresObserved, int? wage, bool wageObserved)
+    {
+        var endStatus = endDate is not null
+            ? "VERIFIED"
+            : expiresObserved ? "UNVERIFIED" : "UNAVAILABLE";
+        var endReason = endDate is not null
+            ? null
+            : expiresObserved ? "contract_expiry_value_unparsable" : "upstream_dump_missing_contract_expiry";
+
+        var wageStatus = wage is not null
+            ? "VERIFIED"
+            : wageObserved ? "UNVERIFIED" : "UNAVAILABLE";
+        var wageReason = wage is not null
+            ? null
+            : wageObserved ? "non_positive_wage_needs_ui_confirmation" : "upstream_dump_missing_wage";
+
+        return new JsonObject
+        {
+            ["end_date"] = ContractField(endDate, endStatus, "game_memory_person_expires", endReason),
+            ["wage"] = ContractField(wage, wageStatus, "game_memory_person_wage", wageReason),
+            // 上游读取的是“周薪”原始值，但周期单位尚未在游戏界面核对，不能声称已知。
+            ["wage_period"] = UnavailableContractField("weekly_period_not_verified_against_ui"),
+            ["start_date"] = UnavailableContractField("no_verified_contract_start_layout"),
+            ["contract_type"] = UnavailableContractField("no_verified_contract_type_field"),
+            ["renewal_status"] = UnavailableContractField("no_verified_renewal_status_field"),
+            ["release_clause"] = UnavailableContractField("no_verified_release_clause_field"),
+            ["bonuses"] = UnavailableContractField("upstream_dump_has_no_bonus_fields"),
+            // CON_STATUS_FLAGS 是转会挂牌状态位，不是合同有效性；不能拿来推断合同状态。
+            ["state"] = UnavailableContractField("status_flags_are_transfer_listing_not_contract_state"),
+        };
     }
 
     private string? BirthDate(JsonElement player, MappingDiagnostics diagnostics)

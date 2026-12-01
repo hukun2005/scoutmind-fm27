@@ -374,8 +374,9 @@ def similar_cases(db: Session, save_id: int, instance_id: int, limit: int = 10) 
     if snapshot.contract_end is not None:
         from . import game_clock
 
-        base = snapshot.game_date or game_clock.reference_date(db, save_id)
-        target["contract_remaining_months"] = _months_between(base, snapshot.contract_end)
+        base = snapshot.game_date or game_clock.trusted_date(db, save_id)
+        if base is not None:
+            target["contract_remaining_months"] = _months_between(base, snapshot.contract_end)
 
     candidates = []
     for case in _all_cases(db, save_id, limit_transfers=SIMILARITY_CANDIDATE_LIMIT):

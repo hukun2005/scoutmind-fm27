@@ -70,6 +70,7 @@ public enum CliCommand
 /// <param name="Verify">是否把当前稳定文件身份记录为用户确认（仅 save-identity）。</param>
 /// <param name="ResetSession">是否清除上一次会话键（仅 save-identity）。</param>
 /// <param name="SaveFilePath">显式指定的存档文件（仅 save-identity）。</param>
+/// <param name="NoOcr">是否禁用游戏界面 OCR（仅 world-date）。</param>
 public sealed record CliOptions(
     CliCommand Command,
     bool Json,
@@ -89,7 +90,8 @@ public sealed record CliOptions(
     DateOnly? VerificationDate = null,
     bool Verify = false,
     bool ResetSession = false,
-    string? SaveFilePath = null);
+    string? SaveFilePath = null,
+    bool NoOcr = false);
 
 /// <summary>
 /// 命令行解析结果。失败时 <see cref="Error"/> 为面向用户的中文说明，调用方应以退出码 64 结束。
@@ -142,6 +144,7 @@ public static class CliCommandParser
         var verify = false;
         var resetSession = false;
         string? saveFilePath = null;
+        var noOcr = false;
         var index = 0;
 
         while (index < args.Count)
@@ -332,6 +335,13 @@ public static class CliCommandParser
 
                 verificationDate = visibleDate;
                 index += 2;
+                continue;
+            }
+
+            if (command == CliCommand.WorldDate && argument == "--no-ocr")
+            {
+                noOcr = true;
+                index++;
                 continue;
             }
 
@@ -637,7 +647,7 @@ public static class CliCommandParser
         }
 
         return CliParseResult.Success(
-            new CliOptions(command.Value, json, outputDirectory, timeoutSeconds, engine, reportPath, expectedDate, maxScanMb, targetAddress, windowBytes, maxDepth, rva, fieldOffset, diagnostics, statePath, verificationDate, verify, resetSession, saveFilePath));
+            new CliOptions(command.Value, json, outputDirectory, timeoutSeconds, engine, reportPath, expectedDate, maxScanMb, targetAddress, windowBytes, maxDepth, rva, fieldOffset, diagnostics, statePath, verificationDate, verify, resetSession, saveFilePath, noOcr));
     }
 
     private static string ToDisplayName(CliCommand command) => command switch

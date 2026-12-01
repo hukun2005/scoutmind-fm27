@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -10,7 +11,7 @@ from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..ingestion.attributes import position_group
-from ..localization import dictionary, is_chinese_query, resolve_player_name_info, resolve_player_name_zh
+from ..localization import describe_player_name, dictionary, is_chinese_query, resolve_player_name_info, resolve_player_name_zh
 from ..models import (
     Club,
     Player,
@@ -61,6 +62,9 @@ def _snapshot_columns() -> list:
         PlayerInstance.position,
         PlayerInstance.fm_save_id,
         Player.full_name,
+        Player.name_zh,
+        Player.name_source,
+        Player.name_status,
         Player.birth_date,
         Player.nationality,
         PlayerSnapshot.id.label("snapshot_id"),
@@ -72,6 +76,7 @@ def _snapshot_columns() -> list:
         PlayerSnapshot.market_value,
         PlayerSnapshot.wage,
         PlayerSnapshot.contract_end,
+        PlayerSnapshot.contract_fields_json,
         PlayerSnapshot.height_cm,
         PlayerSnapshot.foot,
         PlayerSnapshot.minutes_played,
@@ -527,6 +532,17 @@ def _ordering(sort: str, base: Any):
     return column.desc() if desc else column.asc()
 
 
+def _contract_fields(raw: str | None) -> dict[str, Any] | None:
+    """合同分字段 JSON。缺失或损坏时返回 None：不能据此推断合同存在或不存在。"""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, object]:
     club = clubs.get(row.club_id) if row.club_id else None
     return {
@@ -535,8 +551,13 @@ def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, ob
         # 存档内稳定 ID：阵容 CSV 用它直接关联，避免只按姓名匹配。
         "save_local_uid": row.save_local_uid,
         "name": row.full_name,
-        # 官方中文名与来源元数据（离线游戏数据；缺失时保持英文原名，不伪造翻译）。
-        **resolve_player_name_info(row.full_name),
+        # 官方中文名与来源元数据（优先已落库的游戏数据；缺失时保持英文原名，不伪造翻译）。
+        **describe_player_name(
+            row.full_name,
+            name_zh=row.name_zh,
+            name_source=row.name_source,
+            name_status=row.name_status,
+        ),
         "age": row.age,
         "birth_date": row.birth_date.isoformat() if row.birth_date else None,
         "nationality": row.nationality,
@@ -549,6 +570,7 @@ def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, ob
         "market_value": row.market_value,
         "wage": row.wage,
         "contract_end": row.contract_end.isoformat() if row.contract_end else None,
+        "contract_fields": _contract_fields(row.contract_fields_json),
         "observed_at": iso(row.observed_at),
         "game_date": row.game_date.isoformat() if row.game_date else None,
         "data_completeness": row.data_completeness,
@@ -565,7 +587,12 @@ def _snapshot_summary(
         "instance_id": instance.id,
         "player_id": instance.player_id,
         "name": instance.player.full_name,
-        **resolve_player_name_info(instance.player.full_name),
+        **describe_player_name(
+            instance.player.full_name,
+            name_zh=instance.player.name_zh,
+            name_source=instance.player.name_source,
+            name_status=instance.player.name_status,
+        ),
         "age": snapshot.age if snapshot else None,
         "birth_date": instance.player.birth_date.isoformat() if instance.player.birth_date else None,
         "nationality": instance.player.nationality,
@@ -578,6 +605,8 @@ def _snapshot_summary(
         "market_value": snapshot.market_value if snapshot else None,
         "wage": snapshot.wage if snapshot else None,
         "contract_end": snapshot.contract_end.isoformat() if snapshot and snapshot.contract_end else None,
+        # V4.3.6 Phase 3：分字段合同能力。缺失时为空，不推断任何字段。
+        "contract_fields": _contract_fields(snapshot.contract_fields_json) if snapshot else None,
         "height_cm": snapshot.height_cm if snapshot else None,
         "foot": snapshot.foot if snapshot else None,
         "observed_at": iso(snapshot.observed_at) if snapshot else None,

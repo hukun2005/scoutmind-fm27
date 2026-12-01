@@ -15,17 +15,36 @@ public sealed record ScanGame(
     string? AppId);
 
 /// <summary>
+/// 扫描器给出的日期候选。<see cref="Verification"/> 不是 <c>verified</c> 时，该日期不能当作游戏世界日期。
+/// </summary>
+/// <param name="Date">日期 <c>YYYY-MM-DD</c>。</param>
+/// <param name="Source">日期来源，例如 <c>team_schedule_match_date</c>。</param>
+/// <param name="Verification">验证状态，例如 <c>unverified</c>。</param>
+/// <param name="Note">面向人的说明。</param>
+public sealed record ScanGameDateCandidate(
+    string? Date,
+    string? Source,
+    string? Verification,
+    string? Note);
+
+/// <summary>
 /// 扫描信封中 <c>scan</c> 对象的内容。<see cref="ScanId"/> 是后端的幂等键。
 /// </summary>
 /// <param name="ScanId">扫描标识；扫描器未提供时由读取器生成并在 warnings 中说明。</param>
 /// <param name="ObservedAt">观测时间，ISO-8601 UTC 字符串。</param>
-/// <param name="GameDate">游戏内日期 <c>YYYY-MM-DD</c>；扫描器未提供时为 <c>null</c>。</param>
+/// <param name="GameDate">游戏内日期 <c>YYYY-MM-DD</c>；没有经过验证的世界日期时必须为 <c>null</c>。</param>
 /// <param name="UserClubUid">玩家执教俱乐部的存档内 UID；未提供时为 <c>null</c>。</param>
+/// <param name="GameDateStatus">游戏日期状态，例如 <c>unverified_schedule_reference</c>。</param>
+/// <param name="GameDateCandidates">未验证的日期候选；只作参考，不得填入 <see cref="GameDate"/>。</param>
+/// <param name="GameDateSource">可信游戏日期的来源标记，例如 <c>screen_ocr</c>；后端据此区分内存/OCR/存档。</param>
 public sealed record ScanMetadata(
     string ScanId,
     string ObservedAt,
     string? GameDate,
-    string? UserClubUid);
+    string? UserClubUid,
+    string? GameDateStatus = null,
+    IReadOnlyList<ScanGameDateCandidate>? GameDateCandidates = null,
+    string? GameDateSource = null);
 
 /// <summary>
 /// 扫描时上游提供的经理身份。只有上游明确给出名字时才存在，读取器不推断。
@@ -105,6 +124,25 @@ public static class ScanProtocolSerializer
             writer.WriteString("observed_at", envelope.Scan.ObservedAt);
             writer.WriteString("game_date", envelope.Scan.GameDate);
             writer.WriteString("user_club_uid", envelope.Scan.UserClubUid);
+            writer.WriteString("game_date_status", envelope.Scan.GameDateStatus);
+            writer.WriteString("game_date_source", envelope.Scan.GameDateSource);
+            if (envelope.Scan.GameDateCandidates is { Count: > 0 } candidates)
+            {
+                writer.WritePropertyName("game_date_candidates");
+                writer.WriteStartArray();
+                foreach (var candidate in candidates)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("date", candidate.Date);
+                    writer.WriteString("source", candidate.Source);
+                    writer.WriteString("verification", candidate.Verification);
+                    writer.WriteString("note", candidate.Note);
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndArray();
+            }
+
             writer.WriteEndObject();
 
             if (envelope.Manager is { } manager)

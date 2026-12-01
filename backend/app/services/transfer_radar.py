@@ -90,11 +90,11 @@ def _months_between(start: date, end: date) -> int:
     return months
 
 
-def _reference_date(db: Session, save_id: int) -> date:
-    """统一的游戏时间来源；不再各自实现“最新快照否则电脑日期”。"""
+def _reference_date(db: Session, save_id: int) -> date | None:
+    """统一的游戏时间来源：只返回**可信**游戏日期，否则 ``None``（不再回退电脑日期）。"""
     from . import game_clock
 
-    return game_clock.reference_date(db, save_id)
+    return game_clock.trusted_date(db, save_id)
 
 
 def _player_slot(position: str | None) -> str | None:
@@ -236,7 +236,7 @@ def _build_entries(
     save_id: int,
     rows: list[tuple[PlayerInstance, PlayerSnapshot, str | None]],
     availability: dict[int, PlayerAvailability],
-    reference_date: date,
+    reference_date: date | None,
     needs: dict[str, dict[str, float]],
     user_club_id: int | None,
     club_average: dict[int, tuple[float, int]] | None = None,
@@ -297,7 +297,7 @@ def _build_entries(
         }
         remaining = None
         bucket = None
-        if snapshot.contract_end is not None:
+        if snapshot.contract_end is not None and (snapshot.game_date or reference_date) is not None:
             base = snapshot.game_date or reference_date
             remaining = _months_between(base, snapshot.contract_end)
             for limit, label in CONTRACT_BUCKETS:

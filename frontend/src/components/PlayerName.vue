@@ -12,6 +12,8 @@ const props = withDefaults(
     name: string | null | undefined
     /** 官方中文名；存在时主显示中文。英文原名默认不显示，仅在详情等明确需要核对时开启。 */
     nameZh?: string | null
+    /** 姓名验证状态；用于明确“无官方中文名/姓名不可用”，不生成翻译。 */
+    nameStatus?: string | null
     alt?: string | null
     /** 是否在名称旁显示英文原名（默认关闭，保持全站中文优先）。 */
     showOriginal?: boolean
@@ -19,12 +21,17 @@ const props = withDefaults(
     density?: 'inline' | 'stacked'
     as?: 'span' | 'div'
   }>(),
-  { nameZh: null, alt: null, showOriginal: false, size: 'md', density: 'stacked', as: 'span' },
+  { nameZh: null, alt: null, nameStatus: null, showOriginal: false, size: 'md', density: 'stacked', as: 'span' },
 )
 
 const localized = computed(() => (props.nameZh ?? '').trim())
 
-const primary = computed(() => (localized.value ? localized.value : displayText(props.name)))
+const primary = computed(() => {
+  if (localized.value) return localized.value
+  const original = displayText(props.name)
+  if (original) return original
+  return props.nameStatus === 'NAME_UNAVAILABLE' ? '姓名不可用' : original
+})
 
 const secondary = computed(() => {
   if (!props.showOriginal) return ''
@@ -34,7 +41,9 @@ const secondary = computed(() => {
 
 const title = computed(() => {
   const base = secondary.value ? `${primary.value} · ${secondary.value}` : primary.value
-  return localized.value ? `${base}（游戏内官方中文名）` : base
+  if (localized.value) return `${base}（游戏内官方中文名）`
+  if (props.nameStatus === 'NAME_UNAVAILABLE') return `${base}（游戏未提供姓名）`
+  return `${base}（无官方中文名，显示游戏原名）`
 })
 </script>
 

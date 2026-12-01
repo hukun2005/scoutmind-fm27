@@ -33,7 +33,8 @@ INCREMENTAL_SCAN = "INCREMENTAL_SCAN"
 CLUB_LINK_REPAIR = "CLUB_LINK_REPAIR"
 RECOVERY_SCAN = "RECOVERY_SCAN"
 TRANSFER_LEARNING = "TRANSFER_LEARNING"
-TASK_TYPES = (FULL_SCAN, INCREMENTAL_SCAN, CLUB_LINK_REPAIR, RECOVERY_SCAN, TRANSFER_LEARNING)
+MARKET_INIT = "MARKET_INIT"
+TASK_TYPES = (FULL_SCAN, INCREMENTAL_SCAN, CLUB_LINK_REPAIR, RECOVERY_SCAN, TRANSFER_LEARNING, MARKET_INIT)
 SCAN_TYPES = (FULL_SCAN, INCREMENTAL_SCAN, RECOVERY_SCAN)
 
 LOCK_KEYS = {
@@ -42,6 +43,7 @@ LOCK_KEYS = {
     RECOVERY_SCAN: "scan",
     CLUB_LINK_REPAIR: "club_link",
     TRANSFER_LEARNING: "learning",
+    MARKET_INIT: "market",
 }
 
 ACTIVE_STATUSES = ("PENDING", "RUNNING", "CANCELLING")
@@ -354,6 +356,42 @@ def _run_task(task_id: str) -> None:
             task.matched = int(result["linked"])
             task.failed = int(result["failed"])
             task.progress = 100.0
+        elif task.task_type == MARKET_INIT:
+            from . import market_initialization
+
+            def market_progress(stage: str, done: int, total: int) -> None:
+                if time.monotonic() - started > settings.scan_task_timeout_seconds:
+                    raise TaskTimeout("task_timeout")
+                session.refresh(task)
+                task.processed = int(done)
+                task.total = int(total)
+                task.progress = round(done / total * 100, 2) if total else 100.0
+                task.heartbeat_at = utcnow()
+                task.checkpoint_json = json.dumps(
+                    {"stage": stage, "resume": True}, ensure_ascii=False, sort_keys=True
+                )
+                session.commit()
+
+            result = market_initialization.initialize_market(
+                session,
+                save_id,
+                resume=bool(checkpoint.get("resume")),
+                cancel_cb=lambda: _cancel_requested(session, task_id),
+                progress_cb=market_progress,
+            )
+            task.total = 6
+            task.processed = 6
+            task.matched = 0
+            task.failed = 0
+            task.progress = 100.0
+            status = str(result.get("status") or "PARTIAL")
+            task.status = "CANCELLED" if status == "CANCELLED" else ("COMPLETED" if status == "OK" else "PARTIAL")
+            task.finished_at = utcnow()
+            task.heartbeat_at = utcnow()
+            task.checkpoint_json = json.dumps({"resume": True, "result_status": status}, ensure_ascii=False)
+            task.result_json = json.dumps(result, ensure_ascii=False, sort_keys=True, default=str)
+            session.commit()
+            return
         elif task.task_type == TRANSFER_LEARNING:
             from . import transfer_learning
 

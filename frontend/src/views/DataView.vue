@@ -419,6 +419,22 @@ async function loadDataHealth(): Promise<void> {
 
 void loadDataHealth()
 
+/** Deal Table 读取状态的人类可读说明；读取能力问题不能显示成“0 条转会”。 */
+function transferReadLabel(status: string | null): string {
+  const labels: Record<string, string> = {
+    NOT_STARTED: '尚未读取交易表',
+    READING: '正在读取交易表',
+    DATA_FOUND: '已读取交易记录',
+    SUPPORTED_EMPTY: '交易表可用，当前确实没有记录',
+    LAYOUT_UNSUPPORTED: '当前游戏版本的交易表结构暂不支持读取',
+    READ_FAILED: '交易表读取失败',
+    IDENTITY_UNRESOLVED: '已读到记录，但球员/俱乐部身份无法匹配',
+    PARTIAL_DATA: '只读到部分交易记录',
+    BLOCKED: '交易读取被安全规则阻止',
+  }
+  return status ? labels[status] ?? status : ''
+}
+
 /** Run read-only diagnostics and show the per-check result inside the card. */
 async function runHealthDiagnostics(): Promise<void> {
   if (checkLoading.value) return
@@ -920,9 +936,13 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
           <div class="hub-status-cell">
             <span class="sm-label">当前存档</span>
             <span class="sm-num">{{ health.save.name }}</span>
-            <span v-if="health.save.game_date" class="sm-text-2xs sm-text-faint">
-              游戏日期 {{ health.save.game_date }}
+            <span v-if="health.save.game_clock?.game_date" class="sm-text-2xs sm-text-faint">
+              游戏日期 {{ health.save.game_clock.game_date }}
             </span>
+            <span v-else-if="health.save.game_clock?.reference_date" class="sm-text-2xs sm-text-faint">
+              游戏日期未验证 · 赛程参考日期 {{ health.save.game_clock.reference_date }}
+            </span>
+            <span v-else class="sm-text-2xs sm-text-faint">游戏日期未确认</span>
           </div>
           <div class="hub-status-cell">
             <span class="sm-label">球员 / 俱乐部</span>
@@ -932,6 +952,12 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
             <span class="sm-label">转会 / 机会</span>
             <span class="sm-num">
               {{ formatInt(health.transfers.count) }} / {{ formatInt(health.opportunities.active) }}
+            </span>
+            <span
+              v-if="health.transfers.read_status && health.transfers.read_status !== 'DATA_FOUND'"
+              class="sm-text-2xs sm-text-faint"
+            >
+              {{ transferReadLabel(health.transfers.read_status) }}
             </span>
           </div>
           <div class="hub-status-cell">
