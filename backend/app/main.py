@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .api import (
     routes_adapters,
     routes_compat,
+    routes_contract_history,
     routes_datahub,
     routes_identity,
     routes_identity_center,
@@ -180,6 +181,7 @@ def create_app() -> FastAPI:
         routes_transfer_director.router,
         routes_transfer_learning.router,
         routes_market_learning.router,
+        routes_contract_history.router,
         routes_identity.router,
         routes_identity_center.router,
         routes_save_identity.router,
