@@ -55,11 +55,61 @@ def _dumps(value: dict[str, object]) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+class NameBirthLookup:
+    """一次导入内的 ``(归一化姓名, 生日) -> Player`` 缓存。
+
+    “UID 查不到时按姓名+生日回退”的查询原本会对每个球员执行一次，且每次都扫描当前存档
+    已累积的实例；首次导入 59k 人时因此退化为 O(n²)。这里用一次性预载的字典替代逐行查询，
+    匹配条件（同存档、同名、同生日）保持不变。
+    """
+
+    __slots__ = ("_session", "_save_id", "_map")
+
+    def __init__(self, session: Session, save_id: int) -> None:
+        self._session = session
+        self._save_id = save_id
+        self._map: dict[tuple[str, object], Player] | None = None
+
+    def _load(self) -> dict[tuple[str, object], Player]:
+        rows = self._session.execute(
+            select(Player)
+            .join(PlayerInstance, PlayerInstance.player_id == Player.id)
+            .where(PlayerInstance.fm_save_id == self._save_id)
+        ).scalars()
+        mapping: dict[tuple[str, object], Player] = {}
+        for player in rows:
+            mapping.setdefault((player.normalized_name, player.birth_date), player)
+        return mapping
+
+    def find(self, normalized_name: str, birth_date: object) -> Player | None:
+        if self._map is None:
+            self._map = self._load()
+        return self._map.get((normalized_name, birth_date))
+
+    def remember(self, player: Player) -> None:
+        if self._map is not None:
+            self._map.setdefault((player.normalized_name, player.birth_date), player)
+
+
 def resolve_player_instance(
     session: Session,
     save_id: int,
     record: PlayerRecord,
     warnings: list[str],
+    lookup: NameBirthLookup | None = None,
+) -> ResolvedInstance:
+    resolved = _resolve_player_instance(session, save_id, record, warnings, lookup)
+    if lookup is not None:
+        lookup.remember(resolved.instance.player)
+    return resolved
+
+
+def _resolve_player_instance(
+    session: Session,
+    save_id: int,
+    record: PlayerRecord,
+    warnings: list[str],
+    lookup: NameBirthLookup | None = None,
 ) -> ResolvedInstance:
     """Find or create the instance for one player row and refresh its mutable links.
 
@@ -326,16 +376,19 @@ def resolve_player_instance(
 
     player: Player | None = None
     if record.birth_date is not None:
-        player = session.scalar(
-            select(Player)
-            .join(PlayerInstance, PlayerInstance.player_id == Player.id)
-            .where(
-                PlayerInstance.fm_save_id == save_id,
-                Player.normalized_name == normalize_name(record.name),
-                Player.birth_date == record.birth_date,
+        if lookup is not None:
+            player = lookup.find(normalize_name(record.name), record.birth_date)
+        else:
+            player = session.scalar(
+                select(Player)
+                .join(PlayerInstance, PlayerInstance.player_id == Player.id)
+                .where(
+                    PlayerInstance.fm_save_id == save_id,
+                    Player.normalized_name == normalize_name(record.name),
+                    Player.birth_date == record.birth_date,
+                )
+                .limit(1)
             )
-            .limit(1)
-        )
 
     if player is not None:
         instance = PlayerInstance(

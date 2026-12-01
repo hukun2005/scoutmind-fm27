@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable
 from uuid import uuid4
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -50,7 +50,7 @@ from ..services.save_identity import record_audit
 from ..services.write_safety import WriteFence, WriteRejected
 from . import cancellation
 from .attributes import ATTRIBUTE_KEYS, ensure_attributes, position_group
-from .identity import resolve_player_instance
+from .identity import NameBirthLookup, resolve_player_instance
 from .unresolved import persist_unresolved_observation
 from .protocol import (
     STATISTIC_FIELDS,
@@ -285,6 +285,10 @@ class ScanImporter:
             raise
         finally:
             self._pending_repair_audits = None
+
+        # V4.3.5：真实扫描载荷已经带有游戏版本/构建号，但导入此前没有回填到存档记录，
+        # 导致真实存档在 UI 显示“未检测到版本”。只补空缺，不覆盖已有值，也不改变身份判定。
+        self._fill_save_game_metadata(job.fm_save_id, payload)
 
         if cancellation.is_requested(job.id):
             # 提交前最后一次取消检查：与 commit 之间只剩 fence 校验；取消在此之后到达则
@@ -597,6 +601,30 @@ class ScanImporter:
         self.session.commit()
         cancellation.clear(job_id)
 
+    def _fill_save_game_metadata(self, save_id: int, payload: ScanPayload) -> None:
+        """用本次真实扫描载荷补全存档缺失的游戏版本/构建号。
+
+        只填 ``None`` 或空串，绝不覆盖已有值：同一存档在不同构建下被扫描时，旧值可能来自
+        更早的真实读数，覆盖会丢失可追溯性。写入与导入同属一个事务。
+        """
+        game = payload.game
+        version = (game.version or "").strip() if game is not None else ""
+        build = (game.build or "").strip() if game is not None else ""
+        if not version and not build:
+            return
+        save = self.session.get(FmSave, save_id)
+        if save is None:
+            return
+        changed = False
+        if not save.game_version and version:
+            save.game_version = version
+            changed = True
+        if not save.game_build and build:
+            save.game_build = build
+            changed = True
+        if changed:
+            self.session.flush()
+
     def _record_manager_evidence(self, save_id: int, payload: ScanPayload, job: ImportJob) -> None:
         """把上游明确给出的经理名落成低置信度证据。
 
@@ -844,6 +872,7 @@ class ScanImporter:
     ) -> dict[str, int]:
         instance_by_record: dict[str, int] = {}
         observed_at = payload.scan.observed_at
+        lookup = NameBirthLookup(self.session, job.fm_save_id)
         for index, raw in enumerate(payload.players, start=1):
             self._check_cancel(job, index)
             try:
@@ -854,7 +883,9 @@ class ScanImporter:
             if not record.has_valid_uid:
                 self._persist_unresolved(job, payload, index, record, raw, clubs, outcome)
                 continue
-            resolved = resolve_player_instance(self.session, job.fm_save_id, record, outcome.warnings)
+            resolved = resolve_player_instance(
+                self.session, job.fm_save_id, record, outcome.warnings, lookup=lookup
+            )
             instance = resolved.instance
             if resolved.created_player:
                 outcome.players_created += 1
@@ -997,14 +1028,19 @@ class ScanImporter:
             cache[instance.id] = observed_at
         else:
             cache.setdefault(instance.id, current_observed)
-        for key, value in known.items():
-            self.session.add(
-                PlayerAttributeValue(
-                    player_snapshot_id=snapshot.id,
-                    attribute_id=attribute_ids[key],
-                    value=float(value),
-                )
-            )
+        # 属性值按快照一次性批量写入。真实 59k 球员 × ~44 属性 ≈ 260 万行，
+        # 逐行 session.add 会把它们全部塞进 ORM 标识映射，内存与 flush 开销随规模线性放大。
+        # 这里只写库、不在导入过程中回读，因此用 executemany 保持同样的行内容。
+        attribute_rows = [
+            {
+                "player_snapshot_id": snapshot.id,
+                "attribute_id": attribute_ids[key],
+                "value": float(value),
+            }
+            for key, value in known.items()
+        ]
+        if attribute_rows:
+            self.session.execute(insert(PlayerAttributeValue), attribute_rows)
         outcome.snapshots_created += 1
         self._upsert_availability(job, payload, record, instance, clubs, outcome)
         self._upsert_loan(job, payload, record, instance, clubs, outcome)
