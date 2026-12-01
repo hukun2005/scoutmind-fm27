@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | `services/save_discovery.py` | 扫描 Documents / OneDrive / Steam Cloud / LocalAppData Cloud / Saved Games / 游戏设置，枚举 `.fm/.sav`，读取大小、时间、文件头、可选 fmsave 元数据 | 不凭文件名认定“当前存档”；证据不足时 `current=None` |
 | `services/save_snapshot.py` | 稳定性检测 + 只读分块复制 + 复制前后哈希校验 + manifest | 不修改/删除/覆盖源存档，不解除游戏文件锁，不交付不一致副本 |
-| `services/save_watch.py` | 轮询大小/mtime，发现变化后创建快照，按 SHA-256 去重 | 不在磁盘未更新时把进程内状态当作已落盘事实 |
+| `services/save_watch.py` | 轮询大小/mtime，发现变化后创建快照，按 SHA-256 去重；可把基线与哈希持久化，进程重启后继续 | 不在磁盘未更新时把进程内状态当作已落盘事实 |
 | `services/contract_events.py` | 合同链 → `CONTRACT_* / LOAN_* / PRE_CONTRACT_SIGNED / CLUB_CHANGED / UNKNOWN_EVENT` | 绝不从合同链生成 `TRANSFER_*`；不把工资当转会费；合同开始日期不当成交日期 |
 | `services/contract_history.py` | 快照元数据与事件幂等入库（`save_snapshots` / `contract_events`） | 不接收伪造金额；`fee_amount` 必须为 NULL |
 | `api/routes_contract_history.py` | 只读查询事件、统计与快照 | 不提供伪造事件写入接口 |

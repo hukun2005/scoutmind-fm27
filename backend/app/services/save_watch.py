@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -86,9 +88,14 @@ class SaveWatchService:
     snapshot_service: SaveSnapshotService
     targets: tuple[str | Path, ...] | None = None
     interval_seconds: float = 30.0
+    #: 可选的持久化状态文件：进程重启后从上次基线继续，避免重复快照。
+    state_path: str | Path | None = None
     _last_fingerprints: dict[str, tuple[int, int]] = field(default_factory=dict, repr=False)
     _last_hashes: dict[str, str] = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def __post_init__(self) -> None:
+        self._load_state()
 
     def poll(self) -> list[SaveWatchEvent]:
         result = self.discovery.discover()
@@ -97,7 +104,8 @@ class SaveWatchService:
         game_running = result.game_running
         for candidate in self._select_targets(result):
             events.append(self._poll_candidate(candidate, observed_at, game_running))
-        return [event for event in events if event is not None]
+        self._save_state()
+        return events
 
     def watch(
         self,
@@ -118,6 +126,50 @@ class SaveWatchService:
             stop_event.wait(max(0.1, self.interval_seconds))
 
     # ------------------------------------------------------------------ 内部
+
+    def _load_state(self) -> None:
+        if not self.state_path:
+            return
+        path = Path(self.state_path)
+        if not path.is_file():
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        fingerprints = data.get("fingerprints") or {}
+        hashes = data.get("hashes") or {}
+        self._last_fingerprints = {
+            str(key): (int(value[0]), int(value[1]))
+            for key, value in fingerprints.items()
+            if isinstance(value, list) and len(value) == 2
+        }
+        self._last_hashes = {
+            str(key): str(value) for key, value in hashes.items() if value
+        }
+
+    def _save_state(self) -> None:
+        if not self.state_path:
+            return
+        path = Path(self.state_path)
+        payload = {
+            "service_version": "save-watch/v1",
+            "updated_at": _utcnow().isoformat(),
+            "fingerprints": {
+                key: [value[0], value[1]] for key, value in self._last_fingerprints.items()
+            },
+            "hashes": self._last_hashes,
+        }
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(path.suffix + ".tmp")
+            temporary.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            os.replace(temporary, path)
+        except OSError:
+            # 状态持久化失败不应中断监控；下一轮仍可用内存状态继续。
+            return
 
     def _select_targets(self, result: DiscoveryResult) -> list[SaveCandidate]:
         if self.targets:

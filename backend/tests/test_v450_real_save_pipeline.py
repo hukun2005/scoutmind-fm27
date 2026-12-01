@@ -173,6 +173,24 @@ def test_watch_emits_baseline_then_snapshot_then_unchanged(tmp_path: Path) -> No
     assert [event.kind for event in unchanged] == ["unchanged"]
 
 
+def test_watch_state_resumes_after_restart(tmp_path: Path) -> None:
+    games = tmp_path / "games"
+    source = _write_save(games / "career.fm", b"H" * 1024)
+    state = tmp_path / "watch-state.json"
+    discovery = SaveDiscoveryService(directories=[games])
+    snapshot_service = SaveSnapshotService(tmp_path / "snapshots", stability_seconds=0)
+
+    first = SaveWatchService(discovery, snapshot_service, state_path=state)
+    assert [event.kind for event in first.poll()] == ["baseline"]
+    assert state.is_file()
+
+    # 模拟进程重启：新实例必须从持久化基线继续，而不是再次全量 baseline。
+    second = SaveWatchService(discovery, snapshot_service, state_path=state)
+    source.write_bytes(b"I" * 2048)
+    events = second.poll()
+    assert [event.kind for event in events] == ["snapshot_created"]
+
+
 # --------------------------------------------------------------------------- 合同事件
 
 
