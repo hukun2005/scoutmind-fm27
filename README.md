@@ -6,6 +6,12 @@ ScoutMind 读取 Football Manager 27 的可验证数据（游戏运行时快照�
 再用确定性统计和可解释的角色评分回答「这个球员值多少」「年轻球员该不该卖」「哪些俱乐部低买高卖」这类问题。
 LLM 只负责理解问题与组织解释，所有数字来自数据库和算法。
 
+> **V4.4.6-02（2026-12-01）：CI 根因修复与自动合并基础设施。**
+> Vite `server.warmup` 消除 E2E 冷启动竞态，新增 Playwright readiness 检查；新增
+> `scripts/ci/triage.py`（10 态 CI 分层 + 9 类根因分类）与 PR 验收模板。PR #51 全绿后
+> Squash 合并为 `a6e8480`。仓库 Auto Merge / Branch Protection 因 Token 缺少 Administration
+> 权限为 **BLOCKED**，需管理员在 Settings 中启用（详见 `docs/v4.4.6-02/`）。
+>
 > **V4.4.6（2026-12-01）：核心完整性、预算纠偏与自动交付防故障。**
 > 覆盖统计拆成 `DISCOVERED / CAPTURED / VERIFIED / FAILED / UNSUPPORTED / REVIEW_REQUIRED`，
 > CSV 导入不再提升自动采集覆盖率；扫描状态引入 8 态状态机，存在交易不再等于 `COMPLETED`；

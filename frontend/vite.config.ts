@@ -33,6 +33,18 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
+    // E2E 冷启动竞态修复：启动时预转换视图/组件/路由，避免首个导航触发按需编译
+    // 与 Vite 依赖重载（重载会清空页面状态，曾导致治理页标题在 5 秒内找不到）。
+    warmup: {
+      clientFiles: [
+        './src/main.ts',
+        './src/App.vue',
+        './src/router/**/*.ts',
+        './src/views/**/*.vue',
+        './src/components/**/*.vue',
+        './src/stores/**/*.ts',
+      ],
+    },
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8000',

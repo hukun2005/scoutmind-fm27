@@ -2,6 +2,30 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V4.4.6-02] - 2026-12-01
+
+CI 根因修复与工程化基础设施。
+
+### 修复
+
+- **Playwright 冷启动竞态**：Vite 增加 `server.warmup.clientFiles` 预转换视图/组件/路由，
+  消除首个导航的按需编译与整页重载；新增 `tests/e2e/global-setup.ts` readiness 检查
+  （可选校验后端 `/api/v1/health`）；`unresolved.spec.ts` 两处模糊文本选择器改为精确匹配。
+  全量 E2E 158 passed（两次），关键用例重复 5 次通过。
+
+### 新增
+
+- `scripts/ci/triage.py`：CI 状态分层（10 态）与根因分类（9 类）取证工具，支持 Markdown/JSON，
+  `--selftest` 已接入 CI。
+- `.github/pull_request_template.md`：强制填写工程验收与业务验收状态，禁止把 IMPLEMENTED
+  当作 VERIFIED。
+
+### 工程
+
+- PR #51（V4.4.6 P0 核心完整性）7 项检查全部通过后 Squash 合并为 `a6e8480`。
+- GitHub Auto Merge / Branch Protection / Merge Queue 因 Token 缺少 Administration 权限
+  无法通过 API 启用，已输出权限阻塞报告；不影响代码合并后的人工设置。
+
 ## [V4.4.6] - 2026-12-01
 
 核心完整性与自动交付防故障（Phase 0 / P0-1 ~ P0-6）。本次不新增「看起来已完成」的空模块，
