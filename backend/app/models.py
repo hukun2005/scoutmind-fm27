@@ -331,6 +331,9 @@ class PlayerSnapshot(TimestampMixin, Base):
     market_value: Mapped[int | None] = mapped_column(Integer)
     wage: Mapped[int | None] = mapped_column(Integer)
     contract_end: Mapped[date | None] = mapped_column(Date)
+    # V4.3.6 Phase 3：合同分字段读取结果（JSON）。NULL 表示来源没有提供分字段合同数据；
+    # 每个字段自带 value/status/source/reason，绝不因单个字段失败而整体作废。
+    contract_fields_json: Mapped[str | None] = mapped_column(Text)
     club_id: Mapped[int | None] = mapped_column(ForeignKey("clubs.id"))
     # V3.3.2-05.2：来源直接提供的俱乐部引用（原始字符串），用于可验证回填与状态区分。
     # NULL 表示来源本次没有提供俱乐部字段——不能据此推断球员没有俱乐部。

@@ -28,6 +28,8 @@ export interface PlayerSummary {
   market_value: number | null
   wage: number | null
   contract_end: string | null
+  /** 合同分字段能力：每个字段自带 value/status/source/reason；缺失表示来源未提供。 */
+  contract_fields?: ContractFields | null
   /** 游戏内观察日期；列表接口返回，旧响应可能缺失。 */
   game_date?: string | null
   /** 身高（cm）；仅球员详情返回，列表可能为 null。 */
@@ -45,6 +47,37 @@ export type PlayerSortField = 'age' | 'ca' | 'pa' | 'market_value' | 'name' | 'u
 
 /** 惯用脚（协议枚举）。 */
 export type PlayerFoot = 'left' | 'right' | 'both'
+
+/** 合同字段验证状态（与后端 CONTRACT_FIELD_STATUSES 一致）。 */
+export type ContractFieldStatus =
+  | 'VERIFIED'
+  | 'PARTIALLY_VERIFIED'
+  | 'UNAVAILABLE'
+  | 'UNVERIFIED'
+  | 'CONFLICT'
+
+/** 单个合同字段：一个字段失败不影响其他字段。 */
+export interface ContractField {
+  value: string | number | null
+  status: ContractFieldStatus
+  source: string
+  reason?: string | null
+}
+
+/** 合同字段名（与后端 CONTRACT_FIELD_NAMES 一致）。 */
+export type ContractFieldName =
+  | 'start_date'
+  | 'end_date'
+  | 'wage'
+  | 'wage_period'
+  | 'contract_type'
+  | 'renewal_status'
+  | 'release_clause'
+  | 'bonuses'
+  | 'state'
+
+/** 分字段合同能力；读取器只提供自己真正能读到的字段。 */
+export type ContractFields = Partial<Record<ContractFieldName, ContractField>>
 
 /** 姓名验证状态（与后端 PLAYER_NAME_STATUSES 一致）。 */
 export type PlayerNameStatus =

@@ -46,6 +46,35 @@ PlayerNameStatus = Literal[
     "NAME_UNVERIFIED",
 ]
 
+#: V4.3.6 合同字段状态。合同按字段独立判定：一个字段失败不影响其他字段。
+CONTRACT_FIELD_STATUSES = (
+    "VERIFIED",
+    "PARTIALLY_VERIFIED",
+    "UNAVAILABLE",
+    "UNVERIFIED",
+    "CONFLICT",
+)
+ContractFieldStatus = Literal[
+    "VERIFIED",
+    "PARTIALLY_VERIFIED",
+    "UNAVAILABLE",
+    "UNVERIFIED",
+    "CONFLICT",
+]
+
+#: 合同字段名。除到期日与工资外，其余字段当前没有已验证来源，读取器会显式标 UNAVAILABLE。
+CONTRACT_FIELD_NAMES = (
+    "start_date",
+    "end_date",
+    "wage",
+    "wage_period",
+    "contract_type",
+    "renewal_status",
+    "release_clause",
+    "bonuses",
+    "state",
+)
+
 TRANSFER_TYPES = (
     "permanent",
     "loan",
@@ -317,6 +346,40 @@ class AgreedTransferRecord(BaseModel):
     transfer_date: date | None = None
 
 
+class ContractFieldRecord(BaseModel):
+    """One contract field with its own provenance.
+
+    ``value`` stays ``None`` whenever the reader could not read the field. ``status`` explains why:
+    ``VERIFIED`` (read from game memory and cross-checked), ``PARTIALLY_VERIFIED`` (value read but a
+    sub-property such as the wage period is unknown), ``UNAVAILABLE`` (no verified source at all),
+    ``UNVERIFIED`` (raw value exists but failed plausibility checks) or ``CONFLICT`` (sources disagree).
+    A failed field never invalidates the other contract fields.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    value: str | int | float | None = None
+    status: ContractFieldStatus
+    source: str = Field(min_length=1, max_length=64)
+    reason: str | None = Field(default=None, max_length=128)
+
+
+class ContractFieldsRecord(BaseModel):
+    """Per-field contract capability. Every field is optional so partial readers remain valid."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    start_date: ContractFieldRecord | None = None
+    end_date: ContractFieldRecord | None = None
+    wage: ContractFieldRecord | None = None
+    wage_period: ContractFieldRecord | None = None
+    contract_type: ContractFieldRecord | None = None
+    renewal_status: ContractFieldRecord | None = None
+    release_clause: ContractFieldRecord | None = None
+    bonuses: ContractFieldRecord | None = None
+    state: ContractFieldRecord | None = None
+
+
 #: Upper bound for the evidence block of one unresolved identity, so a payload cannot bloat the database.
 MAX_IDENTITY_EVIDENCE_JSON = 2000
 
@@ -480,6 +543,8 @@ class PlayerRecord(BaseModel):
     market_value: int | None = Field(default=None, ge=0)
     wage: int | None = Field(default=None, ge=0)
     contract_end: date | None = None
+    # V4.3.6 Phase 3：合同分字段能力。到期日/工资可独立验证，其余字段显式不可用。
+    contract: ContractFieldsRecord | None = None
     minutes_played: int | None = Field(default=None, ge=0)
     appearances: int | None = Field(default=None, ge=0)
     goals: int | None = Field(default=None, ge=0)

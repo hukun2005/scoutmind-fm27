@@ -1008,6 +1008,11 @@ class ScanImporter:
             market_value=record.market_value,
             wage=record.wage,
             contract_end=record.contract_end,
+            contract_fields_json=(
+                json.dumps(record.contract.model_dump(), ensure_ascii=False)
+                if record.contract is not None
+                else None
+            ),
             club_id=club.id if club is not None else None,
             club_uid=record.club_uid,
             position=record.position,

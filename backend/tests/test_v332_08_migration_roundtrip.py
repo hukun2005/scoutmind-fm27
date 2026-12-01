@@ -14,7 +14,7 @@ PREVIOUS_REVISION = "b1f4d7e82c90"
 # 08 之后又叠加了 b8e4d1c7f2a9 (Agent Runtime)、c4d5e6f7a8b9 (性能索引)、
 # f7a8b9c0d1e2 (V4.3 决策记录) 与 V4.3.2 三个迁移，``upgrade head`` 的落点随之前移；
 # 与 alembic 实际 head 的一致性由 ``test_v421_migration_head_sync.py`` 守卫。
-HEAD_REVISION = "e2f3a4b5c6d7"
+HEAD_REVISION = "f3a4b5c6d7e8"
 NEW_TABLES = {
     "transfer_learning_sessions",
     "transfer_learning_events",

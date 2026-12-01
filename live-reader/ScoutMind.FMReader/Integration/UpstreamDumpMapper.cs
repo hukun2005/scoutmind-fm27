@@ -18,6 +18,12 @@ public sealed class MappingDiagnostics
     /// <summary>无法解析的合同日期个数。</summary>
     public int InvalidContractDates { get; set; }
 
+    /// <summary>成功读到合同到期日的球员数。</summary>
+    public int ContractEndRead { get; set; }
+
+    /// <summary>成功读到工资的球员数。</summary>
+    public int WageRead { get; set; }
+
     /// <summary>无法解析出生日期的球员数。</summary>
     public int InvalidBirthDates { get; set; }
 
@@ -195,8 +201,9 @@ public sealed partial class UpstreamDumpMapper
             }
         }
 
-        var coverage = BuildCoverage(players.GetArrayLength(), clubs.Count, diagnostics);
-        warnings.AddRange(BuildWarnings(meta, diagnostics, coverage, players.GetArrayLength()));
+        var coverage = BuildCoverage(playerNodes.Count, clubs.Count, diagnostics);
+        // 分母用实际输出的球员数：姓名缺失被跳过的行不应算进合同可读比例。
+        warnings.AddRange(BuildWarnings(meta, diagnostics, coverage, playerNodes.Count));
         warnings.AddRange(BuildDateAndTransferWarnings(gameDate, gameDateSource, dealRecords, dealTableStatus));
 
         var payload = new JsonObject
@@ -407,6 +414,24 @@ public sealed partial class UpstreamDumpMapper
         }
 
         var identity = ReadIdentity(player);
+        var rawExpires = ReadString(player, "expires");
+        var contractEnd = NormalizeDate(rawExpires);
+        if (contractEnd is not null)
+        {
+            diagnostics.ContractEndRead++;
+        }
+        else if (rawExpires is not null)
+        {
+            diagnostics.InvalidContractDates++;
+        }
+
+        var rawWage = ReadInt(player, "wage");
+        var wage = rawWage is > 0 ? rawWage : null;
+        if (wage is not null)
+        {
+            diagnostics.WageRead++;
+        }
+
         var node = new JsonObject
         {
             ["name"] = name,
@@ -421,8 +446,11 @@ public sealed partial class UpstreamDumpMapper
             ["ca"] = PositiveOrNull(player, "ca"),
             ["pa"] = PositiveOrNull(player, "pa"),
             ["market_value"] = PositiveOrNull(player, "value"),
-            ["wage"] = PositiveOrNull(player, "wage"),
-            ["contract_end"] = NormalizeDate(ReadString(player, "expires")) ?? InvalidContract(player, diagnostics),
+            ["wage"] = wage,
+            ["contract_end"] = contractEnd,
+            // V4.3.6 Phase 3：合同按字段拆分，每个字段独立记录状态与来源。
+            // 只有游戏人物对象里真实读到的到期日和工资可标 VERIFIED；其余字段没有已验证布局，保持 UNAVAILABLE。
+            ["contract"] = BuildContract(contractEnd, rawExpires is not null, wage, rawWage is not null),
             ["height_cm"] = PositiveOrNull(player, "height"),
             ["foot"] = MapFoot(ReadString(player, "foot")),
             ["world_reputation"] = ReadInt(player, "worldRep"),
@@ -638,7 +666,9 @@ public sealed partial class UpstreamDumpMapper
             ["clubs"] = clubs > 0,
             ["identity"] = players > 0,
             ["unresolved_identity"] = players > 0,
-            ["contracts"] = diagnostics.InvalidContractDates < players,
+            // 合同是分字段能力：只有真正读到到期日才认为合同域有数据，工资单独统计。
+            ["contracts"] = diagnostics.ContractEndRead > 0,
+            ["contract_wages"] = diagnostics.WageRead > 0,
             ["teams"] = false,
             ["team_tiers"] = false,
             ["loans"] = false,
@@ -723,6 +753,13 @@ public sealed partial class UpstreamDumpMapper
             warnings.Add($"{diagnostics.InvalidContractDates} 条合同到期日无法解析，留空未填。");
         }
 
+        if (players > 0)
+        {
+            warnings.Add(
+                $"合同分字段读取：到期日可读 {diagnostics.ContractEndRead}/{players}，工资可读 {diagnostics.WageRead}/{players}；"
+                + "开始日期、合同类型、续约状态、解约条款、奖金与合同状态没有已验证字段，已逐字段标记 UNAVAILABLE。");
+        }
+
         if (diagnostics.InvalidBirthDates > 0)
         {
             warnings.Add($"{diagnostics.InvalidBirthDates} 名球员出生日期无法解析，留空未填。");
@@ -744,14 +781,79 @@ public sealed partial class UpstreamDumpMapper
         return warnings;
     }
 
-    private static string? InvalidContract(JsonElement player, MappingDiagnostics diagnostics)
+    /// <summary>
+    /// 合同字段记录。每个字段独立给出 <c>value / status / source / reason</c>；
+    /// 一个字段读不到不会把其他字段一起判为无效。
+    /// </summary>
+    /// <param name="value">字段值；<c>null</c> 表示不可用。</param>
+    /// <param name="status">VERIFIED / PARTIALLY_VERIFIED / UNAVAILABLE / UNVERIFIED / CONFLICT。</param>
+    /// <param name="source">取值来源。</param>
+    /// <param name="reason">不可用或未验证时的具体原因。</param>
+    private static JsonObject ContractField(object? value, string status, string source, string? reason)
     {
-        if (ReadString(player, "expires") is not null)
+        // JsonValue.Create(object) 会生成无法序列化的自定义节点，这里按实际类型显式转换。
+        JsonNode? valueNode = value switch
         {
-            diagnostics.InvalidContractDates++;
-        }
+            null => null,
+            int number => JsonValue.Create(number),
+            long number => JsonValue.Create(number),
+            string text => JsonValue.Create(text),
+            _ => JsonValue.Create(value.ToString()),
+        };
 
-        return null;
+        return new JsonObject
+        {
+            ["value"] = valueNode,
+            ["status"] = status,
+            ["source"] = source,
+            ["reason"] = reason,
+        };
+    }
+
+    private static JsonObject UnavailableContractField(string reason)
+        => ContractField(null, "UNAVAILABLE", "not_provided_by_reader", reason);
+
+    /// <summary>
+    /// 构建分字段合同对象。
+    ///
+    /// 已由真实内存/界面探索确认可读的只有两个字段：
+    /// <list type="bullet">
+    /// <item>到期日：人物对象完整合同 <c>CON_EXPIRY</c>（probe 通过）；</item>
+    /// <item>周薪：完整合同 <c>CON_WEEKLY_WAGE</c>（probe 通过），但周期单位只有上游注释，未在界面核对。</item>
+    /// </list>
+    /// 其余字段（开始日期、类型、续约、解约条款、奖金、合同状态）没有已验证的布局或 OCR 证据，
+    /// 一律标 <c>UNAVAILABLE</c>，绝不猜测数值。
+    /// </summary>
+    private static JsonObject BuildContract(string? endDate, bool expiresObserved, int? wage, bool wageObserved)
+    {
+        var endStatus = endDate is not null
+            ? "VERIFIED"
+            : expiresObserved ? "UNVERIFIED" : "UNAVAILABLE";
+        var endReason = endDate is not null
+            ? null
+            : expiresObserved ? "contract_expiry_value_unparsable" : "upstream_dump_missing_contract_expiry";
+
+        var wageStatus = wage is not null
+            ? "VERIFIED"
+            : wageObserved ? "UNVERIFIED" : "UNAVAILABLE";
+        var wageReason = wage is not null
+            ? null
+            : wageObserved ? "non_positive_wage_needs_ui_confirmation" : "upstream_dump_missing_wage";
+
+        return new JsonObject
+        {
+            ["end_date"] = ContractField(endDate, endStatus, "game_memory_person_expires", endReason),
+            ["wage"] = ContractField(wage, wageStatus, "game_memory_person_wage", wageReason),
+            // 上游读取的是“周薪”原始值，但周期单位尚未在游戏界面核对，不能声称已知。
+            ["wage_period"] = UnavailableContractField("weekly_period_not_verified_against_ui"),
+            ["start_date"] = UnavailableContractField("no_verified_contract_start_layout"),
+            ["contract_type"] = UnavailableContractField("no_verified_contract_type_field"),
+            ["renewal_status"] = UnavailableContractField("no_verified_renewal_status_field"),
+            ["release_clause"] = UnavailableContractField("no_verified_release_clause_field"),
+            ["bonuses"] = UnavailableContractField("upstream_dump_has_no_bonus_fields"),
+            // CON_STATUS_FLAGS 是转会挂牌状态位，不是合同有效性；不能拿来推断合同状态。
+            ["state"] = UnavailableContractField("status_flags_are_transfer_listing_not_contract_state"),
+        };
     }
 
     private string? BirthDate(JsonElement player, MappingDiagnostics diagnostics)

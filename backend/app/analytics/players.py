@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -75,6 +76,7 @@ def _snapshot_columns() -> list:
         PlayerSnapshot.market_value,
         PlayerSnapshot.wage,
         PlayerSnapshot.contract_end,
+        PlayerSnapshot.contract_fields_json,
         PlayerSnapshot.height_cm,
         PlayerSnapshot.foot,
         PlayerSnapshot.minutes_played,
@@ -530,6 +532,17 @@ def _ordering(sort: str, base: Any):
     return column.desc() if desc else column.asc()
 
 
+def _contract_fields(raw: str | None) -> dict[str, Any] | None:
+    """合同分字段 JSON。缺失或损坏时返回 None：不能据此推断合同存在或不存在。"""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, object]:
     club = clubs.get(row.club_id) if row.club_id else None
     return {
@@ -557,6 +570,7 @@ def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, ob
         "market_value": row.market_value,
         "wage": row.wage,
         "contract_end": row.contract_end.isoformat() if row.contract_end else None,
+        "contract_fields": _contract_fields(row.contract_fields_json),
         "observed_at": iso(row.observed_at),
         "game_date": row.game_date.isoformat() if row.game_date else None,
         "data_completeness": row.data_completeness,
@@ -591,6 +605,8 @@ def _snapshot_summary(
         "market_value": snapshot.market_value if snapshot else None,
         "wage": snapshot.wage if snapshot else None,
         "contract_end": snapshot.contract_end.isoformat() if snapshot and snapshot.contract_end else None,
+        # V4.3.6 Phase 3：分字段合同能力。缺失时为空，不推断任何字段。
+        "contract_fields": _contract_fields(snapshot.contract_fields_json) if snapshot else None,
         "height_cm": snapshot.height_cm if snapshot else None,
         "foot": snapshot.foot if snapshot else None,
         "observed_at": iso(snapshot.observed_at) if snapshot else None,
