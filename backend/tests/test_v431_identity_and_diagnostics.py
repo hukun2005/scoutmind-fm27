@@ -86,7 +86,10 @@ def test_player_api_exposes_name_metadata(client, db, save: FmSave) -> None:
     assert bobby["name_verified"] is True
     assert bobby["name_source"]
     assert by_name["Mario Bianchi"]["name_zh"] is None
-    assert by_name["Mario Bianchi"]["name_verified"] is False
+    # V4.3.6：name_verified 表示“姓名来自游戏且已核对”，不是“有中文名”。
+    # 没有官方中文名时保持英文原名，但原名本身仍是已验证的游戏数据。
+    assert by_name["Mario Bianchi"]["name_verified"] is True
+    assert by_name["Mario Bianchi"]["name_status"] == "VERIFIED_ORIGINAL_NAME"
 
 
 def test_chinese_and_english_search_return_same_identity(client, db, save: FmSave) -> None:

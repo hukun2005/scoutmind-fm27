@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable
 from uuid import uuid4
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -87,6 +87,12 @@ class ImportOutcome:
     transfers_created: int = 0
     transfers_updated: int = 0
     transfers_skipped: int = 0
+    #: V4.3.6 Phase 4：逐层诊断计数（解析 / 身份匹配 / 去重 / 入库 / 展示）。
+    transfers_parsed: int = 0
+    transfers_identity_matched: int = 0
+    transfers_identity_unresolved: int = 0
+    transfers_deduplicated: int = 0
+    transfers_conflicts: int = 0
     statistics_created: int = 0
     statistics_updated: int = 0
     availability_created: int = 0
@@ -787,10 +793,20 @@ class ScanImporter:
         job.warnings_json = json.dumps(outcome.warnings, ensure_ascii=False)
         job.coverage_json = json.dumps(outcome.coverage, ensure_ascii=False)
         job.transfer_read_status = payload.transfers_read_status
+        stored_transfers = self.session.scalar(
+            select(func.count()).select_from(Transfer).where(Transfer.fm_save_id == job.fm_save_id)
+        )
         job.transfer_counts_json = json.dumps(
             {
                 **payload.transfer_diagnostics,
                 "payload_transfers": len(payload.transfers),
+                "parsed_records": outcome.transfers_parsed,
+                "identity_matched": outcome.transfers_identity_matched,
+                "identity_unresolved": outcome.transfers_identity_unresolved,
+                "deduplicated": outcome.transfers_deduplicated,
+                "conflicts": outcome.transfers_conflicts,
+                "stored": outcome.transfers_created,
+                "displayed": stored_transfers or 0,
                 "transfers_created": outcome.transfers_created,
                 "transfers_updated": outcome.transfers_updated,
                 "transfers_skipped": outcome.transfers_skipped,
@@ -1411,6 +1427,7 @@ class ScanImporter:
                 self._reject(job, index, "transfer", exc, outcome, raw)
                 continue
             raw_record.read_status = "PARSED"
+            outcome.transfers_parsed += 1
             existing = self.session.scalar(
                 select(Transfer).where(
                     Transfer.fm_save_id == job.fm_save_id,
@@ -1419,6 +1436,25 @@ class ScanImporter:
             )
             effective_fee = _effective_fee(record)
             if existing is not None:
+                outcome.transfers_deduplicated += 1
+                # 多来源冲突必须显式报告：同一交易 ID 的日期/金额不一致时保留既有值，
+                # 不用新来源覆盖旧来源（更不能把低可信度数据当高可信度）。
+                conflicts = []
+                if record.status == existing.status:
+                    if existing.transfer_date != record.transfer_date:
+                        conflicts.append(
+                            f"日期 {existing.transfer_date} → {record.transfer_date}"
+                        )
+                    if (existing.effective_fee or 0) != (effective_fee or 0):
+                        conflicts.append(
+                            f"成交金额 {existing.effective_fee} → {effective_fee}"
+                        )
+                if conflicts:
+                    outcome.transfers_conflicts += 1
+                    outcome.warnings.append(
+                        f"转会 {record.record_id} 与既有记录不一致（{'；'.join(conflicts)}）："
+                        + "已保留既有值，未覆盖。"
+                    )
                 if existing.status in {"pending", "future", "unknown"} and record.status != existing.status:
                     previous_status = existing.status
                     existing.status = record.status
@@ -1452,6 +1488,10 @@ class ScanImporter:
                         )
                     )
                     instance_id = instance.id if instance is not None else None
+            if instance_id is not None:
+                outcome.transfers_identity_matched += 1
+            else:
+                outcome.transfers_identity_unresolved += 1
             transfer = Transfer(
                 fm_save_id=job.fm_save_id,
                 import_job_id=job.id,

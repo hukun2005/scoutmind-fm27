@@ -88,6 +88,43 @@ internal static class V436DateAndTransferTests
                 "原始记录数必须原样保留");
         });
 
+        harness.Run("转会：身份匹配失败与部分数据必须与布局不支持区分", () =>
+        {
+            var identityFailed = mapper.Map(
+                Dump("\"gameDate\":\"2027-08-24\",\"gameDateSource\":\"memory\",\"dealRecords\":0,\"dealShapeHits\":4,\"dealTableStatus\":\"IDENTITY_UNRESOLVED\""),
+                Game,
+                "1.0.0");
+            using var identityDocument = JsonDocument.Parse(identityFailed.Payload);
+            TestHarness.Equal(
+                "IDENTITY_UNRESOLVED",
+                identityDocument.RootElement.GetProperty("transfers_read_status").GetString(),
+                "形态命中但身份失败必须报告 IDENTITY_UNRESOLVED");
+            TestHarness.Equal(
+                4,
+                identityDocument.RootElement.GetProperty("transfer_diagnostics").GetProperty("identity_unresolved").GetInt32(),
+                "身份未匹配数必须保留");
+
+            var partial = mapper.Map(
+                Dump("\"gameDate\":\"2027-08-24\",\"gameDateSource\":\"memory\",\"dealRecords\":3,\"dealShapeHits\":5,\"dealAgreed\":1,\"dealTableStatus\":\"PARTIAL_DATA\""),
+                Game,
+                "1.0.0");
+            using var partialDocument = JsonDocument.Parse(partial.Payload);
+            TestHarness.Equal(
+                "PARTIAL_DATA",
+                partialDocument.RootElement.GetProperty("transfers_read_status").GetString(),
+                "部分记录身份未匹配必须报告 PARTIAL_DATA");
+
+            var readFailed = mapper.Map(
+                Dump("\"gameDate\":\"2027-08-24\",\"gameDateSource\":\"memory\",\"dealRecords\":0,\"dealTableStatus\":\"READ_FAILED\""),
+                Game,
+                "1.0.0");
+            using var failedDocument = JsonDocument.Parse(readFailed.Payload);
+            TestHarness.Equal(
+                "READ_FAILED",
+                failedDocument.RootElement.GetProperty("transfers_read_status").GetString(),
+                "扫描异常必须报告 READ_FAILED");
+        });
+
         harness.Run("存档：滚动备份文件不属于候选存档", () =>
         {
             TestHarness.True(

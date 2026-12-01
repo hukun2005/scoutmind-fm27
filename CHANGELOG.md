@@ -4,39 +4,47 @@
 
 ## [V4.3.6] - 2026-12-01
 
-真实数据可信度专项：游戏日期来源、转会 Deal Table 读取状态、存档身份多证据识别。原则：宁可
-`BLOCKED` / 未验证，也不用赛程日期、电脑日期或猜测的存档冒充真实数据。
+真实数据可信度专项：游戏日期多来源、球员姓名来源、分字段合同、转会 Deal Table 读取状态、存档身份多证据识别。
+原则：宁可 `BLOCKED` / 未验证，也不用赛程日期、电脑日期或猜测的存档冒充真实数据。
+
+### 新增
+
+- **游戏日期多来源**：界面 OCR（连续 3 次一致）+ 内存候选 + 人工确认；真实环境读到 `2027-08-24`，
+  内存赛程日期只作未验证候选；正式 `game_date` 仅接受 `verified`。
+- **球员姓名来源**：Reader 输出 `name_status / name_source / name_verified / name_language`；
+  中文名优先、英文原名保留；缺失或占位符标 `NAME_UNAVAILABLE`，不生成替代姓名。
+- **分字段合同**：每名球员输出 `contract` 对象，字段独立记录 `value / status / source / reason`；
+  仅到期日与工资可 `VERIFIED`，其余字段显式 `UNAVAILABLE`。
+- **转会逐层诊断**：`raw_deal_records / parsed_records / identity_matched / identity_unresolved /
+  deduplicated / conflicts / stored / displayed`；重复扫描幂等，多来源冲突保留既有值并告警。
 
 ### 修复
 
-- **游戏日期不再用赛程日期冒充**：Reader 不再把上游 `meta.gameDate`（实为球队赛程中的比赛日期，
-  或系统日期回退）写入 `scan.game_date`；改为 `game_date=null` +
-  `game_date_status`（`unverified_schedule_reference` / `unverified_derived_system_date`）+
-  `game_date_candidates`。后端在协议边界再次强制：状态不是 `verified` 一律置空，仅把候选日期存到
-  `game_date_candidate`，`game_date` 保持 `NULL`。前端把“游戏日期”和“赛程参考日期”分区显示。
-- **转会 0 条不再等于读取失败**：Reader 输出 `transfers_read_status` 与 `transfer_diagnostics`
-  （原始 Deal 记录数、deal 数、表状态）；新增 `raw_deal_records` 原始层，逐条保留 raw JSON，
-  解析失败标 `REJECTED` 而非静默丢弃；`import_jobs` 记录读取状态与逐层计数；前端空状态按真实读取
-  状态解释，`LAYOUT_UNSUPPORTED` / `READ_FAILED` 不再显示成“没有转会”。
-- **存档身份支持用户确认一次**：排除 `last save overwrite backup.fm` 等滚动备份；`save-identity
-  --save-file <文件> --verify` 允许在无文件独占锁时由用户明确确认当前存档（文件锁仍只作辅助证据），
-  确认后指纹稳定，扫描不再因 4 个候选全部“无锁”而永久 `AMBIGUOUS_SAVE_FILES`。
-- **不伪造转会日期**：已达成转会缺少生效日期时不再用 `observed_at`（电脑时间）补位，改为告警并跳过
-  该条业务记录，原始记录仍保留在 `raw_deal_records`。
+- **游戏日期不再用赛程日期冒充**：上游 `meta.gameDate` 只进入 `game_date_candidates`；
+  后端协议边界再次强制：状态不是 `verified` 一律置空。
+- **转会 0 条不再等于读取失败**：状态区分 `LAYOUT_UNSUPPORTED / READ_FAILED / IDENTITY_UNRESOLVED /
+  PARTIAL_DATA / SUPPORTED_EMPTY / BLOCKED`；原始 Deal 记录逐条保留，解析失败标 `REJECTED`。
+- **存档身份支持用户确认一次**：排除滚动备份；`save-identity --save-file <文件> --verify` 在无独占锁时
+  由用户明确确认当前存档，文件锁仅作辅助证据。
+- **不伪造转会日期**：已达成转会缺少生效日期时告警并跳过业务行，原始记录仍保留。
 
 ### 数据库
 
-- 新增迁移 `d1e2f3a4b5c6`：`player_snapshots` / `player_availability` 增加
-  `game_date_status` / `game_date_source` / `game_date_candidate`；`import_jobs` 增加
-  `transfer_read_status` / `transfer_counts_json`；新建 `raw_deal_records`。全部为可空或带默认值，可回滚。
+- 迁移 `d1e2f3a4b5c6`：`player_snapshots` / `player_availability` 日期来源字段、
+  `import_jobs.transfer_read_status` / `transfer_counts_json`、新表 `raw_deal_records`；
+- 迁移 `e2f3a4b5c6d7`：球员姓名来源与验证状态；
+- 迁移 `f3a4b5c6d7e8`：`player_snapshots.contract_fields_json`；
+- 转会逐层计数复用 `transfer_counts_json`，无需新表。全部可回滚。
 
 ### 已知限制
 
-- **世界时钟未定位（BLOCKED）**：构建 26620374 上未找到可验证的世界日期内存字段（实验见
-  `docs/audit/V4.3.6_BASELINE_AUDIT.md`）。因此游戏日期显示为“未验证”，赛程日期只作参考。
-- **Deal Table 布局不支持（LAYOUT_UNSUPPORTED）**：该构建下形态匹配 0 条，转会数据仍为空；
-  现在会明确报告读取能力问题并附逐层计数，而不是伪造或把失败当 0 条。
+- **世界时钟内存字段未定位**：构建 26620374 上未找到可验证的世界日期内存字段；正式游戏日期
+  依赖界面 OCR（真实环境已验证 `2027-08-24`），赛程日期只作未验证候选。
+- **Deal Table 布局不支持（LAYOUT_UNSUPPORTED）**：身份匹配 0 条，20,619 条哨兵/日期形态候选
+  未通过身份校验，不当作 Deal 记录；转会数据仍为空，但会明确报告读取能力问题并附逐层计数。
 - **历史转会来源（BLOCKED）**：没有可靠的受支持导出通道；只能通过 CSV/JSON 手工导入。
+- **A→B→A（PASS，REAL）**：埃弗顿 → 北京国安 → 埃弗顿真实切换；两次身份均 `verified`，
+  B（18,614 人）与 A（57,081 人）数据不串；切回 A 时旧指纹因文件重写安全失效并重新确认。
 
 ## [V4.3.5] - 2026-11-30
 

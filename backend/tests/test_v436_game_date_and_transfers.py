@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
 
 from sqlalchemy import select
@@ -18,7 +19,7 @@ from app.ingestion.protocol import ScanMeta, ScanPayload
 from app.models import ImportJob, PlayerInstance, PlayerSnapshot, RawDealRecord
 from app.services import game_clock
 
-from tests.helpers import player_row, scan_document
+from tests.helpers import player_row, scan_document, transfer_row
 
 
 def _import(db, save, *, scan_id: str, observed: datetime, scan_extra: dict, doc_extra: dict | None = None):
@@ -183,3 +184,84 @@ def test_raw_deal_records_are_preserved_even_when_rejected(db, save) -> None:
     assert len(raw) == 1
     assert raw[0].read_status == "REJECTED"
     assert "缺少必填字段" in raw[0].raw_json
+
+
+def _import_transfer_scan(db, save, *, scan_id: str, transfers: list[dict]) -> ImportJob:
+    document = scan_document(
+        scan_id=scan_id,
+        when=datetime(2027, 8, 24, 12, tzinfo=timezone.utc),
+        players=[player_row("P1", "Known Player")],
+        transfers=transfers,
+    )
+    document["scan"].update({"game_date": "2027-08-24", "game_date_status": "verified"})
+    document["transfers_read_status"] = "PARTIAL_DATA"
+    document["transfer_diagnostics"] = {
+        "raw_deal_records": 5,
+        "shape_hits": 6,
+        "identity_matched": 2,
+        "identity_unresolved": 3,
+        "table_status": "PARTIAL_DATA",
+    }
+    ScanImporter(db).import_payload(save.id, ScanPayload.model_validate(document))
+    db.commit()
+    return db.scalars(select(ImportJob).where(ImportJob.scan_id == scan_id)).one()
+
+
+def test_transfer_diagnostics_count_each_layer(db, save) -> None:
+    """七项诊断必须逐层计数：原始、解析、身份匹配/失败、去重、入库、展示。"""
+    job = _import_transfer_scan(
+        db,
+        save,
+        scan_id="diag-1",
+        transfers=[
+            transfer_row("T1", "P1", "Known Player", fee=1_000_000),
+            transfer_row("T2", "P-unknown", "Unknown Player", fee=None, status="agreed"),
+        ],
+    )
+
+    counts = json.loads(job.transfer_counts_json)
+    assert job.transfer_read_status == "PARTIAL_DATA"
+    assert counts["raw_deal_records"] == 5
+    assert counts["parsed_records"] == 2
+    assert counts["identity_matched"] == 1
+    assert counts["identity_unresolved"] == 1
+    assert counts["deduplicated"] == 0
+    assert counts["stored"] == 2
+    assert counts["displayed"] == 2
+
+
+def test_transfer_rescan_is_idempotent_and_counts_deduplicated(db, save) -> None:
+    """同一交易重复扫描不得重复入库：第二次计入去重，入库与展示数量保持不变。"""
+    transfer = transfer_row("T1", "P1", "Known Player", fee=1_000_000)
+    _import_transfer_scan(db, save, scan_id="diag-first", transfers=[transfer])
+    second = _import_transfer_scan(db, save, scan_id="diag-second", transfers=[transfer])
+
+    counts = json.loads(second.transfer_counts_json)
+    assert second.transfer_count == 0
+    assert counts["deduplicated"] == 1
+    assert counts["stored"] == 0
+    assert counts["displayed"] == 1
+
+
+def test_transfer_source_conflict_is_reported_and_not_overwritten(db, save) -> None:
+    """同一交易 ID 的金额/日期冲突必须显式报告，且不用新来源覆盖既有记录。"""
+    from app.models import Transfer
+
+    _import_transfer_scan(
+        db,
+        save,
+        scan_id="conflict-first",
+        transfers=[transfer_row("T1", "P1", "Known Player", fee=1_000_000, when="2026-07-01")],
+    )
+    second = _import_transfer_scan(
+        db,
+        save,
+        scan_id="conflict-second",
+        transfers=[transfer_row("T1", "P1", "Known Player", fee=2_000_000, when="2026-07-02")],
+    )
+
+    counts = json.loads(second.transfer_counts_json)
+    assert counts["conflicts"] == 1
+    stored = db.scalars(select(Transfer).where(Transfer.source_record_id == "T1")).one()
+    assert float(stored.effective_fee or 0) == 1_000_000
+    assert stored.transfer_date == date(2026, 7, 1)

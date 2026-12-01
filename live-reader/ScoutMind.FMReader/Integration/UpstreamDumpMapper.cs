@@ -173,6 +173,7 @@ public sealed partial class UpstreamDumpMapper
         var gameDateSource = ReadString(meta, "gameDateSource");
         var generated = ReadString(meta, "generated");
         var dealRecords = ReadInt(meta, "dealRecords");
+        var dealShapeHits = ReadInt(meta, "dealShapeHits");
         var dealAgreed = ReadInt(meta, "dealAgreed");
         var dealTableStatus = ReadString(meta, "dealTableStatus");
         var rowIndex = 0;
@@ -204,7 +205,7 @@ public sealed partial class UpstreamDumpMapper
         var coverage = BuildCoverage(playerNodes.Count, clubs.Count, diagnostics);
         // 分母用实际输出的球员数：姓名缺失被跳过的行不应算进合同可读比例。
         warnings.AddRange(BuildWarnings(meta, diagnostics, coverage, playerNodes.Count));
-        warnings.AddRange(BuildDateAndTransferWarnings(gameDate, gameDateSource, dealRecords, dealTableStatus));
+        warnings.AddRange(BuildDateAndTransferWarnings(gameDate, gameDateSource, dealRecords, dealShapeHits, dealTableStatus));
 
         var payload = new JsonObject
         {
@@ -228,10 +229,16 @@ public sealed partial class UpstreamDumpMapper
                 ["game_date_candidates"] = BuildGameDateCandidates(gameDate, gameDateSource),
                 ["user_club_uid"] = userClubUid,
             },
-            ["transfers_read_status"] = TransferReadStatus(dealRecords, dealTableStatus),
+            ["transfers_read_status"] = TransferReadStatus(dealRecords, dealShapeHits, dealTableStatus),
             ["transfer_diagnostics"] = new JsonObject
             {
                 ["raw_deal_records"] = dealRecords,
+                // 形态命中数：在身份/球队过滤之前统计，用来区分“结构不支持”与“身份匹配失败”。
+                ["shape_hits"] = dealShapeHits,
+                ["identity_matched"] = dealRecords,
+                ["identity_unresolved"] = dealShapeHits is { } shape && dealRecords is { } matched
+                    ? Math.Max(0, shape - matched)
+                    : (int?)null,
                 ["agreed_deals"] = dealAgreed,
                 ["table_status"] = dealTableStatus,
             },
@@ -347,23 +354,46 @@ public sealed partial class UpstreamDumpMapper
         return false;
     }
 
-    private static string TransferReadStatus(int? dealRecords, string? tableStatus)
+    private static string TransferReadStatus(int? dealRecords, int? shapeHits, string? tableStatus)
     {
+        var status = tableStatus?.Trim().ToUpperInvariant();
         if (dealRecords is null)
         {
-            return "NOT_STARTED";
+            // 没有记录计数时，只有上游明确给出的状态可用；其余一律 NOT_STARTED。
+            return status switch
+            {
+                "READ_FAILED" => "READ_FAILED",
+                "BLOCKED" => "BLOCKED",
+                "LAYOUT_UNSUPPORTED" => "LAYOUT_UNSUPPORTED",
+                "SUPPORTED_EMPTY" => "SUPPORTED_EMPTY",
+                _ => "NOT_STARTED",
+            };
         }
 
         if (dealRecords > 0)
         {
-            return "DATA_FOUND";
+            return status switch
+            {
+                // Reader 已经确认部分记录身份无法匹配，必须原样上报，不能降级成完整数据。
+                "PARTIAL_DATA" => "PARTIAL_DATA",
+                "IDENTITY_UNRESOLVED" => "IDENTITY_UNRESOLVED",
+                _ => "DATA_FOUND",
+            };
         }
 
-        return tableStatus?.Trim().ToUpperInvariant() switch
+        // 形态命中 > 0 但身份匹配为 0：这是身份匹配失败，不是结构不支持。
+        if (shapeHits is > 0 || status is "IDENTITY_UNRESOLVED")
+        {
+            return "IDENTITY_UNRESOLVED";
+        }
+
+        return status switch
         {
             "SUPPORTED_EMPTY" => "SUPPORTED_EMPTY",
             "LAYOUT_UNSUPPORTED" => "LAYOUT_UNSUPPORTED",
             "READ_FAILED" => "READ_FAILED",
+            "BLOCKED" => "BLOCKED",
+            "PARTIAL_DATA" => "PARTIAL_DATA",
             _ => "UNKNOWN",
         };
     }
@@ -372,6 +402,7 @@ public sealed partial class UpstreamDumpMapper
         string? gameDate,
         string? source,
         int? dealRecords,
+        int? shapeHits,
         string? tableStatus)
     {
         var warnings = new List<string>();
@@ -388,10 +419,44 @@ public sealed partial class UpstreamDumpMapper
         }
         else if (dealRecords == 0)
         {
+            var status = tableStatus?.Trim().ToUpperInvariant();
+            string message;
+            if (status == "SUPPORTED_EMPTY")
+            {
+                message = "Deal Table 结构受支持但本次确实没有记录（SUPPORTED_EMPTY）。";
+            }
+            else if (status == "READ_FAILED")
+            {
+                message = "Deal Table 扫描失败（READ_FAILED）：这是读取失败，不是转会数为 0。";
+            }
+            else if (status == "BLOCKED")
+            {
+                message = "Deal Table 读取被安全门拒绝（BLOCKED）：没有产生任何转会结论。";
+            }
+            else if (status == "IDENTITY_UNRESOLVED")
+            {
+                message = shapeHits is { } identityShape
+                    ? $"Deal Table 形态匹配到 {identityShape} 条记录，但身份/球队无法匹配（IDENTITY_UNRESOLVED）："
+                      + "这是身份映射问题，不是转会数为 0。"
+                    : "Deal Table 读取到记录形态，但身份无法匹配（IDENTITY_UNRESOLVED）：这是身份映射问题，不是转会数为 0。";
+            }
+            else if (shapeHits is > 0)
+            {
+                message =
+                    $"Deal Table 未匹配到可确认记录（LAYOUT_UNSUPPORTED）：另有 {shapeHits} 条哨兵/日期形态候选"
+                    + "未通过身份/球队校验，不作为 Deal 记录，也不推断为转会。";
+            }
+            else
+            {
+                message = "Deal Table 未匹配到任何记录（LAYOUT_UNSUPPORTED/UNKNOWN）：这是读取能力问题，不是转会数为 0。";
+            }
+            warnings.Add(message);
+        }
+        else if (shapeHits is { } shape && shape > dealRecords)
+        {
             warnings.Add(
-                tableStatus?.Equals("SUPPORTED_EMPTY", StringComparison.OrdinalIgnoreCase) == true
-                    ? "Deal Table 结构受支持但本次确实没有记录（SUPPORTED_EMPTY）。"
-                    : "Deal Table 未匹配到任何记录（LAYOUT_UNSUPPORTED/UNKNOWN）：这是读取能力问题，不是转会数为 0。");
+                $"Deal Table 形态匹配 {shape} 条，其中 {dealRecords} 条身份匹配成功（PARTIAL_DATA）："
+                + "未匹配的记录保持未知，不做推断。");
         }
 
         return warnings;
