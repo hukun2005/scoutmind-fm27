@@ -23,8 +23,9 @@ CI 根因修复与工程化基础设施。
 ### 工程
 
 - PR #51（V4.4.6 P0 核心完整性）7 项检查全部通过后 Squash 合并为 `a6e8480`。
-- GitHub Auto Merge / Branch Protection / Merge Queue 因 Token 缺少 Administration 权限
-  无法通过 API 启用，已输出权限阻塞报告；不影响代码合并后的人工设置。
+- 已启用仓库 Auto Merge，并创建 `main-protection` Ruleset（id `28502811`）：
+  必需检查 `Quality Gate (required)`、要求分支与 main 同步、禁止强推与删除；
+  配置可从 `scripts/ci/ruleset-main.json` 复现。个人仓库不支持 Merge Queue。
 
 ## [V4.4.6] - 2026-12-01
 
