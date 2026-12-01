@@ -60,6 +60,7 @@ WorldDateResolverTests.Run(harness);
         VerifiedIdentityScopeTests.Run(harness);
         VerifiedLifecycleTests.Run(harness);
         PersonDiagnosticsTests.Run(harness);
+        PlayerIdentityFieldTests.Run(harness);
         await EngineTests.RunAsync(harness).ConfigureAwait(false);
 
         return harness.Summary();

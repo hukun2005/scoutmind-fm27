@@ -436,7 +436,17 @@ public sealed class FMSuperScoutMemoryEngine : IFmScanEngine
             var memory = _probeEnvironment.Open();
             var locator = _probeEnvironment.CreateLocator(memory);
             var probes = new ObjectProbes(memory, layout);
-            var located = locator.FindPlayers(layout, 96, TimeSpan.FromSeconds(25));
+            // 先在结构上排除"没有姓名也没有合同"的同偏移候选：固定的前 N 个地址会被这类记录占满，
+            // 导致姓名/合同探测恒为 0（采样偏差，而非偏移错误）。数量差异写进诊断，不静默过滤。
+            var validated = locator is IValidatedPlayerLocator validating
+                ? validating.FindPlayersValidated(layout, 96, TimeSpan.FromSeconds(25))
+                : null;
+            var located = validated?.Players ?? locator.FindPlayers(layout, 96, TimeSpan.FromSeconds(25));
+            if (validated is not null)
+            {
+                diagnostics.Add($"定位候选 {validated.Candidates} 个，身份字段有效 {validated.Players.Count} 个，跳过 {validated.Skipped} 个（姓名槽与合同槽都不可读）。");
+            }
+
             // 女子数据库的对象结构未单独核对：分开统计，不让它污染男子样本的比率，也不假装它已通过。
             var (men, women) = probes.SplitByGender(located);
             var players = men.Count > 0 ? men : located;

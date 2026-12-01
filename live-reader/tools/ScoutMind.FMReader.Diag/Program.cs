@@ -184,7 +184,10 @@ internal static class Program
                 {
                     using var memory = ScoutMind.FMReader.Engine.WinMemorySource.Open();
                     var locator = new ScoutMind.FMReader.Engine.HeapObjectLocator(memory);
-                    var players = locator.FindPlayers(layout, 60, TimeSpan.FromSeconds(20));
+                    var diverse = IntFlag(args, "--diverse", 0);
+                    var players = diverse > 0
+                        ? locator.FindPlayersDiverse(layout, diverse, Math.Max(diverse * 8, 60), TimeSpan.FromSeconds(30))
+                        : locator.FindPlayers(layout, 60, TimeSpan.FromSeconds(20));
                     var rows = new List<object>();
                     foreach (var item in players)
                     {
@@ -1684,11 +1687,14 @@ internal static class Program
                 }
 
                 var limit = Math.Max(1, IntFlag(args, "--count", 2000));
+                var perRegion = IntFlag(args, "--per-region", 0);
                 var match = FlagValue(args, "--match");
                 var compact = args.Contains("--compact", StringComparer.Ordinal);
                 using var memory = ScoutMind.FMReader.Engine.WinMemorySource.Open();
                 var locator = new ScoutMind.FMReader.Engine.HeapObjectLocator(memory);
-                var located = locator.FindPlayers(layout, limit, TimeSpan.FromSeconds(90));
+                var located = perRegion > 0
+                    ? locator.FindPlayersDiverse(layout, perRegion, limit, TimeSpan.FromSeconds(90))
+                    : locator.FindPlayers(layout, limit, TimeSpan.FromSeconds(90));
                 var items = new List<object>();
 
                 object Slot(ulong person, string layoutKey, string? value)
@@ -1868,10 +1874,306 @@ internal static class Program
                 return 0;
             }
 
+            case "peek":
+            {
+                // 只读诊断：转储任意地址的原始字节，并解释其中看起来像指针的 8 字节槽位。
+                var addressText = args.Length > 1 ? args[1] : null;
+                if (addressText is null)
+                {
+                    Console.Error.WriteLine("用法：peek <0x地址> [长度/十进制]");
+                    return 64;
+                }
+
+                var address = ParseAddress(addressText);
+                var length = args.Length > 2 ? ParseAddress(args[2]) : 256;
+                using var memory = ScoutMind.FMReader.Engine.WinMemorySource.Open();
+                var buffer = new byte[(int)Math.Clamp(length, 16, 4096)];
+                var ok = memory.TryReadBlock(address, buffer, buffer.Length);
+
+                var lines = new List<string>();
+                for (var offset = 0; ok && offset < buffer.Length; offset += 16)
+                {
+                    var count = Math.Min(16, buffer.Length - offset);
+                    lines.Add($"0x{offset:X4}  {Convert.ToHexString(buffer, offset, count)}");
+                }
+
+                var pointers = new List<object>();
+                for (var offset = 0; ok && offset + 8 <= buffer.Length; offset += 8)
+                {
+                    var value = BitConverter.ToUInt64(buffer, offset);
+                    if (value < 0x10000 || (value & 0x7) != 0)
+                    {
+                        continue;
+                    }
+
+                    string? nested = null;
+                    string? indirect = null;
+                    string? targetUtf8 = null;
+                    try
+                    {
+                        nested = memory.NestedString(address + (ulong)offset);
+                        indirect = memory.IndirectString(address + (ulong)offset);
+                        var payload = new byte[64];
+                        if (memory.TryReadBlock(value, payload, payload.Length))
+                        {
+                            var text = Encoding.UTF8.GetString(payload).Split('\0')[0];
+                            targetUtf8 = text.Length >= 2 && text.All(ch => !char.IsControl(ch)) ? text : null;
+                        }
+                    }
+                    catch (MemoryUnreadableException)
+                    {
+                    }
+
+                    pointers.Add(new
+                    {
+                        offset = $"0x{offset:X}",
+                        value = $"0x{value:X}",
+                        nested,
+                        indirect,
+                        target_utf8 = targetUtf8,
+                    });
+                }
+
+                Console.WriteLine(ToJson(new
+                {
+                    address = $"0x{address:X}",
+                    length = buffer.Length,
+                    read_ok = ok,
+                    lines,
+                    pointers,
+                }));
+                return ok ? 0 : 3;
+            }
+
+            case "search":
+            {
+                // 只读诊断：在可读内存区域里搜索字符串，输出命中地址与前后字节。
+                var needle = args.Length > 1 ? args[1] : null;
+                if (string.IsNullOrEmpty(needle))
+                {
+                    Console.Error.WriteLine("用法：search <文本> [--utf16] [--max 20]");
+                    return 64;
+                }
+
+                var utf16 = args.Contains("--utf16", StringComparer.Ordinal);
+                var max = Math.Max(1, IntFlag(args, "--max", 20));
+                var bytes = utf16 ? Encoding.Unicode.GetBytes(needle) : Encoding.UTF8.GetBytes(needle);
+                using var memory = ScoutMind.FMReader.Engine.WinMemorySource.Open();
+                var hits = new List<object>();
+                var buffer = new byte[1 << 20];
+                foreach (var region in memory.Regions)
+                {
+                    if (hits.Count >= max)
+                    {
+                        break;
+                    }
+
+                    ulong scanned = 0;
+                    while (scanned + (ulong)buffer.Length <= region.Size && hits.Count < max)
+                    {
+                        var address = region.Start + scanned;
+                        if (!memory.TryReadBlock(address, buffer, buffer.Length))
+                        {
+                            scanned += (ulong)buffer.Length;
+                            continue;
+                        }
+
+                        var span = new ReadOnlySpan<byte>(buffer);
+                        var index = 0;
+                        while (index <= span.Length - bytes.Length && hits.Count < max)
+                        {
+                            var found = span[index..].IndexOf(bytes);
+                            if (found < 0)
+                            {
+                                break;
+                            }
+
+                            var hitAddress = address + (ulong)(index + found);
+                            var context = new byte[96];
+                            var contextAddress = hitAddress > 48 ? hitAddress - 48 : hitAddress;
+                            memory.TryReadBlock(contextAddress, context, context.Length);
+                            var text = Encoding.UTF8.GetString(context).Split('\0')[0];
+                            hits.Add(new
+                            {
+                                address = $"0x{hitAddress:X}",
+                                context_address = $"0x{contextAddress:X}",
+                                context_hex = Convert.ToHexString(context),
+                                utf8_head = text.Length > 64 ? text[..64] : text,
+                            });
+                            index += found + bytes.Length;
+                        }
+
+                        scanned += (ulong)buffer.Length;
+                    }
+                }
+
+                Console.WriteLine(ToJson(new
+                {
+                    needle,
+                    encoding = utf16 ? "utf-16" : "utf-8",
+                    regions = memory.Regions.Count,
+                    count = hits.Count,
+                    hits,
+                }));
+                return hits.Count > 0 ? 0 : 1;
+            }
+
+            case "anchor":
+            {
+                // 只读诊断：按界面生日（+可选身高）在内存中定位真实球员记录，打印姓名/合同/俱乐部。
+                var dobText = FlagValue(args, "--dob");
+                if (dobText is null || !DateOnly.TryParse(dobText, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dob))
+                {
+                    Console.Error.WriteLine("用法：anchor --dob yyyy-MM-dd [--height 185] [--max-mb 2048] [--max 20]");
+                    return 64;
+                }
+
+                var expectedHeight = IntFlag(args, "--height", 0);
+                var maxHits = Math.Max(1, IntFlag(args, "--max", 20));
+                var maxMb = Math.Max(1, IntFlag(args, "--max-mb", 2048));
+                var raw = (uint)((dob.Year << 16) | dob.DayOfYear);
+                var status = await engine.GetStatusAsync(cancellation.Token).ConfigureAwait(false);
+                var layout = new LayoutResolver().Resolve(status.Build, GameVersionOf(status));
+                if (layout is null)
+                {
+                    Console.Error.WriteLine("未登记的构建");
+                    return 3;
+                }
+
+                using var memory = ScoutMind.FMReader.Engine.WinMemorySource.Open();
+                var bounds = memory.Bounds;
+                var found = new List<object>();
+                var buffer = new byte[1 << 20];
+                long scannedBytes = 0;
+                var limitBytes = (long)maxMb * 1024 * 1024;
+                foreach (var region in memory.Regions)
+                {
+                    if (found.Count >= maxHits || scannedBytes >= limitBytes)
+                    {
+                        break;
+                    }
+
+                    ulong scanned = 0;
+                    while (scanned + (ulong)buffer.Length <= region.Size && found.Count < maxHits && scannedBytes < limitBytes)
+                    {
+                        var address = region.Start + scanned;
+                        scannedBytes += buffer.Length;
+                        if (!memory.TryReadBlock(address, buffer, buffer.Length))
+                        {
+                            scanned += (ulong)buffer.Length;
+                            continue;
+                        }
+
+                        var span = new ReadOnlySpan<byte>(buffer);
+                        var index = 0;
+                        while (index <= span.Length - 4 && found.Count < maxHits)
+                        {
+                            var match = span[index..].IndexOf(BitConverter.GetBytes(raw));
+                            if (match < 0)
+                            {
+                                break;
+                            }
+
+                            var dobAddress = address + (ulong)(index + match);
+                            index += match + 4;
+                            if (dobAddress < 0x88)
+                            {
+                                continue;
+                            }
+
+                            var person = dobAddress - 0x88;
+                            try
+                            {
+                                var vtable = memory.Pointer(person);
+                                var inModule = (bounds.GpBase != 0 && vtable >= bounds.GpBase && vtable < bounds.GpEnd)
+                                               || (bounds.GaBase != 0 && vtable >= bounds.GaBase && vtable < bounds.GaEnd);
+                                if (!inModule)
+                                {
+                                    continue;
+                                }
+
+                                var block = (ulong)((long)person - 0x288);
+                                var ca = memory.UInt16(block + layout["PLAO_CA"]);
+                                var pa = memory.UInt16(block + layout["PLAO_PA"]);
+                                var height = memory.UInt16(block + layout["PLAO_HEIGHT"]);
+                                if (ca is < 1 or > 200 || (expectedHeight > 0 && height != expectedHeight))
+                                {
+                                    continue;
+                                }
+
+                                var first = memory.NestedString(person + layout["PERO_FIRST_NAME"]);
+                                var second = memory.NestedString(person + layout["PERO_SECOND_NAME"]);
+                                var common = memory.NestedString(person + layout["PERO_COMMON_NAME"]);
+                                var full = memory.NestedString(person + 0x40);
+                                var contract = memory.Pointer(person + layout["PERO_FULL_CONTRACT"]);
+                                string? club = null;
+                                int? expiryYear = null;
+                                if (contract != 0 && (contract & 0x7) == 0 && memory.IsReadable(contract + layout["CON_TEAM"], 8))
+                                {
+                                    var expiry = FmDate.Decode(memory.UInt32(contract + layout["CON_EXPIRY"]));
+                                    expiryYear = expiry.Year == 0 ? null : expiry.Year;
+                                    var team = memory.Pointer(contract + layout["CON_TEAM"]);
+                                    if (team != 0 && (team & 0x7) == 0 && memory.IsReadable(team + layout["TEAM_CLUB"], 8))
+                                    {
+                                        var clubAddress = memory.Pointer(team + layout["TEAM_CLUB"]);
+                                        if (clubAddress != 0)
+                                        {
+                                            club = memory.IndirectString(clubAddress + layout["CLUB_NAME"]);
+                                        }
+                                    }
+                                }
+
+                                found.Add(new
+                                {
+                                    person = $"0x{person:X}",
+                                    dob_address = $"0x{dobAddress:X}",
+                                    ca,
+                                    pa,
+                                    height,
+                                    first,
+                                    second,
+                                    common,
+                                    full_name = full,
+                                    contract = $"0x{contract:X}",
+                                    contract_expiry_year = expiryYear,
+                                    club,
+                                });
+                            }
+                            catch (MemoryUnreadableException)
+                            {
+                            }
+                        }
+
+                        scanned += (ulong)buffer.Length;
+                    }
+                }
+
+                Console.WriteLine(ToJson(new
+                {
+                    mode = "anchor",
+                    build = status.Build,
+                    layout = layout.Name,
+                    dob = dob.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    dob_raw = $"0x{raw:X8}",
+                    scanned_mb = scannedBytes / (1024 * 1024),
+                    count = found.Count,
+                    records = found,
+                }));
+                return found.Count > 0 ? 0 : 1;
+            }
+
             default:
-                Console.Error.WriteLine("用法：ScoutMind.FMReader.Diag [status|probe|scan|foot]");
+                Console.Error.WriteLine("用法：ScoutMind.FMReader.Diag [status|probe|scan|foot|peek|search|anchor]");
                 return 64;
         }
+    }
+
+    private static ulong ParseAddress(string text)
+    {
+        var trimmed = text.Trim();
+        return trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? ulong.Parse(trimmed[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture)
+            : ulong.Parse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture);
     }
 
     private static string? FlagValue(string[] args, string flag)
