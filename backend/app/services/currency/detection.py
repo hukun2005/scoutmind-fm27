@@ -40,8 +40,12 @@ from .constants import (
     SAVE_CURRENCY_CONFLICT,
     SAVE_CURRENCY_DETECTED,
     SAVE_CURRENCY_UNKNOWN,
+    SUPPORTED_CURRENCIES,
     normalize_currency,
 )
+
+#: 用户显式声明存档货币时使用的来源标识（不是自动识别，但属于可追溯证据）。
+SAVE_CURRENCY_SOURCE_USER = "user_declared"
 
 #: 从原始记录中提取币种符号/代码（仅作辅助证据）。
 _SYMBOL_PATTERN = re.compile(r"([£€$¥￥₩])|(?<![A-Za-z])(EUR|GBP|USD|CNY|JPY|KRW|BRL|ARS|TRY)(?![A-Za-z])")
@@ -236,10 +240,36 @@ def decide(evidence: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def detect_save_currency(db: Session, save_id: int, *, persist: bool = True) -> dict[str, Any]:
-    """执行识别并（可选）写入 ``save_currency_profiles``。"""
+def detect_save_currency(
+    db: Session, save_id: int, *, persist: bool = True, preserve_user_declared: bool = True
+) -> dict[str, Any]:
+    """执行识别并（可选）写入 ``save_currency_profiles``。
+
+    真实 FM27 存档没有币种字段，自动识别通常只能是 ``UNKNOWN``。若用户已显式声明，
+    默认保留声明，避免一次后台识别把人工证据覆盖成 UNKNOWN；只有显式要求
+    ``preserve_user_declared=False`` 才会用自动识别结果覆盖。
+    """
     evidence = collect_evidence(db, save_id)
     decision = decide(evidence)
+    if preserve_user_declared and persist:
+        existing = db.scalar(
+            select(SaveCurrencyProfile).where(SaveCurrencyProfile.fm_save_id == save_id)
+        )
+        if (
+            existing is not None
+            and existing.source == SAVE_CURRENCY_SOURCE_USER
+            and decision["status"] == SAVE_CURRENCY_UNKNOWN
+        ):
+            return {
+                "save_id": save_id,
+                "currency": existing.currency,
+                "status": existing.status,
+                "confidence": existing.confidence,
+                "reason": "保留用户显式声明：自动识别没有字段证据，不得覆盖人工声明",
+                "evidence": evidence,
+                "detected_at": iso(utcnow()),
+                "rule": "用户声明优先于证据不足的自动识别",
+            }
     payload = {
         "save_id": save_id,
         **decision,
@@ -260,6 +290,82 @@ def detect_save_currency(db: Session, save_id: int, *, persist: bool = True) -> 
         profile.detected_at = utcnow()
         db.flush()
     return payload
+
+
+def declare_save_currency(
+    db: Session,
+    save_id: int,
+    currency: str,
+    *,
+    declared_by: str = "local",
+    note: str | None = None,
+) -> dict[str, Any]:
+    """用户显式声明存档货币。
+
+    FM27 fmsave 不声明存档币种（见 ``fm27_transfer_forensics.constants``），
+    自动识别在真实存档上只能是 ``UNKNOWN``。用户声明是唯一可追溯的人工证据，
+    因此写为 ``CONFIRMED`` + ``source=user_declared``，并保留此前的识别证据，
+    便于审计与撤销。自动识别不会把该声明再当作“字段证据”，避免循环论证。
+    """
+    code = normalize_currency(currency)
+    if code not in SUPPORTED_CURRENCIES:
+        raise ValueError(f"不支持的币种：{currency!r}")
+    profile = db.scalar(select(SaveCurrencyProfile).where(SaveCurrencyProfile.fm_save_id == save_id))
+    previous: dict[str, Any] = {}
+    if profile is None:
+        profile = SaveCurrencyProfile(fm_save_id=save_id)
+        db.add(profile)
+    else:
+        try:
+            previous = json.loads(profile.evidence_json or "{}")
+        except ValueError:
+            previous = {}
+    payload = {
+        "save_id": save_id,
+        "currency": code,
+        "status": SAVE_CURRENCY_CONFIRMED,
+        "confidence": 1.0,
+        "reason": "用户显式声明存档货币（人工证据，不是自动识别）",
+        "evidence": {
+            "source": SAVE_CURRENCY_SOURCE_USER,
+            "declared_by": declared_by,
+            "note": note,
+            "previous_status": previous.get("status"),
+            "previous_currency": previous.get("currency"),
+        },
+        "detected_at": iso(utcnow()),
+        "rule": "用户声明可覆盖 UNKNOWN，但保留此前证据；金额本身永不被改写",
+    }
+    profile.currency = code
+    profile.status = SAVE_CURRENCY_CONFIRMED
+    profile.confidence = 1.0
+    profile.source = SAVE_CURRENCY_SOURCE_USER
+    profile.evidence_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    profile.detected_at = utcnow()
+    db.flush()
+    return payload
+
+
+def resolved_currency(db: Session, save_id: int) -> dict[str, Any]:
+    """返回当前可用于金额解释的存档币种。
+
+    只有 ``CONFIRMED`` / ``DETECTED`` 且币种受支持时才给出代码；
+    ``UNKNOWN`` / ``CONFLICT`` 返回 ``None``，调用方必须放弃跨币种比较。
+    """
+    profile = db.scalar(select(SaveCurrencyProfile).where(SaveCurrencyProfile.fm_save_id == save_id))
+    if profile is None:
+        return {"currency": None, "status": SAVE_CURRENCY_UNKNOWN, "source": None, "confidence": None}
+    code = normalize_currency(profile.currency)
+    usable = (
+        code in SUPPORTED_CURRENCIES
+        and profile.status in {SAVE_CURRENCY_CONFIRMED, SAVE_CURRENCY_DETECTED}
+    )
+    return {
+        "currency": code if usable else None,
+        "status": profile.status,
+        "source": profile.source,
+        "confidence": profile.confidence,
+    }
 
 
 def save_currency_profile(db: Session, save_id: int) -> dict[str, Any] | None:

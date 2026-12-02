@@ -21,8 +21,14 @@ from sqlalchemy.orm import Session
 
 from ..models import CurrencyConversion, Transfer, TransferClause
 from ..utils import normalize_name
-from .currency import engine
-from .currency.constants import BASE_CURRENCY, TRUST_PARTIALLY_VERIFIED, TRUST_UNVERIFIED
+from .currency import detection, engine
+from .currency.constants import (
+    BASE_CURRENCY,
+    SUPPORTED_CURRENCIES,
+    TRUST_PARTIALLY_VERIFIED,
+    TRUST_UNVERIFIED,
+    normalize_currency,
+)
 from .transfer_ledger_adapter import list_transfers
 
 #: 未完成/待生效状态；不得当成真实成交。
@@ -133,17 +139,47 @@ def _trust_for(verification: str) -> str:
     return TRUST_UNVERIFIED
 
 
+def _effective_currency(
+    row_currency: str | None, profile: dict[str, Any]
+) -> tuple[str | None, str | None]:
+    """确定一条金额的“解释币种”及来源，绝不猜测。
+
+    * 行内币种有效 → 使用行内币种；
+    * 行内币种为 UNKNOWN/空 → 仅在存档币种已确认/识别时使用存档币种，
+      并把来源标记为 ``save_profile``（可信度因此降级为部分验证）；
+    * 两者都不可用 → 返回 ``(None, None)``，调用方跳过该金额。
+    """
+    code = normalize_currency(row_currency)
+    if code in SUPPORTED_CURRENCIES and code != "UNKNOWN":
+        return code, "row"
+    profile_code = normalize_currency(profile.get("currency"))
+    if profile_code in SUPPORTED_CURRENCIES:
+        return profile_code, f"save_profile:{profile.get('source') or profile.get('status')}"
+    return None, None
+
+
 def normalize_save_amounts(
     db: Session, save_id: int, *, target_currency: str = BASE_CURRENCY, limit: int = 5000
 ) -> dict[str, Any]:
     """为真实交易金额建立可追溯归一化记录（幂等）；不修改 transfer_history。"""
     transfers = list_transfers(db, save_id, include_pending=False, limit=limit)
+    profile = detection.resolved_currency(db, save_id)
     created = 0
     converted = 0
     unavailable = 0
+    unresolved_currency = 0
+    currency_sources: Counter[str] = Counter()
     by_transfer = {row.transfer_id: row for row in transfers}
     for row in transfers:
+        currency, currency_source = _effective_currency(row.currency, profile)
+        if currency is None:
+            unresolved_currency += 1
+            continue
+        currency_sources[str(currency_source)] += 1
         trust = _trust_for(row.verification_status)
+        if currency_source.startswith("save_profile") and trust == "VERIFIED":
+            # 币种来自存档级声明/识别而非记录字段：金额可信，但币种解释只是部分验证。
+            trust = TRUST_PARTIALLY_VERIFIED
         fields = (
             ("base_fee", row.base_fee),
             ("fee_paid", row.fee_paid),
@@ -159,11 +195,16 @@ def normalize_save_amounts(
                 scope_type=f"transfer.{name}"[:24],
                 scope_id=row.transfer_id,
                 amount=amount,
-                currency=row.currency,
+                currency=currency,
                 target_currency=target_currency,
                 on_date=row.transfer_date,
                 trust=trust,
-                evidence={"source": "transfer_history", "field": name, "source_record_id": row.source_record_id},
+                evidence={
+                    "source": "transfer_history",
+                    "field": name,
+                    "source_record_id": row.source_record_id,
+                    "currency_source": currency_source,
+                },
             )
             created += 1
             if conversion.converted_amount is not None:
@@ -179,17 +220,31 @@ def normalize_save_amounts(
     for clause in clauses:
         transfer = by_transfer.get(int(clause.transfer_id or 0))
         trade_date = transfer.transfer_date if transfer else None
+        currency, currency_source = _effective_currency(
+            clause.currency or (transfer.currency if transfer else None), profile
+        )
+        if currency is None:
+            unresolved_currency += 1
+            continue
+        currency_sources[str(currency_source)] += 1
+        trust = _trust_for(clause.verification_status)
+        if currency_source.startswith("save_profile") and trust == "VERIFIED":
+            trust = TRUST_PARTIALLY_VERIFIED
         conversion = engine.record_normalization(
             db,
             save_id=save_id,
             scope_type="clause",
             scope_id=int(clause.id),
             amount=clause.amount,
-            currency=clause.currency or (transfer.currency if transfer else None),
+            currency=currency,
             target_currency=target_currency,
             on_date=trade_date,
-            trust=_trust_for(clause.verification_status),
-            evidence={"source": "transfer_clauses", "clause_type": clause.clause_type},
+            trust=trust,
+            evidence={
+                "source": "transfer_clauses",
+                "clause_type": clause.clause_type,
+                "currency_source": currency_source,
+            },
         )
         created += 1
         if conversion.converted_amount is not None:
@@ -203,8 +258,14 @@ def normalize_save_amounts(
         "records": created,
         "converted": converted,
         "rate_unavailable": unavailable,
+        "unresolved_currency": unresolved_currency,
+        "currency_sources": dict(currency_sources),
+        "save_currency": profile,
         "transfers": len(transfers),
-        "note": "换算失败时保留原始金额并记录 RATE_UNAVAILABLE；未使用今日汇率回填历史交易。",
+        "note": (
+            "换算失败时保留原始金额并记录 RATE_UNAVAILABLE；未使用今日汇率回填历史交易。"
+            "存档币种未确认时，未标注币种的金额不参与换算，也不按 EUR/USD 处理。"
+        ),
     }
 
 

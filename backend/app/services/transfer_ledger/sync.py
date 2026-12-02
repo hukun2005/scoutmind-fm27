@@ -130,6 +130,7 @@ class LedgerSyncOutcome:
     coverage: dict[str, object] = field(default_factory=dict)
     learning: dict[str, object] | None = None
     memory: dict[str, object] | None = None
+    currency: dict[str, object] | None = None
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, object]:
@@ -142,6 +143,7 @@ class LedgerSyncOutcome:
             "coverage": self.coverage,
             "learning": self.learning,
             "memory": self.memory,
+            "currency": self.currency,
             "notes": list(self.notes),
         }
 
@@ -157,6 +159,31 @@ class PassiveTransferSyncSupervisor:
         self.memory = TransferMemoryChangeDetector()
         self.auditor = SelectedLeagueTransferCoverageAuditor(nation_ids=nation_ids)
 
+    def _sync_currency(self, fm_save_id: int) -> dict[str, object]:
+        """识别存档币种，并在币种可用时自动归一化真实金额。
+
+        存档没有币种字段时保持 UNKNOWN：不做任何 EUR/USD 假设，也不换算。
+        """
+        try:
+            from ..currency import detection
+            from ..transfer_integrity import normalize_save_amounts
+
+            detection.detect_save_currency(self.db, fm_save_id)
+            profile = detection.resolved_currency(self.db, fm_save_id)
+            self.db.flush()
+            if not profile.get("currency"):
+                return {
+                    "profile": profile,
+                    "normalization": None,
+                    "reason": "存档币种未识别：未做跨币种换算（保持 UNKNOWN）",
+                }
+            return {
+                "profile": profile,
+                "normalization": normalize_save_amounts(self.db, fm_save_id),
+            }
+        except Exception as exc:  # noqa: BLE001 - 货币阶段失败不能阻断账本事实入库
+            return {"profile": None, "normalization": None, "error": f"{type(exc).__name__}: {exc}"}
+
     def sync(
         self,
         save_path: str | Path,
@@ -170,6 +197,20 @@ class PassiveTransferSyncSupervisor:
         scope = save_scope_key or hashlib.sha256(
             f"{path.resolve()}|{stat.st_size}|{int(stat.st_mtime)}".encode("utf-8")
         ).hexdigest()[:24]
+        if write and save_scope_key:
+            checkpoint = self.checkpoints.load(self.db, save_scope_key)
+            if (
+                checkpoint.get("file_size") == stat.st_size
+                and int(checkpoint.get("mtime") or 0) == int(stat.st_mtime)
+            ):
+                return LedgerSyncOutcome(
+                    status="UNCHANGED",
+                    run_key=str(checkpoint.get("run_key") or ""),
+                    save_id=checkpoint.get("save_id"),
+                    gate_state="OPEN",
+                    counts=dict(checkpoint.get("counts") or {}),
+                    notes=["文件大小与修改时间未变化：跳过整份存档解析"],
+                )
         result = self.reader.read(path)
         run_key = hashlib.sha256(
             f"{scope}|{result.schema}|{stat.st_size}|{int(stat.st_mtime)}".encode("utf-8")
@@ -180,6 +221,15 @@ class PassiveTransferSyncSupervisor:
             gate_state=result.gate_state,
             memory=self.memory.inspect(result.build),
         )
+        if write and save_scope_key:
+            # 同一文件（大小/修改时间/schema 相同）已完成过同步时直接跳过：
+            # 重新读取整份存档没有新增事实，只会重复消耗 CPU。
+            checkpoint = self.checkpoints.load(self.db, save_scope_key)
+            if checkpoint.get("run_key") == run_key:
+                outcome.status = "UNCHANGED"
+                outcome.counts = dict(checkpoint.get("counts") or {})
+                outcome.notes.append("文件指纹与上次同步一致：跳过重复读取")
+                return outcome
         if result.gate_state != "OPEN":
             outcome.status = "BLOCKED"
             outcome.notes.append(f"版本闸门关闭：{result.gate_reason}")
@@ -202,6 +252,7 @@ class PassiveTransferSyncSupervisor:
         verified = coverage.get("transfers", {}).get("verified", 0)
         if verified:
             outcome.learning = TransferClauseLearningEngine(self.db, save.id).run()
+        outcome.currency = self._sync_currency(save.id)
         self.incremental.repository.record_run(
             save.id,
             result,
@@ -215,6 +266,7 @@ class PassiveTransferSyncSupervisor:
             fm_save_id=save.id,
             payload={
                 "run_key": run_key,
+                "save_id": save.id,
                 "section_schema": result.schema,
                 "game_date": str(result.game_date) if result.game_date else None,
                 "file_size": stat.st_size,

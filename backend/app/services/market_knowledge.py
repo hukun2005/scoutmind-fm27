@@ -167,7 +167,8 @@ def collect_market(session: Session, scope: MarketScope) -> dict[str, Any]:
         if ca is not None:
             cas.append(int(ca))
         if fee is not None:
-            priced.append((float(fee), str(currency or "EUR")))
+            # V4.5.5：未知币种单独成组，不并入 EUR。
+            priced.append((float(fee), str(currency or "UNKNOWN")))
 
     currencies: dict[str, list[float]] = {}
     for fee, currency in priced:

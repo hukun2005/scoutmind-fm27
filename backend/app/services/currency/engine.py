@@ -232,7 +232,14 @@ def convert(
         )
     combined = quantize_rate(target_resolution.rate / source_resolution.rate)
     converted = quantize_amount(original * combined)
-    reference = target_resolution if target_resolution.rate_date else source_resolution
+    # 汇率日期必须来自真正提供汇率的快照；identity（同币种/基准币种）没有快照，
+    # 不能把自己的 on_date 当成汇率日期，否则追溯信息会指向错误的一天。
+    if target_resolution.snapshot_id is not None:
+        reference = target_resolution
+    elif source_resolution.snapshot_id is not None:
+        reference = source_resolution
+    else:
+        reference = target_resolution if target_resolution.rate_date else source_resolution
     return Conversion(
         CONVERSION_CONVERTED,
         original,

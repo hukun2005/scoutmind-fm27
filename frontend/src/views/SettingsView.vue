@@ -55,6 +55,52 @@ const autoRefreshRates = ref(initialCurrency.autoRefresh)
 const showRateTime = ref(initialCurrency.showRateTime)
 const rateInfo = ref(ratesStatus())
 const refreshingRates = ref(false)
+/** 存档币种：自动识别为 UNKNOWN 时，由用户显式声明（人工证据，不改原始金额）。 */
+const saveCurrency = ref<CurrencyCode>('EUR')
+const saveCurrencyStatus = ref('UNKNOWN')
+const saveCurrencyStatusText = ref('尚未识别')
+const declaringSaveCurrency = ref(false)
+
+async function loadSaveCurrency(): Promise<void> {
+  try {
+    const response = await fetch('/api/v1/currency/save-currency', { cache: 'no-store' })
+    if (!response.ok) return
+    const payload = (await response.json()) as {
+      currency?: string | null
+      status?: string
+      source?: string
+    }
+    if (payload.currency && (CURRENCY_CODES as readonly string[]).includes(payload.currency)) {
+      saveCurrency.value = payload.currency as CurrencyCode
+    }
+    saveCurrencyStatus.value = payload.status ?? 'UNKNOWN'
+    saveCurrencyStatusText.value =
+      payload.currency
+        ? `当前：${payload.currency}（${payload.status ?? 'UNKNOWN'} / ${payload.source ?? 'detection'}）`
+        : '自动识别为 UNKNOWN：可在此声明存档实际币种'
+  } catch {
+    saveCurrencyStatusText.value = '无法读取存档币种状态'
+  }
+}
+
+async function declareSaveCurrency(): Promise<void> {
+  declaringSaveCurrency.value = true
+  try {
+    const response = await fetch('/api/v1/currency/save-currency/declare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currency: saveCurrency.value, declared_by: 'settings' }),
+    })
+    if (!response.ok) throw new Error('声明失败')
+    saveCurrencyStatus.value = 'CONFIRMED'
+    saveCurrencyStatusText.value = `已声明：${saveCurrency.value}（人工证据）`
+    ElMessage.success(`存档币种已声明为 ${saveCurrency.value}`)
+  } catch {
+    ElMessage.warning('存档币种声明失败，请确认后端已启动')
+  } finally {
+    declaringSaveCurrency.value = false
+  }
+}
 const manualRateCodes = ['GBP', 'USD', 'CNY', 'JPY'] as const
 const manualRates = ref<Record<'GBP' | 'USD' | 'CNY' | 'JPY', number>>({
   GBP: getRatesSnapshot()?.rates.GBP ?? 0,
@@ -222,6 +268,7 @@ function clearToken(): void {
 onMounted(() => {
   void load()
   void loadDesktop()
+  void loadSaveCurrency()
   if (autoRefreshRates.value) {
     refreshRates()
       .then(() => {
@@ -327,6 +374,16 @@ onMounted(() => {
             <dd>
               <el-switch v-model="autoRefreshRates" @change="onCurrencyPrefChange" />
               <span class="sm-text-2xs sm-text-faint">启动时尝试获取最新汇率</span>
+            </dd>
+          </div>
+          <div>
+            <dt>存档币种</dt>
+            <dd>
+              <el-select v-model="saveCurrency" size="small" style="width: 160px" data-testid="save-currency-select">
+                <el-option v-for="code in CURRENCY_CODES" :key="code" :value="code" :label="`${code} ${CURRENCY_SYMBOLS[code]}`" />
+              </el-select>
+              <el-button size="small" :loading="declaringSaveCurrency" @click="declareSaveCurrency">声明</el-button>
+              <span class="sm-text-2xs sm-text-faint">{{ saveCurrencyStatusText }}</span>
             </dd>
           </div>
           <div>

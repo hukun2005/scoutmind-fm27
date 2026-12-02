@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from ...models import PassiveSyncState
 from ...db import SessionLocal
+from ...utils import utcnow
 from .engine import (
     ENGINE_VERSION,
     BackgroundSyncConfig,
@@ -35,6 +36,8 @@ class BackgroundSyncRuntime:
     _thread: threading.Thread | None = field(default=None, repr=False)
     _stop: threading.Event = field(default_factory=threading.Event, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    #: 单飞锁：后台线程与手动 tick 不允许同时读取同一份存档。
+    _tick_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _engine_factory: Callable[[Any], BackgroundTransferIntelligenceEngine] | None = None
     _last_result: dict[str, Any] | None = field(default=None, repr=False)
     _interval: float = DEFAULT_INTERVAL_SECONDS
@@ -57,13 +60,26 @@ class BackgroundSyncRuntime:
             self._thread.start()
             return self.status()
 
+    def _run_tick(self) -> dict[str, Any]:
+        """单飞执行一次 tick；已有 tick 在运行时返回 BUSY，不排队堆积。"""
+        if not self._tick_lock.acquire(blocking=False):
+            return {
+                "phase": "BUSY",
+                "identity_status": "UNCHANGED",
+                "notes": ["上一次同步仍在执行，本轮跳过（单飞保护）"],
+                "next_interval_seconds": self.config.min_interval_seconds,
+            }
+        try:
+            with SessionLocal() as db:
+                return self._new_engine(db).tick()
+        finally:
+            self._tick_lock.release()
+
     def _loop(self) -> None:
         while not self._stop.is_set():
             interval = self.config.idle_interval_seconds
             try:
-                with SessionLocal() as db:
-                    engine = self._new_engine(db)
-                    result = engine.tick()
+                result = self._run_tick()
                 self._last_result = result
                 interval = float(result.get("next_interval_seconds") or DEFAULT_INTERVAL_SECONDS)
                 interval = max(self.config.min_interval_seconds, min(self.config.max_interval_seconds, interval))
@@ -102,8 +118,7 @@ class BackgroundSyncRuntime:
         return self.start()
 
     def tick_once(self) -> dict[str, Any]:
-        with SessionLocal() as db:
-            result = self._new_engine(db).tick()
+        result = self._run_tick()
         self._last_result = result
         return result
 
@@ -121,8 +136,22 @@ class BackgroundSyncRuntime:
             with SessionLocal() as db:
                 state = db.scalar(select(PassiveSyncState).order_by(PassiveSyncState.updated_at.desc()))
                 if state is not None:
+                    last_tick_age = None
+                    if state.last_tick_at is not None:
+                        last_tick_age = max(
+                            0.0,
+                            (utcnow() - state.last_tick_at).total_seconds(),
+                        )
                     payload.update(
                         {
+                            "last_tick_age_seconds": (
+                                None if last_tick_age is None else round(last_tick_age, 1)
+                            ),
+                            "stalled": bool(
+                                state.enabled
+                                and last_tick_age is not None
+                                and last_tick_age > self.config.max_interval_seconds * 2
+                            ),
                             "phase": state.phase,
                             "enabled": state.enabled,
                             "identity_status": state.identity_status,

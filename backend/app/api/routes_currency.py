@@ -186,6 +186,35 @@ def save_currency(
     }
 
 
+@router.post("/currency/save-currency/declare", summary="显式声明当前存档货币（人工证据）")
+def declare_currency(
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    currency = payload.get("currency")
+    if not currency:
+        raise HTTPException(
+            status_code=422, detail={"code": "invalid_currency", "message": "缺少 currency"}
+        )
+    try:
+        result = detection.declare_save_currency(
+            db,
+            save.id,
+            str(currency),
+            declared_by=str(payload.get("declared_by") or "local"),
+            note=payload.get("note"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_currency", "message": str(exc)}) from exc
+    db.commit()
+    return {
+        **result,
+        "cross_currency_allowed": True,
+        "note": "声明只解释金额币种，不修改任何原始金额；可随时重新识别或覆盖。",
+    }
+
+
 @router.post("/currency/save-currency/detect", summary="重新识别当前存档货币")
 def detect_currency(
     db: Session = Depends(get_db), save: FmSave = Depends(get_active_save)
