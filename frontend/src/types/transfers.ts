@@ -1,6 +1,7 @@
 /** Types for §8 转会 (`/transfers`, `/transfers/stats`, `/transfers/similar`, `/transfers/valuation`). */
 
 import type { CoverageMap, DataSource } from './common'
+import type { CurrencyTrace } from '../utils/currency'
 
 /** `transfer_type` enum from DATA_PROTOCOL.md §3. */
 export type TransferType =
@@ -63,6 +64,8 @@ export interface Transfer {
   source: DataSource
   confidence: number | null
   fee_components: FeeComponent[] | null
+  /** 后端按交易日期汇率给出的展示换算（原始金额不变）。 */
+  currency_trace?: CurrencyTrace | null
 }
 
 /** `GET /transfers` payload. */

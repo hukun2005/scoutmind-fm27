@@ -16,6 +16,16 @@ import OnboardingPanel from './components/OnboardingPanel.vue'
 import { useOnboardingStore } from './stores/onboarding'
 import { useSessionStore } from './stores/session'
 import { formatInt } from './utils/format'
+import {
+  CURRENCY_CODES,
+  CURRENCY_LABELS,
+  CURRENCY_SYMBOLS,
+  currencyRevision,
+  getCurrencySettings,
+  hydrateCurrencyFromBackend,
+  setDisplayCurrency,
+  type CurrencyCode,
+} from './utils/currency'
 
 type IconName =
   | 'overview'
@@ -118,6 +128,22 @@ const onboarding = useOnboardingStore()
 const route = useRoute()
 const router = useRouter()
 
+/** 全局显示币种：只需在顶栏设置一次，所有页面金额自动同步。 */
+const displayCurrency = computed(() => {
+  void currencyRevision.value
+  return getCurrencySettings().code
+})
+const currencyOptions = CURRENCY_CODES.map((code) => ({
+  code,
+  label: `${code} ${CURRENCY_SYMBOLS[code]} — ${CURRENCY_LABELS[code]}`,
+}))
+
+function onCurrencyChange(code: CurrencyCode): void {
+  if (setDisplayCurrency(code)) {
+    ElMessage.success(`显示币种已切换为 ${code}；原始金额保持不变`)
+  }
+}
+
 const navOpen = ref(false)
 const collapsed = ref(readCollapsed())
 const advancedOpen = ref(false)
@@ -218,6 +244,7 @@ watch(
 onMounted(() => {
   void session.load()
   void onboarding.maybeOpen()
+  void hydrateCurrencyFromBackend()
   window.addEventListener('keydown', onKeydown)
 })
 
@@ -347,6 +374,22 @@ onBeforeUnmount(() => {
             <span class="sync-chip__dot" :class="{ 'sync-chip__dot--demo': session.demoMode }" aria-hidden="true" />
             <span class="sync-chip__text">{{ lastSyncLabel }}</span>
           </span>
+
+          <el-select
+            :model-value="displayCurrency"
+            class="topbar__currency"
+            size="small"
+            aria-label="全局显示币种"
+            data-testid="global-currency-select"
+            @update:model-value="onCurrencyChange"
+          >
+            <el-option
+              v-for="option in currencyOptions"
+              :key="option.code"
+              :label="option.label"
+              :value="option.code"
+            />
+          </el-select>
 
           <el-select
             v-model="saveModel"
@@ -811,6 +854,10 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.topbar__currency {
+  width: 132px;
+}
+
 .topbar__save {
   width: 188px;
 }
@@ -1116,6 +1163,10 @@ onBeforeUnmount(() => {
 
   .topbar__save {
     width: 128px;
+  }
+
+  .topbar__currency {
+    display: none;
   }
 
   .topbar__eyebrow {

@@ -22,6 +22,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -2966,3 +2967,137 @@ class GlobalTransferEvidence(TimestampMixin, Base):
     payload_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     observed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# V4.5.4：全球统一货币系统与双向学习
+#
+# 三条边界必须一直分开：
+# 1. 原始金额（游戏数据）永不改写，保留币种与来源；
+# 2. 用户显示币种只是界面偏好，不写回游戏金额；
+# 3. AI 归一化金额使用带日期、来源与可信度的汇率快照，并可追溯到原始金额。
+#
+# 汇率一律按十进制字符串保存，避免浮点累计误差；未知币种/无汇率时保持 NULL。
+# ---------------------------------------------------------------------------
+
+
+class CurrencyRateSnapshot(TimestampMixin, Base):
+    """某一日期生效的一组汇率（基准币种 → 各币种）。
+
+    ``rates_json`` 的值是十进制字符串（例如 ``{"USD": "1.0835"}``），
+    读取端必须用 :class:`decimal.Decimal` 解析。同一基准币种 + 生效日期 + 来源唯一，
+    重复刷新不会产生重复行；历史换算只能使用 ``effective_date <= 交易日期`` 的快照。
+    """
+
+    __tablename__ = "currency_rate_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "base_currency", "effective_date", "source", name="uq_currency_rate_base_date_source"
+        ),
+        Index("ix_currency_rate_base_date", "base_currency", "effective_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    base_currency: Mapped[str] = mapped_column(String(8), nullable=False)
+    effective_date: Mapped[date] = mapped_column(Date, nullable=False)
+    rates_json: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    rate_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    is_manual: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class CurrencyDisplayPreference(TimestampMixin, Base):
+    """用户的全局显示币种偏好；只影响展示，不改变任何原始金额。"""
+
+    __tablename__ = "currency_display_preferences"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_currency_pref_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    display_currency: Mapped[str] = mapped_column(String(8), default="EUR", nullable=False)
+    show_original: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    show_rate_source: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class SaveCurrencyProfile(TimestampMixin, Base):
+    """单个存档的货币识别结果与证据。
+
+    ``status`` 取 CONFIRMED / DETECTED / CONFLICT / UNKNOWN；
+    无法识别时 ``currency`` 为 NULL，跨币种比较必须跳过该存档，
+    绝不默认 EUR 或 USD。
+    """
+
+    __tablename__ = "save_currency_profiles"
+    __table_args__ = (UniqueConstraint("fm_save_id", name="uq_save_currency_profile_save"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    currency: Mapped[str | None] = mapped_column(String(8))
+    status: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    confidence: Mapped[float | None] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(32), default="detection", nullable=False)
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    detected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class CurrencyConversion(TimestampMixin, Base):
+    """一次金额归一化的可追溯记录（AI 标准化币种）。
+
+    作用域用 ``scope_type`` + ``scope_id`` 表达（transfer / clause / learning_event 等），
+    原始金额与原始币种永不丢失；``converted_amount`` 只有在汇率可用时才非空。
+    """
+
+    __tablename__ = "currency_conversions"
+    __table_args__ = (
+        UniqueConstraint(
+            "fm_save_id",
+            "scope_type",
+            "scope_id",
+            "target_currency",
+            name="uq_currency_conversion_scope",
+        ),
+        Index("ix_currency_conversion_save_scope", "fm_save_id", "scope_type"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    scope_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    scope_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    original_amount: Mapped[float | None] = mapped_column(Numeric(24, 4))
+    original_currency: Mapped[str | None] = mapped_column(String(8))
+    target_currency: Mapped[str] = mapped_column(String(8), nullable=False)
+    converted_amount: Mapped[float | None] = mapped_column(Numeric(24, 4))
+    rate: Mapped[float | None] = mapped_column(Numeric(24, 10))
+    rate_date: Mapped[date | None] = mapped_column(Date)
+    rate_source: Mapped[str | None] = mapped_column(String(64))
+    rate_snapshot_id: Mapped[int | None] = mapped_column(ForeignKey("currency_rate_snapshots.id"))
+    status: Mapped[str] = mapped_column(String(24), default="UNKNOWN", nullable=False)
+    trust: Mapped[str] = mapped_column(String(24), default="UNVERIFIED", nullable=False)
+    converted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+
+
+class ClubTransferRelationship(TimestampMixin, Base):
+    """买方 ↔ 卖方俱乐部的长期交易关系（同一存档内，增量学习）。
+
+    汇率不可用时保留每个币种的计数，不把不同币种金额相加。
+    """
+
+    __tablename__ = "club_transfer_relationships"
+    __table_args__ = (
+        UniqueConstraint(
+            "fm_save_id", "buyer_club_id", "seller_club_id", name="uq_club_relationship_pair"
+        ),
+        Index("ix_club_relationship_save_buyer", "fm_save_id", "buyer_club_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    buyer_club_id: Mapped[int] = mapped_column(ForeignKey("clubs.id"), nullable=False, index=True)
+    seller_club_id: Mapped[int] = mapped_column(ForeignKey("clubs.id"), nullable=False, index=True)
+    last_event_id: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    sample_size: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    stats_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    confidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)

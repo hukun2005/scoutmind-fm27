@@ -145,6 +145,21 @@ def focus_clubs(
     return learning.focus_clubs(db, save.id, limit=limit, offset=offset)
 
 
+@router.get("/transfer-learning/relationships", summary="俱乐部买卖关系（双向）")
+def relationships(
+    club_id: int | None = Query(default=None, gt=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    from ..services import club_relationships as relationships_service
+
+    return relationships_service.list_relationships(
+        db, save.id, club_id=club_id, limit=limit, offset=offset
+    )
+
+
 @router.get("/transfer-learning/strategies", summary="全球与重点俱乐部策略归纳")
 def strategies(
     db: Session = Depends(get_db),

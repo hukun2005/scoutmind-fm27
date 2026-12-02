@@ -48,7 +48,7 @@ from ..models import (
     TransferNegotiation,
 )
 from ..utils import iso, utcnow
-from . import transfer_strategy
+from . import club_relationships, transfer_strategy
 
 ENGINE_VERSION = "transfer-learning-1"
 
@@ -1215,9 +1215,13 @@ def process_incremental(
                     _record_activity(db, save_id, event)
                     activities_recorded += 1
             db.commit()
+            # V4.5.4：先按交易日期汇率归一化金额（可追溯），再更新买卖双方关系画像。
+            club_relationships.normalize_event_amounts(db, save_id, inserted)
+            db.commit()
             updated, focus = _update_profiles(db, save_id, inserted, user_club_id)
             profiles_updated += updated
             promoted += focus
+            club_relationships.update_relationships(db, save_id, inserted, user_club_id)
 
     while True:
         if cancel_cb is not None and cancel_cb():
@@ -1656,6 +1660,7 @@ def club_profile(db: Session, save_id: int, club_id: int) -> dict[str, Any]:
             "amount_missing": 0,
             "patterns": [],
             "recent_events": [],
+            "bidirectional": club_relationships.profile_blocks(db, save_id, club_id),
             "message": "暂无该俱乐部交易样本",
         }
     payload = _profile_payload(profile, club)
@@ -1692,6 +1697,7 @@ def club_profile(db: Session, save_id: int, club_id: int) -> dict[str, Any]:
         )
     payload["patterns"] = patterns
     payload["recent_events"] = list_events(db, save_id, club_id=club_id, limit=10)["items"]
+    payload["bidirectional"] = club_relationships.profile_blocks(db, save_id, club_id)
     payload["message"] = None if sample else "暂无该俱乐部交易样本"
     return payload
 
