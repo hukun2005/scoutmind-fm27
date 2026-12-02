@@ -8,11 +8,12 @@
 | 项 | 结果 |
 | --- | --- |
 | 新分支 | `feat/v454-currency-ai-learning` |
-| 基准 Main SHA | `6555a8c2286a694925413487f7d3a8ea95c4ba88` |
+| 初始基准 Main SHA | `6555a8c2286a694925413487f7d3a8ea95c4ba88` |
 | 基准来源 | 执行时 GitHub 最新 `main`（未从 PR #57 head 创建） |
-| 迁移 revision | `d4e5f6a7b8c9`（down_revision `c8d9e0f1a2b3`） |
-| 新增后端测试 | 5 个文件、40 个用例 |
-| Draft PR | 见文末（创建后回填） |
+| PR #57 合并后的 Main | `a99718dea33b8662c6d85b2acf84fb70bce02310`（开发期间 PR #57 被合并，本分支已同步并解决冲突） |
+| 迁移 revision | `d4e5f6a7b8c9`（down_revision `d3f1a2b4c5e6`，单 head） |
+| 初始提交 | `801bb134ed3f73d8ac47a7320a1233f817e6f93d` |
+| Draft PR | https://github.com/hukun2005/scoutmind-fm27/pull/58 |
 
 ## 1. 货币系统架构
 
@@ -153,7 +154,15 @@ Playwright 全部通过；若有真实失败，在分支上修复后重跑，不
 
 ## 15. 与 PR #57 的兼容性
 
-- 本分支从 Main `6555a8c` 创建，**不依赖 PR #57 代码**，未修改 PR #57 分支或其 CI；
+- 本分支从 Main `6555a8c` 创建，**开发期间未依赖 PR #57 代码**，未修改 PR #57 分支或其 CI；
+- 开发过程中 PR #57 已合并到 Main（`a99718d`）。本分支已合并最新 Main 并解决冲突：
+  - 唯一文本冲突是两个迁移 roundtrip 测试的 `HEAD_REVISION` 常量（已统一为 `d4e5f6a7b8c9`）；
+  - Alembic 由双 head 调整为单链：`c8d9e0f1a2b3 → d3f1a2b4c5e6 (PR #57) → d4e5f6a7b8c9 (本分支)`；
+  - `transfer_learning.py` 的 persist 钩子与 PR #57 变更自动合并成功，PR #57 账本测试通过；
+  - 适配层现在检测到 PR #57 的 `transfer_clause_outcomes` / `transfer_payment_installments` /
+    `transfer_ledger_runs` 表，支付结果接口在结果表为空时返回 `EMPTY`，不伪造数据；
+- 合并后本地验证：新增 44 项测试（含两个迁移 roundtrip）通过，PR #57 账本/被动同步与
+  `test_api.py` 通过，前端 `npm run build` 通过；
 - 新增 `app/services/transfer_ledger_adapter.py`：运行时检测 `Transfer` 是否出现
   `player_uid / from_club_uid / to_club_uid / verification_status / terms_status /
   learning_eligible` 列，以及 `transfer_clause_outcomes / transfer_payment_installments`

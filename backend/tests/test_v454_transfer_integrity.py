@@ -181,7 +181,9 @@ def test_payment_outcomes_not_available_without_real_payments(save: FmSave, db: 
     )
     db.commit()
     report = clause_coverage.payment_outcomes(db, save.id)
-    assert report["status"] == "NOT_AVAILABLE"
+    # PR #57 合并后结果表存在但没有真实记录时为 EMPTY；合并前为 NOT_AVAILABLE。
+    assert report["status"] in {"NOT_AVAILABLE", "EMPTY"}
+    assert report["status"] != "AVAILABLE"
     assert report["predictions_separated"] is True
 
     component = db.scalar(select(TransferFeeComponent))

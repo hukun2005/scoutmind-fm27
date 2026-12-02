@@ -1,0 +1,297 @@
+"""账本入库：幂等 upsert，未读取字段保持 NULL。"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from typing import Iterable
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ...models import (
+    Club,
+    FmSave,
+    Transfer,
+    TransferClause,
+    TransferLedgerRun,
+    TransferPaymentInstallment,
+    User,
+)
+from ...utils import utcnow
+from .constants import (
+    LEDGER_ALGORITHM_VERSION,
+    SOURCE_NAME,
+    VERIFIED,
+)
+from .extractor import ExtractionResult, LedgerRecord
+
+
+class TransferLedgerRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    # ---------------------------------------------------------------- 存档
+    def ensure_save(self, name: str, *, game_build: str | None = None) -> FmSave:
+        user = self.db.scalar(select(User).where(User.username == "local"))
+        if user is None:
+            user = User(username="local", display_name="本地用户")
+            self.db.add(user)
+            self.db.flush()
+        save = self.db.scalar(
+            select(FmSave).where(FmSave.user_id == user.id, FmSave.name == name)
+        )
+        if save is None:
+            save = FmSave(
+                user_id=user.id,
+                name=name,
+                game_version="FM27",
+                game_build=game_build,
+                is_active=True,
+            )
+            self.db.add(save)
+            self.db.flush()
+        elif game_build and save.game_build != game_build:
+            save.game_build = game_build
+        return save
+
+    def _ensure_club(
+        self, fm_save_id: int, uid: str | None, name: str | None, nation_id: int | None
+    ) -> Club | None:
+        if not uid:
+            return None
+        club = self.db.scalar(
+            select(Club).where(Club.fm_save_id == fm_save_id, Club.uid == str(uid))
+        )
+        if club is None:
+            club = Club(
+                fm_save_id=fm_save_id,
+                uid=str(uid),
+                name=name or f"club-{uid}",
+                nation=None,
+                league=None,
+                source=SOURCE_NAME,
+                confidence=1.0 if name else 0.3,
+                external_ids_json=json.dumps(
+                    {"nation_id": nation_id} if nation_id is not None else {},
+                    ensure_ascii=False,
+                ),
+            )
+            self.db.add(club)
+            self.db.flush()
+        else:
+            if name and club.name != name:
+                club.name = name
+        return club
+
+    # --------------------------------------------------------------- 交易
+    def _existing_source_ids(self, fm_save_id: int, ids: Iterable[str]) -> set[str]:
+        id_list = list(ids)
+        if not id_list:
+            return set()
+        found: set[str] = set()
+        for start in range(0, len(id_list), 500):
+            chunk = id_list[start : start + 500]
+            rows = self.db.scalars(
+                select(Transfer.source_record_id).where(
+                    Transfer.fm_save_id == fm_save_id,
+                    Transfer.source_record_id.in_(chunk),
+                )
+            )
+            found.update(str(value) for value in rows)
+        return found
+
+    def upsert_record(
+        self, fm_save_id: int, record: LedgerRecord, *, game_date: date | None, schema: int | None
+    ) -> tuple[Transfer, bool]:
+        from_club = self._ensure_club(
+            fm_save_id, record.seller_club_uid, record.seller_club_name, record.seller_nation_id
+        )
+        to_club = self._ensure_club(
+            fm_save_id, record.buyer_club_uid, record.buyer_club_name, record.buyer_nation_id
+        )
+        transfer = self.db.scalar(
+            select(Transfer).where(
+                Transfer.fm_save_id == fm_save_id,
+                Transfer.source_record_id == record.source_record_id,
+            )
+        )
+        created = transfer is None
+        if transfer is None:
+            transfer = Transfer(
+                fm_save_id=fm_save_id,
+                source_record_id=record.source_record_id,
+                player_name=record.player_name or (
+                    f"player-{record.player_uid}" if record.player_uid else "unknown-player"
+                ),
+                transfer_type=record.transfer_type,
+                status=record.transaction_status,
+                transfer_date=record.transfer_date or game_date or date(1900, 1, 1),
+                source=SOURCE_NAME,
+            )
+            self.db.add(transfer)
+        transfer.player_name = record.player_name or transfer.player_name
+        transfer.transfer_type = record.transfer_type
+        transfer.status = record.transaction_status
+        if record.transfer_date is not None:
+            transfer.transfer_date = record.transfer_date
+        transfer.from_club_id = from_club.id if from_club is not None else None
+        transfer.to_club_id = to_club.id if to_club is not None else None
+        transfer.from_club_name = record.seller_club_name
+        transfer.to_club_name = record.buyer_club_name
+        transfer.player_uid = record.player_uid
+        transfer.from_club_uid = record.seller_club_uid
+        transfer.to_club_uid = record.buyer_club_uid
+        transfer.raw_status_code = record.raw_status_code
+        transfer.record_kind = record.record_kind
+        transfer.section_schema = schema
+        transfer.game_date = game_date
+        transfer.terms_status = record.terms_status
+        transfer.verification_status = record.verification
+        transfer.learning_eligible = record.learning_eligible
+        transfer.confidence = (
+            1.0 if record.verification == VERIFIED else 0.6 if record.verification.startswith("PARTIAL") else 0.2
+        )
+        transfer.currency = "UNKNOWN"
+        if record.record_kind == 2:
+            if record.fee_raw is not None and record.fee_raw > 0:
+                transfer.base_fee = float(record.fee_raw)
+                transfer.fee_raw = str(record.fee_raw)
+            elif record.transfer_type == "FREE":
+                transfer.base_fee = 0.0
+                transfer.fee_raw = "0"
+            else:
+                transfer.base_fee = None
+                transfer.fee_raw = str(record.fee_raw) if record.fee_raw is not None else None
+        else:
+            transfer.base_fee = None
+            transfer.loan_fee = None
+        transfer.effective_fee = transfer.base_fee
+        transfer.player_age_at_transfer = record.player_age
+        transfer.raw_payload_json = json.dumps(
+            {**record.raw_payload, "ledger_algorithm": LEDGER_ALGORITHM_VERSION},
+            ensure_ascii=False,
+            default=str,
+        )
+        self.db.flush()
+        return transfer, created
+
+    def upsert_clauses(self, fm_save_id: int, transfer: Transfer, record: LedgerRecord) -> int:
+        written = 0
+        for clause in record.clauses:
+            clause_verification = (
+                clause.verification_status
+                if record.verification == VERIFIED
+                else "PARTIALLY_VERIFIED"
+            )
+            row = self.db.scalar(
+                select(TransferClause).where(
+                    TransferClause.fm_save_id == fm_save_id,
+                    TransferClause.dedupe_key == clause.dedupe_key,
+                )
+            )
+            if row is None:
+                row = TransferClause(
+                    fm_save_id=fm_save_id,
+                    dedupe_key=clause.dedupe_key,
+                    clause_type=clause.clause_type,
+                    source=SOURCE_NAME,
+                )
+                self.db.add(row)
+            row.transfer_id = transfer.id
+            row.clause_type = clause.clause_type
+            row.amount = clause.amount
+            row.percentage = clause.percentage
+            row.currency = None
+            row.trigger_condition = clause.trigger_condition
+            row.mandatory = clause.mandatory
+            row.conditional = clause.conditional
+            row.confidence = 1.0 if clause_verification == "VERIFIED" else 0.5
+            row.verification_status = clause_verification
+            row.raw_value = clause.raw_value
+            row.evidence_json = json.dumps(
+                {
+                    "source_record_id": record.source_record_id,
+                    "raw_status_code": record.raw_status_code,
+                    "terms_status": record.terms_status,
+                },
+                ensure_ascii=False,
+            )
+            written += 1
+        self.db.flush()
+        return written
+
+    def upsert_installments(self, fm_save_id: int, transfer: Transfer, record: LedgerRecord) -> int:
+        written = 0
+        for item in record.installments:
+            row = self.db.scalar(
+                select(TransferPaymentInstallment).where(
+                    TransferPaymentInstallment.fm_save_id == fm_save_id,
+                    TransferPaymentInstallment.dedupe_key == item.dedupe_key,
+                )
+            )
+            if row is None:
+                row = TransferPaymentInstallment(
+                    fm_save_id=fm_save_id,
+                    dedupe_key=item.dedupe_key,
+                    transfer_id=transfer.id,
+                    installment_index=item.installment_index,
+                )
+                self.db.add(row)
+            row.transfer_id = transfer.id
+            row.installment_index = item.installment_index
+            row.installment_count = item.installment_count
+            row.interval_months = item.interval_months
+            row.amount = item.amount
+            row.currency = None
+            row.due_date = None
+            row.paid_amount = None
+            row.paid_date = None
+            row.status = item.status
+            row.schedule_basis = item.schedule_basis
+            row.source_record_id = record.source_record_id
+            written += 1
+        self.db.flush()
+        return written
+
+    # ------------------------------------------------------------- 运行记录
+    def record_run(
+        self,
+        fm_save_id: int,
+        result: ExtractionResult,
+        *,
+        run_key: str,
+        coverage: dict[str, object],
+        save_scope_key: str | None = None,
+        status: str = "COMPLETED",
+    ) -> TransferLedgerRun:
+        row = self.db.scalar(
+            select(TransferLedgerRun).where(
+                TransferLedgerRun.fm_save_id == fm_save_id,
+                TransferLedgerRun.run_key == run_key,
+            )
+        )
+        if row is None:
+            row = TransferLedgerRun(fm_save_id=fm_save_id, run_key=run_key)
+            self.db.add(row)
+        summary = result.summary()
+        row.save_scope_key = save_scope_key
+        row.game_build = result.build
+        row.game_date = result.game_date
+        row.section_schema = result.schema
+        row.rows_total = result.rows_total
+        row.rows_parsed = result.parsed_rows
+        row.rows_completed = int(summary["completed"])
+        row.rows_pending = int(summary["pending"])
+        row.rows_other = result.parsed_rows - len(result.records)
+        row.transactions_verified = int(summary["verified"])
+        row.transactions_partial = int(summary["partially_verified"])
+        row.transactions_unverified = int(summary["unverified"])
+        row.clauses_total = int(summary["clauses"])
+        row.installments_total = int(summary["installments"])
+        row.coverage_json = json.dumps(coverage, ensure_ascii=False, default=str)
+        row.evidence_json = json.dumps(result.summary(), ensure_ascii=False, default=str)
+        row.status = status
+        row.finished_at = utcnow()
+        self.db.flush()
+        return row

@@ -19,7 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "d4e5f6a7b8c9"
-down_revision = "c8d9e0f1a2b3"
+# PR #57 合并后迁移链变为 c8d9e0f1a2b3 -> d3f1a2b4c5e6 -> 本迁移（单 head）。
+down_revision = "d3f1a2b4c5e6"
 branch_labels = None
 depends_on = None
 

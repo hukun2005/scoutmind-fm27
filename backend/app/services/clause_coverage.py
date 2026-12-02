@@ -166,29 +166,26 @@ def clause_coverage(db: Session, save_id: int) -> dict[str, Any]:
 def payment_outcomes(db: Session, save_id: int) -> dict[str, Any]:
     """实际支付/条款触发结果：只有真实数据可用时才报告可用。"""
     caps = capabilities(db)
+    outcome_rows = 0
     if caps.get("clause_outcomes"):
         from sqlalchemy import text
 
-        table = "transfer_clause_outcomes"
         outcome_rows = int(
             db.execute(
-                text(f"SELECT COUNT(*) FROM {table} WHERE fm_save_id = :save_id"),
+                text("SELECT COUNT(*) FROM transfer_clause_outcomes WHERE fm_save_id = :save_id"),
                 {"save_id": save_id},
             ).scalar()
             or 0
         )
-        return {
-            "save_id": save_id,
-            "status": "AVAILABLE" if outcome_rows else "EMPTY",
-            "source": table,
-            "outcome_rows": outcome_rows,
-            "detail": (
-                "已检测到 PR #57 条款结果表，按账本口径读取；不由 AI 填充。"
-                if outcome_rows
-                else "条款结果表存在但当前存档没有真实触发/支付记录。"
-            ),
-            "predictions_separated": True,
-        }
+        if outcome_rows:
+            return {
+                "save_id": save_id,
+                "status": "AVAILABLE",
+                "source": "transfer_clause_outcomes",
+                "outcome_rows": outcome_rows,
+                "detail": "已检测到 PR #57 条款结果表，按账本口径读取；不由 AI 填充。",
+                "predictions_separated": True,
+            }
 
     components = dict(
         db.execute(
@@ -202,16 +199,20 @@ def payment_outcomes(db: Session, save_id: int) -> dict[str, Any]:
     actual_paid = sum(int(count) for status, count in components.items() if str(status).lower() in paid_states)
     return {
         "save_id": save_id,
-        "status": "PARTIAL" if actual_paid else "NOT_AVAILABLE",
+        "status": (
+            "PARTIAL"
+            if actual_paid
+            else ("EMPTY" if caps.get("clause_outcomes") else "NOT_AVAILABLE")
+        ),
         "source": "transfer_fee_components",
+        "outcome_rows": outcome_rows,
         "component_status_counts": {str(key): int(value) for key, value in components.items()},
         "actual_paid_components": actual_paid,
         "trigger_counts": {},
         "detail": (
-            "FM27 存档当前未提供逐条款触发/支付流水；只能确认费用组成状态。"
-            "不得用 AI 预测值冒充实际支付。"
+            "条款结果表没有真实记录，费用组成也缺少支付状态；不得用 AI 预测值冒充实际支付。"
             if not actual_paid
-            else "仅部分费用组成带有真实支付状态，其余保持未知。"
+            else "仅部分费用组成带有真实支付状态，其余保持未知；条款结果表没有记录。"
         ),
         "predictions_separated": True,
     }

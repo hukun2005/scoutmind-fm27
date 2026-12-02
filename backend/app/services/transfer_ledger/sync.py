@@ -1,0 +1,227 @@
+"""被动式账本同步：只读存档 → 增量验证 → 幂等入库 → AI 学习。
+
+禁止事项（任务书 §8）：
+
+* 不切换游戏页面、不点击鼠标、不按键、不抢焦点；
+* 不修改游戏内存、不修改存档；
+* 身份不明时不写活动事实库；
+* 重复扫描必须幂等。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ...models import PassiveSyncState
+from ...utils import utcnow
+from ..fm27_transfer_forensics.runtime_memory_inspector import inspect_runtime_memory
+from .clause_learning import TransferClauseLearningEngine
+from .coverage import SelectedLeagueTransferCoverageAuditor
+from .extractor import ExtractionResult, extract_from_save
+from .repository import TransferLedgerRepository
+
+
+class PassiveTransferRuntimeReader:
+    """只读读取一个存档快照/文件。"""
+
+    def read(self, save_path: str | Path) -> ExtractionResult:
+        return extract_from_save(save_path)
+
+
+class TransferMemoryChangeDetector:
+    """运行时内存能力探测；当前无验证偏移时明确 BLOCKED。"""
+
+    def inspect(self, build: str | None) -> dict[str, object]:
+        return inspect_runtime_memory(build)
+
+
+class TransferCheckpointManager:
+    """复用 ``passive_sync_states`` 的 JSON 命名空间，不新增游标表。"""
+
+    KEY = "transfer_ledger"
+
+    def load(self, db: Session, save_scope_key: str) -> dict[str, object]:
+        state = db.scalar(
+            select(PassiveSyncState).where(PassiveSyncState.save_scope_key == save_scope_key)
+        )
+        if state is None:
+            return {}
+        payload = json.loads(state.checkpoint_json or "{}")
+        return payload.get(self.KEY, {})
+
+    def save(
+        self,
+        db: Session,
+        *,
+        save_scope_key: str,
+        fm_save_id: int,
+        payload: dict[str, object],
+    ) -> None:
+        state = db.scalar(
+            select(PassiveSyncState).where(PassiveSyncState.save_scope_key == save_scope_key)
+        )
+        if state is None:
+            state = PassiveSyncState(save_scope_key=save_scope_key, enabled=True)
+            db.add(state)
+        checkpoint = json.loads(state.checkpoint_json or "{}")
+        checkpoint[self.KEY] = payload
+        state.checkpoint_json = json.dumps(checkpoint, ensure_ascii=False, default=str)
+        state.fm_save_id = fm_save_id
+        db.flush()
+
+
+class TransferIncrementalSyncEngine:
+    """只写入尚未入库的原始记录；重复扫描返回 0 新增。"""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+        self.repository = TransferLedgerRepository(db)
+
+    def apply(
+        self,
+        fm_save_id: int,
+        result: ExtractionResult,
+        *,
+        game_date: date | None,
+        schema: int | None,
+    ) -> dict[str, int]:
+        existing = self.repository._existing_source_ids(
+            fm_save_id, (record.source_record_id for record in result.records)
+        )
+        created = 0
+        updated = 0
+        clauses = 0
+        installments = 0
+        for record in result.records:
+            if record.source_record_id in existing:
+                updated += 1
+                transfer, _ = self.repository.upsert_record(
+                    fm_save_id, record, game_date=game_date, schema=schema
+                )
+            else:
+                transfer, was_created = self.repository.upsert_record(
+                    fm_save_id, record, game_date=game_date, schema=schema
+                )
+                created += 1 if was_created else 0
+            clauses += self.repository.upsert_clauses(fm_save_id, transfer, record)
+            installments += self.repository.upsert_installments(fm_save_id, transfer, record)
+        return {
+            "created": created,
+            "existing": updated,
+            "clauses": clauses,
+            "installments": installments,
+        }
+
+
+@dataclass
+class LedgerSyncOutcome:
+    status: str
+    run_key: str
+    save_id: int | None = None
+    gate_state: str = "UNKNOWN"
+    counts: dict[str, int] = field(default_factory=dict)
+    coverage: dict[str, object] = field(default_factory=dict)
+    learning: dict[str, object] | None = None
+    memory: dict[str, object] | None = None
+    notes: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "status": self.status,
+            "run_key": self.run_key,
+            "save_id": self.save_id,
+            "gate_state": self.gate_state,
+            "counts": self.counts,
+            "coverage": self.coverage,
+            "learning": self.learning,
+            "memory": self.memory,
+            "notes": list(self.notes),
+        }
+
+
+class PassiveTransferSyncSupervisor:
+    """一次完整同步的安全编排。"""
+
+    def __init__(self, db: Session, *, nation_ids: tuple[int, ...] | None = None) -> None:
+        self.db = db
+        self.reader = PassiveTransferRuntimeReader()
+        self.incremental = TransferIncrementalSyncEngine(db)
+        self.checkpoints = TransferCheckpointManager()
+        self.memory = TransferMemoryChangeDetector()
+        self.auditor = SelectedLeagueTransferCoverageAuditor(nation_ids=nation_ids)
+
+    def sync(
+        self,
+        save_path: str | Path,
+        *,
+        save_scope_key: str | None = None,
+        save_name: str | None = None,
+        write: bool = True,
+    ) -> LedgerSyncOutcome:
+        path = Path(save_path)
+        stat = path.stat()
+        scope = save_scope_key or hashlib.sha256(
+            f"{path.resolve()}|{stat.st_size}|{int(stat.st_mtime)}".encode("utf-8")
+        ).hexdigest()[:24]
+        result = self.reader.read(path)
+        run_key = hashlib.sha256(
+            f"{scope}|{result.schema}|{stat.st_size}|{int(stat.st_mtime)}".encode("utf-8")
+        ).hexdigest()[:24]
+        outcome = LedgerSyncOutcome(
+            status="OK",
+            run_key=run_key,
+            gate_state=result.gate_state,
+            memory=self.memory.inspect(result.build),
+        )
+        if result.gate_state != "OPEN":
+            outcome.status = "BLOCKED"
+            outcome.notes.append(f"版本闸门关闭：{result.gate_reason}")
+            outcome.coverage = self.auditor.audit(result)
+            return outcome
+        if not write:
+            outcome.coverage = self.auditor.audit(result)
+            outcome.notes.append("dry-run：未写入数据库")
+            return outcome
+
+        save = self.incremental.repository.ensure_save(
+            save_name or path.stem, game_build=result.build
+        )
+        outcome.save_id = save.id
+        outcome.counts = self.incremental.apply(
+            save.id, result, game_date=result.game_date, schema=result.schema
+        )
+        coverage = self.auditor.audit(result)
+        outcome.coverage = coverage
+        verified = coverage.get("transfers", {}).get("verified", 0)
+        if verified:
+            outcome.learning = TransferClauseLearningEngine(self.db, save.id).run()
+        self.incremental.repository.record_run(
+            save.id,
+            result,
+            run_key=run_key,
+            coverage=coverage,
+            save_scope_key=scope,
+        )
+        self.checkpoints.save(
+            self.db,
+            save_scope_key=scope,
+            fm_save_id=save.id,
+            payload={
+                "run_key": run_key,
+                "section_schema": result.schema,
+                "game_date": str(result.game_date) if result.game_date else None,
+                "file_size": stat.st_size,
+                "mtime": int(stat.st_mtime),
+                "counts": outcome.counts,
+                "at": utcnow().isoformat(),
+            },
+        )
+        self.db.commit()
+        return outcome
