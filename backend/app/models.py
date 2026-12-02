@@ -2659,3 +2659,138 @@ class ReconstructedTransferEvent(TimestampMixin, Base):
     evidence_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     reasons_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     contract_event_keys_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+
+
+class GameTransferCaptureSession(TimestampMixin, Base):
+    """一次游戏内转会历史采集会话（V4.5.2）。
+
+    采集会话只对应一个存档与一个作用域（俱乐部/联赛/国家）。全球扫描由多个会话组成，
+    覆盖率的分母来自实际发现的可访问项，而不是预设值。
+    """
+
+    __tablename__ = "game_transfer_capture_sessions"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "session_key", name="uq_game_transfer_session_key"),
+        Index("ix_game_transfer_session_save_status", "fm_save_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    session_key: Mapped[str] = mapped_column(String(96), nullable=False)
+    scope: Mapped[str] = mapped_column(String(16), default="club", nullable=False)
+    scope_ref: Mapped[str | None] = mapped_column(String(128))
+    season: Mapped[str | None] = mapped_column(String(16))
+    window: Mapped[str | None] = mapped_column(String(16))
+    game_date: Mapped[date | None] = mapped_column(Date)
+    game_build: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)
+    parser_version: Mapped[str] = mapped_column(String(48), nullable=False)
+    pages_total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    pages_captured: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    pages_failed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_verified: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_partial: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_low: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_rejected: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    coverage_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    notes_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class GameTransferCapturePage(TimestampMixin, Base):
+    """采集到的单个游戏页面及其原始证据。"""
+
+    __tablename__ = "game_transfer_capture_pages"
+    __table_args__ = (
+        UniqueConstraint("session_id", "page_key", name="uq_game_transfer_page_key"),
+        Index("ix_game_transfer_page_session", "session_id", "page_index"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("game_transfer_capture_sessions.id"), nullable=False, index=True
+    )
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    page_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    page_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    season: Mapped[str | None] = mapped_column(String(16))
+    window: Mapped[str | None] = mapped_column(String(16))
+    scope: Mapped[str] = mapped_column(String(16), default="club", nullable=False)
+    scope_ref: Mapped[str | None] = mapped_column(String(128))
+    page_title: Mapped[str | None] = mapped_column(String(256))
+    page_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    page_type: Mapped[str | None] = mapped_column(String(32))
+    detection_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    screenshot_path: Mapped[str | None] = mapped_column(String(512))
+    screenshot_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
+    ocr_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    ocr_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    rows_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="captured", nullable=False)
+    parser_version: Mapped[str] = mapped_column(String(48), nullable=False)
+    captured_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    notes_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+
+
+class GameTransferCaptureRow(TimestampMixin, Base):
+    """页面中的单条转会候选（保留 OCR 原文与置信度）。"""
+
+    __tablename__ = "game_transfer_capture_rows"
+    __table_args__ = (
+        UniqueConstraint("page_id", "row_index", name="uq_game_transfer_row_page_index"),
+        Index("ix_game_transfer_row_session", "session_id"),
+        Index("ix_game_transfer_row_save_date", "fm_save_id", "transfer_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("game_transfer_capture_sessions.id"), nullable=False, index=True
+    )
+    page_id: Mapped[int] = mapped_column(
+        ForeignKey("game_transfer_capture_pages.id"), nullable=False, index=True
+    )
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    row_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    player_name: Mapped[str | None] = mapped_column(String(128))
+    player_uid: Mapped[str | None] = mapped_column(String(64), index=True)
+    from_club_name: Mapped[str | None] = mapped_column(String(128))
+    from_club_uid: Mapped[str | None] = mapped_column(String(64))
+    to_club_name: Mapped[str | None] = mapped_column(String(128))
+    to_club_uid: Mapped[str | None] = mapped_column(String(64))
+    transfer_date: Mapped[date | None] = mapped_column(Date)
+    fee_raw: Mapped[str | None] = mapped_column(String(128))
+    fee_amount: Mapped[float | None] = mapped_column(Float)
+    fee_currency: Mapped[str | None] = mapped_column(String(8))
+    potential_fee_raw: Mapped[str | None] = mapped_column(String(128))
+    potential_fee_amount: Mapped[float | None] = mapped_column(Float)
+    transfer_type: Mapped[str] = mapped_column(String(24), default="unknown", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="unknown", nullable=False)
+    direction: Mapped[str | None] = mapped_column(String(8))
+    confidence: Mapped[str] = mapped_column(String(16), default="LOW", nullable=False)
+    verification_status: Mapped[str] = mapped_column(String(24), default="LOW", nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    raw_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    reasons_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+
+
+class GameTransferCaptureCheckpoint(TimestampMixin, Base):
+    """采集断点：每个枚举项（俱乐部/联赛/赛季/窗口/页）一条，幂等重试。"""
+
+    __tablename__ = "game_transfer_capture_checkpoints"
+    __table_args__ = (
+        UniqueConstraint("session_id", "item_key", name="uq_game_transfer_checkpoint_item"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("game_transfer_capture_sessions.id"), nullable=False, index=True
+    )
+    item_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    scope: Mapped[str] = mapped_column(String(16), default="page", nullable=False)
+    target: Mapped[str | None] = mapped_column(String(256))
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_error: Mapped[str | None] = mapped_column(String(512))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)

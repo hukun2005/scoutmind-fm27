@@ -1,0 +1,10 @@
+# V4.5.2 游戏内转会历史直采的可选依赖（仅在运行真实采集时需要）。
+# CI 与后端测试不依赖这些包；缺少时采集器会给出明确错误，不影响 API/迁移。
+pillow>=10.0
+# Windows 内置 OCR（离线，无外部二进制）
+winrt-runtime>=2.0
+winrt-Windows.Media.Ocr>=2.0
+winrt-Windows.Graphics.Imaging>=2.0
+winrt-Windows.Storage.Streams>=2.0
+winrt-Windows.Globalization>=2.0
+winrt-Windows.Foundation>=2.0
