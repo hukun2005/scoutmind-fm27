@@ -86,6 +86,9 @@ def _section(rows: list[bytes]) -> bytes:
 
 
 def test_walker_handles_empty_slots_and_unknown_kind() -> None:
+    pytest.importorskip(
+        "fmsave.readers.transfer_offers", reason="fmsave 为可选依赖（本次 CI 不安装）"
+    )
     row = b"\x04\x14\x00" + b"\x00" * 115  # kind=4 固定 118 字节
     data = _section([b"\x00", row, row])
     walk = walk_transfer_rows(data)
