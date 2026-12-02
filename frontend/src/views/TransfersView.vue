@@ -51,6 +51,7 @@ import {
   formatPercent,
   playerDisplayName,
 } from '../utils/format'
+import { describeCurrencyTrace, formatDisplayMoneyWithTrace } from '../utils/currency'
 import {
   FEE_COMPONENT_LABELS,
   FEE_STATUS_LABELS,
@@ -1087,7 +1088,19 @@ if (activeTab.value === 'deals') void loadDealsOverview()
 
               <template #cell="{ row, column }">
                 <template v-if="column.prop === 'base_fee'">
-                  <NumberCell :value="row.base_fee" kind="money" :currency="row.currency" />
+                  <div
+                    class="transfer-money"
+                    :title="describeCurrencyTrace(row.currency_trace) || '原始金额按记录币种显示；缺少汇率时不做换算'"
+                  >
+                    <NumberCell :value="row.base_fee" kind="money" :currency="row.currency" />
+                    <span
+                      v-if="row.currency_trace && row.currency_trace.status === 'CONVERTED'"
+                      class="transfer-money__converted"
+                    >
+                      ≈ {{ formatDisplayMoneyWithTrace(row.base_fee, row.currency_trace) }}
+                      <em v-if="row.currency_trace.stale">（历史汇率已过期）</em>
+                    </span>
+                  </div>
                 </template>
                 <template v-else-if="column.prop === 'addons_potential'">
                   <NumberCell :value="row.addons_potential" kind="money" :currency="row.currency" />
@@ -2196,6 +2209,25 @@ if (activeTab.value === 'deals') void loadDealsOverview()
   border-color: rgba(183, 121, 31, 0.35);
   background: var(--sm-warn-weak);
   color: var(--sm-warn);
+}
+
+.transfer-money {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.transfer-money__converted {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.transfer-money__converted em {
+  color: var(--sm-warn);
+  font-style: normal;
 }
 </style>
 

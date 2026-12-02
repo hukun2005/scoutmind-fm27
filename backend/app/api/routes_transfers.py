@@ -47,6 +47,28 @@ from .deps import (
 router = APIRouter()
 
 
+def _currency_trace(db: Session, user, item: dict[str, Any]) -> dict[str, Any] | None:
+    """为单笔转会附加"原始金额 → 显示币种"的历史汇率追溯（不写回原始金额）。"""
+    from ..services.currency import engine
+
+    amount = item.get("base_fee")
+    if amount is None:
+        return None
+    try:
+        on_date = date.fromisoformat(str(item.get("transfer_date") or "")[:10])
+    except ValueError:
+        on_date = None
+    preference = engine.get_display_preference(db, user.id)
+    conversion = engine.convert(
+        amount, item.get("currency"), preference.display_currency, db=db, on_date=on_date
+    )
+    payload = conversion.to_dict()
+    payload["display_currency"] = preference.display_currency
+    payload["original_amount"] = item.get("base_fee")
+    payload["original_currency"] = item.get("currency")
+    return payload
+
+
 def _filters(
     status: str,
     transfer_type: str | None,
@@ -100,6 +122,7 @@ def list_transfers(
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     save: FmSave = Depends(get_active_save),
+    user=Depends(get_current_user),
 ) -> dict[str, Any]:
     """Completed (or all) transfers with their fee components."""
     if sort_key_of(sort) not in SORTABLE_TRANSFER_FIELDS:
@@ -114,6 +137,11 @@ def list_transfers(
     rows = fetch_transfers(db, target_save, filters, limit=limit, offset=offset, sort=sort)
     clubs = {club.id: club for club in db.scalars(select(Club).where(Club.fm_save_id == target_save))}
     items = [serialize_transfer(row, clubs) for row in rows]
+    for item in items:
+        trace = _currency_trace(db, user, item)
+        if trace is not None:
+            item["currency_trace"] = trace
+    db.commit()
     return {
         "items": items,
         "total": total,

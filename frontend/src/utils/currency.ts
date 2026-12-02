@@ -1,43 +1,85 @@
 /**
- * 全局货币显示：设置持久化、汇率缓存、离线降级与统一金额格式化。
+ * 全局货币显示（V4.5.4）：后端统一货币引擎驱动，前端只负责展示。
  *
- * 规则：
- * - 原始金额永远不修改；这里只把“基础币种（EUR）”金额换算成用户选择的显示币种。
- * - 没有可用汇率或汇率缺失时返回 `null`，由调用方显示“无法转换”，绝不编造数字。
- * - 汇率快照带来源与时间；过期时给出提示，但仍允许使用缓存。
+ * 三条边界：
+ * - 原始金额（含原币种）永不修改；这里只做展示换算。
+ * - 显示币种是全局偏好，写入后端并本地缓存；切换后所有页面通过 `currencyRevision` 自动刷新。
+ * - 汇率缺失/币种未知时返回 `null` 或“无法转换”，绝不编造数字；历史交易优先使用后端
+ *   返回的 `currency_trace`（按交易日期汇率），不在前端套用今日汇率。
  */
 
 import { ref } from 'vue'
 import bundledRates from '../data/exchange-rates.json'
 
-/** 支持的显示币种；后续新增只需扩展此列表与符号表。 */
-export const CURRENCY_CODES = ['EUR', 'GBP', 'USD', 'CNY', 'JPY'] as const
+/** 支持的显示币种（与后端 `SUPPORTED_CURRENCIES` 保持一致）。 */
+export const CURRENCY_CODES = [
+  'EUR',
+  'GBP',
+  'USD',
+  'CNY',
+  'JPY',
+  'KRW',
+  'BRL',
+  'ARS',
+  'TRY',
+  'CHF',
+  'SEK',
+  'NOK',
+  'DKK',
+  'PLN',
+  'MXN',
+  'CAD',
+  'AUD',
+  'INR',
+] as const
 
-/** 显示币种 ISO 代码。 */
 export type CurrencyCode = (typeof CURRENCY_CODES)[number]
 
-/** 金额与汇率的原始币种（FM27 数据按项目既有约定使用 EUR）。 */
+/** AI 归一化与项目内部金额的基准币种。 */
 export const BASE_CURRENCY: CurrencyCode = 'EUR'
 
-/** 币种符号。 */
 export const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
   EUR: '€',
   GBP: '£',
   USD: '$',
   CNY: '¥',
   JPY: '¥',
+  KRW: '₩',
+  BRL: 'R$',
+  ARS: 'AR$',
+  TRY: '₺',
+  CHF: 'CHF',
+  SEK: 'kr',
+  NOK: 'kr',
+  DKK: 'kr',
+  PLN: 'zł',
+  MXN: 'MX$',
+  CAD: 'C$',
+  AUD: 'A$',
+  INR: '₹',
 }
 
-/** 币种中文名，用于设置页。 */
 export const CURRENCY_LABELS: Record<CurrencyCode, string> = {
   EUR: '欧元',
   GBP: '英镑',
   USD: '美元',
   CNY: '人民币',
   JPY: '日元',
+  KRW: '韩元',
+  BRL: '巴西雷亚尔',
+  ARS: '阿根廷比索',
+  TRY: '土耳其里拉',
+  CHF: '瑞士法郎',
+  SEK: '瑞典克朗',
+  NOK: '挪威克朗',
+  DKK: '丹麦克朗',
+  PLN: '波兰兹罗提',
+  MXN: '墨西哥比索',
+  CAD: '加拿大元',
+  AUD: '澳大利亚元',
+  INR: '印度卢比',
 }
 
-/** 一份可追溯的汇率快照。 */
 export interface RatesSnapshot {
   base_currency: string
   rates: Record<string, number>
@@ -45,21 +87,36 @@ export interface RatesSnapshot {
   fetched_at: string
   effective_at: string
   rate_version: number
+  /** 后端补充：汇率生效日期与过期提示。 */
+  effective_date?: string | null
+  stale?: boolean
+  missing?: string[]
 }
 
-/** 用户货币显示设置。 */
 export interface CurrencySettings {
   code: CurrencyCode
-  /** 启动时自动尝试更新汇率。 */
   autoRefresh: boolean
-  /** 在金额提示中显示汇率来源与时间。 */
   showRateTime: boolean
+}
+
+/** 后端返回的单笔金额换算追溯（历史交易按交易日期汇率）。 */
+export interface CurrencyTrace {
+  status: string
+  original_amount: number | string | null
+  original_currency: string | null
+  target_currency: string
+  converted_amount: number | string | null
+  rate: number | string | null
+  rate_date: string | null
+  rate_source: string | null
+  stale: boolean
+  message?: string | null
+  display_currency?: string
 }
 
 const SETTINGS_KEY = 'scoutmind.currency.settings'
 const RATES_KEY = 'scoutmind.currency.rates'
 const DAY_MS = 24 * 60 * 60 * 1000
-/** 超过该时长视为过期，仅提示，不阻断显示。 */
 export const STALE_AFTER_MS = 7 * DAY_MS
 
 const DEFAULT_SETTINGS: CurrencySettings = { code: 'EUR', autoRefresh: true, showRateTime: true }
@@ -67,13 +124,9 @@ const DEFAULT_SETTINGS: CurrencySettings = { code: 'EUR', autoRefresh: true, sho
 let currentSettings: CurrencySettings = readSettings()
 let currentRates: RatesSnapshot | null = readRates() ?? (bundledRates as RatesSnapshot)
 
-/**
- * 货币/汇率版本号。金额格式化函数在渲染时读取它，
- * 使切换币种或更新汇率后所有正在显示的金额自动重算。
- */
+/** 货币/汇率版本号：切换币种或更新汇率后所有金额自动重算。 */
 export const currencyRevision = ref(0)
 
-/** 数值转换：只接受有限数字，其余视为未知。 */
 function toNumber(value: number | string | null | undefined): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value === 'string') {
@@ -85,7 +138,6 @@ function toNumber(value: number | string | null | undefined): number | null {
   return null
 }
 
-/** 去掉小数末尾多余的 0。 */
 function trimZeros(text: string): string {
   if (!text.includes('.')) return text
   return text.replace(/\.?0+$/, '')
@@ -114,8 +166,8 @@ function isSnapshot(value: unknown): value is RatesSnapshot {
   if (!value || typeof value !== 'object') return false
   const candidate = value as Partial<RatesSnapshot>
   if (!candidate.rates || typeof candidate.rates !== 'object') return false
-  const rate = candidate.rates.EUR
-  return typeof rate === 'number' && rate > 0
+  const rate = toNumber(candidate.rates.EUR as number | undefined)
+  return rate !== null && rate > 0
 }
 
 function readRates(): RatesSnapshot | null {
@@ -129,26 +181,27 @@ function readRates(): RatesSnapshot | null {
   }
 }
 
-/** 当前用户货币设置（只读副本）。 */
 export function getCurrencySettings(): CurrencySettings {
   return { ...currentSettings }
 }
 
-/** 保存并应用显示币种；返回是否发生变化。 */
+/** 保存并应用显示币种；同时异步同步到后端（失败不影响本地显示）。 */
 export function setDisplayCurrency(code: CurrencyCode): boolean {
   if (currentSettings.code === code) return false
   currentSettings = { ...currentSettings, code }
   persistSettings()
   currencyRevision.value += 1
+  void persistPreferenceToBackend(code)
   return true
 }
 
-/** 更新自动更新与显示偏好。 */
 export function updateCurrencySettings(patch: Partial<CurrencySettings>): void {
+  const previous = currentSettings.code
   currentSettings = { ...currentSettings, ...patch }
   if (patch.code && !isCurrencyCode(patch.code)) currentSettings.code = DEFAULT_SETTINGS.code
   persistSettings()
   currencyRevision.value += 1
+  if (currentSettings.code !== previous) void persistPreferenceToBackend(currentSettings.code)
 }
 
 function persistSettings(): void {
@@ -159,12 +212,23 @@ function persistSettings(): void {
   }
 }
 
-/** 当前生效的汇率快照。 */
+/** 后端偏好与本地保持一致；失败时保留本地选择。 */
+async function persistPreferenceToBackend(code: CurrencyCode): Promise<void> {
+  try {
+    await fetch('/api/v1/currency/preference', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ display_currency: code }),
+    })
+  } catch {
+    // 后端不可用时仅本地生效，下次启动会重新同步。
+  }
+}
+
 export function getRatesSnapshot(): RatesSnapshot | null {
   return currentRates ? { ...currentRates, rates: { ...currentRates.rates } } : null
 }
 
-/** 汇率状态：是否可用、是否过期、来源与时间。 */
 export function ratesStatus(): {
   available: boolean
   stale: boolean
@@ -179,66 +243,105 @@ export function ratesStatus(): {
   const ageDays = Number.isFinite(fetched) ? Math.max(0, (Date.now() - fetched) / DAY_MS) : null
   return {
     available: true,
-    stale: ageDays !== null && ageDays * DAY_MS > STALE_AFTER_MS,
+    stale: Boolean(currentRates.stale) || (ageDays !== null && ageDays * DAY_MS > STALE_AFTER_MS),
     source: currentRates.source,
     fetchedAt: currentRates.fetched_at,
     ageDays,
   }
 }
 
-/** 写入一份已校验的汇率快照（在线更新或手动设置）。 */
+/** 写入一份已校验的汇率快照；允许部分币种缺失（缺失时显示“无法转换”）。 */
 export function applyRates(snapshot: RatesSnapshot): void {
   if (!isSnapshot(snapshot)) throw new Error('汇率数据无效')
-  for (const code of CURRENCY_CODES) {
-    const rate = snapshot.rates[code]
-    if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
-      throw new Error(`汇率缺失或非法：${code}`)
-    }
+  const cleaned: Record<string, number> = { EUR: 1 }
+  for (const [code, raw] of Object.entries(snapshot.rates)) {
+    const rate = toNumber(raw)
+    if (rate !== null && rate > 0) cleaned[code] = rate
   }
-  currentRates = snapshot
+  if (cleaned.EUR !== 1) cleaned.EUR = 1
+  currentRates = { ...snapshot, rates: cleaned }
   try {
-    window.localStorage.setItem(RATES_KEY, JSON.stringify(snapshot))
+    window.localStorage.setItem(RATES_KEY, JSON.stringify(currentRates))
   } catch {
     // 缓存失败时当前会话仍然生效。
   }
   currencyRevision.value += 1
 }
 
-/** 在线更新汇率；网络失败时保留缓存并抛出可读错误。 */
+function buildSnapshotFromBackend(payload: Record<string, unknown>): RatesSnapshot | null {
+  const rates = payload.rates as Record<string, string> | undefined
+  if (!rates || typeof rates !== 'object') return null
+  const numeric: Record<string, number> = {}
+  for (const [code, value] of Object.entries(rates)) {
+    const parsed = toNumber(value)
+    if (parsed !== null && parsed > 0) numeric[code] = parsed
+  }
+  if (!numeric.EUR) numeric.EUR = 1
+  const fetchedAt = typeof payload.fetched_at === 'string' ? payload.fetched_at : new Date().toISOString()
+  return {
+    base_currency: typeof payload.base_currency === 'string' ? payload.base_currency : BASE_CURRENCY,
+    rates: numeric,
+    source: typeof payload.source === 'string' ? payload.source : 'backend',
+    fetched_at: fetchedAt,
+    effective_at: fetchedAt,
+    rate_version: (currentRates?.rate_version ?? 0) + 1,
+    effective_date: typeof payload.effective_date === 'string' ? payload.effective_date : null,
+    stale: Boolean(payload.stale),
+    missing: Array.isArray(payload.missing) ? (payload.missing as string[]) : [],
+  }
+}
+
+let hydrating: Promise<boolean> | null = null
+
+/**
+ * 应用启动时从后端加载全局货币配置（汇率快照 + 用户显示币种）。
+ * 后端不可用或返回不完整时保留打包快照，避免界面空白。
+ */
+export function hydrateCurrencyFromBackend(fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  if (hydrating) return hydrating
+  hydrating = (async () => {
+    try {
+      const response = await fetchImpl('/api/v1/currency/config', { cache: 'no-store' })
+      if (!response.ok) return false
+      const payload = (await response.json()) as Record<string, unknown>
+      const snapshot = buildSnapshotFromBackend(
+        (payload.rates as Record<string, unknown>) ?? (payload as Record<string, unknown>),
+      )
+      if (!snapshot) return false
+      const preference = payload.preference as { display_currency?: string } | undefined
+      if (preference && isCurrencyCode(preference.display_currency) && preference.display_currency !== currentSettings.code) {
+        currentSettings = { ...currentSettings, code: preference.display_currency }
+        persistSettings()
+      }
+      applyRates(snapshot)
+      return true
+    } catch {
+      return false
+    } finally {
+      hydrating = null
+    }
+  })()
+  return hydrating
+}
+
+/** 通过后端刷新在线汇率；失败保留缓存并抛出可读错误。 */
 export async function refreshRates(fetchImpl: typeof fetch = fetch): Promise<RatesSnapshot> {
   let response: Response
   try {
-    response = await fetchImpl('https://open.er-api.com/v6/latest/EUR', { cache: 'no-store' })
+    response = await fetchImpl('/api/v1/currency/rates/refresh', { method: 'POST' })
   } catch {
-    throw new Error('无法连接汇率服务，继续使用最近一次缓存的汇率')
+    throw new Error('无法连接后端汇率服务，继续使用最近一次缓存的汇率')
   }
-  if (!response.ok) throw new Error(`汇率服务返回 ${response.status}，继续使用缓存汇率`)
-  const payload = (await response.json()) as {
-    result?: string
-    time_last_update_utc?: string
-    rates?: Record<string, number>
-  }
-  if (payload.result !== 'success' || !payload.rates) throw new Error('汇率服务返回的数据无效')
-  const now = payload.time_last_update_utc ? new Date(payload.time_last_update_utc) : new Date()
-  const snapshot: RatesSnapshot = {
-    base_currency: BASE_CURRENCY,
-    rates: {
-      EUR: 1,
-      GBP: Number(payload.rates.GBP),
-      USD: Number(payload.rates.USD),
-      CNY: Number(payload.rates.CNY),
-      JPY: Number(payload.rates.JPY),
-    },
-    source: 'open.er-api.com',
-    fetched_at: Number.isNaN(now.getTime()) ? new Date().toISOString() : now.toISOString(),
-    effective_at: new Date().toISOString(),
-    rate_version: (currentRates?.rate_version ?? 0) + 1,
-  }
+  if (!response.ok) throw new Error('在线汇率刷新失败，继续使用缓存的汇率')
+  const payload = (await response.json()) as Record<string, unknown>
+  const summary = (payload.summary as Record<string, unknown>) ?? payload
+  const snapshot = buildSnapshotFromBackend(summary)
+  if (!snapshot) throw new Error('汇率服务返回的数据无效')
   applyRates(snapshot)
   return snapshot
 }
 
-/** 按当前设置把基础币种金额换算为显示币种；无汇率返回 `null`。 */
+/** 把基准币种金额换算为显示币种；无汇率返回 `null`。 */
 export function convertToDisplay(value: number | string | null | undefined): number | null {
   const numeric = toNumber(value)
   if (numeric === null) return null
@@ -250,7 +353,18 @@ export function convertToDisplay(value: number | string | null | undefined): num
   return numeric * rate
 }
 
-/** 万/亿紧凑格式（中文界面）。 */
+/** 后端已按交易日期换算好的金额：优先使用，避免前端套用今日汇率。 */
+export function convertWithTrace(
+  fallback: number | string | null | undefined,
+  trace: CurrencyTrace | null | undefined,
+): number | null {
+  if (!trace) return convertToDisplay(fallback)
+  if (trace.display_currency && trace.display_currency !== currentSettings.code) {
+    return convertToDisplay(fallback)
+  }
+  return toNumber(trace.converted_amount)
+}
+
 function compactZh(value: number): string {
   const abs = Math.abs(value)
   if (abs >= 100_000_000) return `${trimZeros((value / 100_000_000).toFixed(2))} 亿`
@@ -262,7 +376,6 @@ function compactZh(value: number): string {
   return String(Math.round(value))
 }
 
-/** K/M/B 紧凑格式（英文界面）。 */
 function compactEn(value: number): string {
   const abs = Math.abs(value)
   if (abs >= 1_000_000_000) return `${trimZeros((value / 1_000_000_000).toFixed(1))}B`
@@ -271,16 +384,11 @@ function compactEn(value: number): string {
   return String(Math.round(value))
 }
 
-/** 界面语言决定金额缩写习惯。 */
 function useChineseUnits(): boolean {
   const lang = typeof document !== 'undefined' ? document.documentElement.lang : 'zh-CN'
   return !lang.toLowerCase().startsWith('en')
 }
 
-/**
- * 统一金额显示：符号 + 紧凑单位。
- * `null` 保持 `—`；有金额但无汇率时返回“无法转换”，避免显示错误数字。
- */
 export function formatDisplayMoney(value: number | string | null | undefined): string {
   void currencyRevision.value
   const converted = convertToDisplay(value)
@@ -291,7 +399,35 @@ export function formatDisplayMoney(value: number | string | null | undefined): s
   return `${CURRENCY_SYMBOLS[currentSettings.code]}${body}`
 }
 
-/** 精确金额：符号 + 千分位。仅支持以 EUR 记录的金额换算。 */
+/** 带历史汇率追溯的金额显示：转换失败时退回原始金额并标注币种。 */
+export function formatDisplayMoneyWithTrace(
+  value: number | string | null | undefined,
+  trace: CurrencyTrace | null | undefined,
+): string {
+  void currencyRevision.value
+  const numeric = toNumber(value)
+  if (numeric === null) return '—'
+  const converted = convertWithTrace(numeric, trace)
+  if (converted === null) {
+    const currency = (trace?.original_currency || '').toUpperCase()
+    return `${currency ? `${currency} ` : ''}${Math.round(numeric).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')}（未换算）`
+  }
+  const body = useChineseUnits() ? compactZh(converted) : compactEn(converted)
+  return `${CURRENCY_SYMBOLS[currentSettings.code]}${body}`
+}
+
+/** 金额追溯说明：原始金额 → 显示金额（汇率 / 日期 / 来源）。 */
+export function describeCurrencyTrace(trace: CurrencyTrace | null | undefined): string {
+  if (!trace) return ''
+  const original = trace.original_amount === null ? '—' : String(trace.original_amount)
+  const currency = trace.original_currency ?? '未知币种'
+  if (trace.converted_amount === null) {
+    return `原始金额 ${currency} ${original}；${trace.message || '缺少可用汇率，未换算'}`
+  }
+  const rate = trace.rate === null ? '—' : String(trace.rate)
+  return `原始金额 ${currency} ${original} → 显示 ${trace.target_currency} ${trace.converted_amount}（汇率 ${rate}，${trace.rate_date ?? '日期未知'}，${trace.rate_source ?? '来源未知'}${trace.stale ? '，汇率已过期' : ''}）`
+}
+
 export function formatDisplayMoneyExact(
   value: number | string | null | undefined,
   fromCurrency?: string | null,
@@ -308,16 +444,15 @@ export function formatDisplayMoneyExact(
   return `${CURRENCY_SYMBOLS[currentSettings.code]}${grouped}`
 }
 
-/** 手动汇率：以 EUR 为基准写入用户输入的 rate。 */
+/** 手动汇率：以 EUR 为基准写入并同步后端快照（来源标记为 manual）。 */
 export function setManualRates(rates: Partial<Record<CurrencyCode, number>>, base: RatesSnapshot | null = currentRates): void {
   const merged: RatesSnapshot = {
     base_currency: BASE_CURRENCY,
     rates: {
       EUR: 1,
-      GBP: Number(rates.GBP ?? base?.rates.GBP),
-      USD: Number(rates.USD ?? base?.rates.USD),
-      CNY: Number(rates.CNY ?? base?.rates.CNY),
-      JPY: Number(rates.JPY ?? base?.rates.JPY),
+      ...Object.fromEntries(
+        Object.entries(rates).filter((entry): entry is [string, number] => toNumber(entry[1]) !== null),
+      ),
     },
     source: '手动设置',
     fetched_at: new Date().toISOString(),
@@ -325,6 +460,11 @@ export function setManualRates(rates: Partial<Record<CurrencyCode, number>>, bas
     rate_version: (base?.rate_version ?? 0) + 1,
   }
   applyRates(merged)
+  void fetch('/api/v1/currency/rates/manual', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rates: merged.rates }),
+  }).catch(() => undefined)
 }
 
 /** 供测试注入：重置为打包快照。 */
