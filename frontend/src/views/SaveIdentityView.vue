@@ -9,6 +9,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
 import { listImports } from '../api/imports'
 import { getSaveIdentity, listSaveIdentities, listSaveIdentityAudit } from '../api/saveIdentity'
+import { getSaveStatusOverview } from '../api/realSave'
 import DataTable from '../components/DataTable.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
@@ -31,6 +32,7 @@ import type {
   SaveIdentitySummary,
   SaveSession,
 } from '../types/saveIdentity'
+import type { SaveStatusOverview } from '../types/realSave'
 import { EMPTY, displayText, formatDateTime, formatInt } from '../utils/format'
 
 const session = useSessionStore()
@@ -88,6 +90,19 @@ const auditError = ref<ApiError | null>(null)
 const jobs = ref<ImportJob[]>([])
 const jobsLoading = ref(false)
 const jobsError = ref<ApiError | null>(null)
+
+/** V4.5.1：真实存档状态（身份 / 历史数据 / 运行状态）。 */
+const overview = ref<SaveStatusOverview | null>(null)
+const overviewLoading = ref(false)
+const overviewError = ref<ApiError | null>(null)
+
+const identityTone = computed<'success' | 'warning' | 'danger' | 'neutral'>(() => {
+  const status = overview.value?.save_connection.identity_status
+  if (!status) return 'neutral'
+  if (status === 'VERIFIED') return 'success'
+  if (status === 'MISMATCHED' || status === 'UNAVAILABLE') return 'danger'
+  return 'warning'
+})
 
 const IMPORT_STATUS_LABELS: Record<string, string> = {
   queued: '排队中',
@@ -371,6 +386,19 @@ async function loadAudit(identityId: number): Promise<void> {
   }
 }
 
+async function loadOverview(): Promise<void> {
+  overviewLoading.value = true
+  overviewError.value = null
+  try {
+    overview.value = await getSaveStatusOverview()
+  } catch (failure) {
+    overview.value = null
+    overviewError.value = asApiError(failure)
+  } finally {
+    overviewLoading.value = false
+  }
+}
+
 async function loadJobs(): Promise<void> {
   const saveId = session.activeSave?.id
   if (!saveId) {
@@ -393,6 +421,7 @@ async function loadJobs(): Promise<void> {
 onMounted(() => {
   void reload()
   void loadJobs()
+  void loadOverview()
 })
 
 watch(
@@ -402,6 +431,7 @@ watch(
     audit.value = []
     void reload()
     void loadJobs()
+    void loadOverview()
   },
 )
 </script>
@@ -430,6 +460,64 @@ watch(
     />
 
     <StatStrip :items="statusStats" />
+
+    <SectionCard title="真实存档状态" subtitle="V4.5.1 · 只读">
+      <div v-if="overviewLoading" class="sm-text-sm sm-text-faint">正在读取存档状态…</div>
+      <ErrorState v-else-if="overviewError" :error="overviewError" @retry="loadOverview" />
+      <div v-else-if="overview" class="real-save">
+        <div class="real-save__group">
+          <h4>存档连接</h4>
+          <dl>
+            <div>
+              <dt>游戏</dt>
+              <dd>
+                {{ overview.save_connection.game_running === null ? '未知' : overview.save_connection.game_running ? '运行中' : '未运行' }}
+              </dd>
+            </div>
+            <div><dt>存档</dt><dd>{{ displayText(overview.save_connection.save_name) }}</dd></div>
+            <div>
+              <dt>经理 / 俱乐部</dt>
+              <dd>
+                {{ displayText(overview.save_connection.manager_name) }} ·
+                {{ displayText(overview.save_connection.club_name) }}
+              </dd>
+            </div>
+            <div><dt>游戏日期</dt><dd>{{ displayText(overview.save_connection.game_date) }}</dd></div>
+            <div>
+              <dt>身份</dt>
+              <dd>
+                <AppTag :label="overview.save_connection.identity_label" :tone="identityTone" />
+                <span v-if="!overview.save_connection.can_auto_write" class="sm-text-2xs sm-text-faint">
+                  （仅只读研究）
+                </span>
+              </dd>
+            </div>
+            <div><dt>最近读取</dt><dd>{{ formatDateTime(overview.save_connection.last_read_at) }}</dd></div>
+          </dl>
+        </div>
+        <div class="real-save__group">
+          <h4>历史数据</h4>
+          <dl>
+            <div><dt>合同链球员</dt><dd>{{ formatInt(overview.historical_data.contract_players) }}</dd></div>
+            <div><dt>合同记录</dt><dd>{{ formatInt(overview.historical_data.contract_records) }}</dd></div>
+            <div><dt>已验证转会</dt><dd>{{ formatInt(overview.historical_data.verified_transfers) }}</dd></div>
+            <div><dt>待验证交易</dt><dd>{{ formatInt(overview.historical_data.pending_verification) }}</dd></div>
+            <div>
+              <dt>字段验证</dt>
+              <dd>{{ overview.historical_data.field_verification === 'VERIFIED' ? '已完成' : '部分验证' }}</dd>
+            </div>
+          </dl>
+        </div>
+        <div class="real-save__group">
+          <h4>运行状态</h4>
+          <p class="real-save__phase">{{ overview.run_status.label }}</p>
+          <p class="sm-text-2xs sm-text-faint">{{ overview.run_status.note }}</p>
+          <p class="sm-text-2xs sm-text-faint">{{ overview.historical_data.data_source_note }}</p>
+        </div>
+      </div>
+      <p v-else class="sm-text-sm sm-text-faint">暂无真实存档状态。</p>
+      <p v-if="overview" class="sm-text-2xs sm-text-faint">{{ overview.honesty_note }}</p>
+    </SectionCard>
 
     <SectionCard title="我的存档" :subtitle="`共 ${session.saves.length} 个`">
       <EmptyState
@@ -815,5 +903,46 @@ watch(
   margin: var(--sm-space-2) 0 0;
   color: var(--sm-text-3);
   font-size: var(--sm-fs-2xs);
+}
+
+.real-save {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--sm-space-4);
+}
+
+.real-save__group h4 {
+  margin: 0 0 var(--sm-space-2);
+  font-size: var(--sm-fs-sm);
+  color: var(--sm-text-2);
+}
+
+.real-save__group dl {
+  display: grid;
+  gap: var(--sm-space-1);
+  margin: 0;
+}
+
+.real-save__group dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sm-space-2);
+}
+
+.real-save__group dt {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.real-save__group dd {
+  margin: 0;
+  font-size: var(--sm-fs-2xs);
+  text-align: right;
+}
+
+.real-save__phase {
+  margin: 0 0 var(--sm-space-1);
+  font-size: var(--sm-fs-sm);
+  font-weight: 600;
 }
 </style>
