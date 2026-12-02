@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from collections import Counter
@@ -261,6 +262,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
+def _redacted(name: str | None) -> str:
+    """报告不展示本机用户名/存档全名；完整名称只保留在 gitignored 的 JSON 证据里。"""
+    if not name:
+        return "—"
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+    suffix = Path(name).suffix or ".fm"
+    return f"save-{digest}{suffix}"
+
+
 def write_report(result: dict[str, Any], path: Path) -> None:
     identity = result["identity_binding"]
     fmsave_info = result["fmsave"]
@@ -276,7 +286,7 @@ def write_report(result: dict[str, Any], path: Path) -> None:
         f"- 生成时间：{result['generated_at']}",
         f"- 解析器：`{result['parser_version']}`",
         f"- fmsave：`{fmsave_info['version']}`；游戏构建：`{fmsave_info['info'].get('build')}`；游戏日期：`{fmsave_info['game_date']}`",
-        f"- 源存档：`{result['source_save']['file_name']}`（{result['source_save']['size_bytes']:,} 字节，脚本只读取快照）",
+        f"- 源存档：`{_redacted(result['source_save']['file_name'])}`（{result['source_save']['size_bytes']:,} 字节，脚本只读取快照）",
         f"- 快照 SHA-256：`{result['snapshot'].get('sha256')}`",
         "",
         "## 1. 当前存档身份",
@@ -303,12 +313,12 @@ def write_report(result: dict[str, Any], path: Path) -> None:
     for candidate in result["discovery"]["candidates"]:
         lines.append(
             "| {file_name} | {size:,} | {modified_at} | {locked} | {meta} | {save_name} | {build} | {game_date} |".format(
-                file_name=candidate["file_name"],
+                file_name=_redacted(candidate["file_name"]),
                 size=candidate["size_bytes"],
                 modified_at=candidate["modified_at"],
                 locked=candidate["is_locked"],
                 meta=candidate["metadata_status"],
-                save_name=candidate["save_name"] or "—",
+                save_name=_redacted(candidate["save_name"]) if candidate["save_name"] else "—",
                 build=candidate["build"] or "—",
                 game_date=candidate["game_date"] or "—",
             )
@@ -326,7 +336,7 @@ def write_report(result: dict[str, Any], path: Path) -> None:
     for item in identity.get("candidates", []):
         lines.append(
             "| {file} | {score} | {matches} | {conflicts} | {confidence} | {excluded} | {reason} |".format(
-                file=Path(item["path"]).name,
+                file=_redacted(Path(item["path"]).name),
                 score=item["score"],
                 matches=item["independent_matches"],
                 conflicts=item["conflicts"],
