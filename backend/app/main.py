@@ -27,6 +27,8 @@ from .api import (
     routes_field_evidence,
     routes_quality,
     routes_real_save,
+    routes_game_transfer,
+    routes_background_sync,
     routes_career,
     routes_context,
     routes_brief,
@@ -184,6 +186,8 @@ def create_app() -> FastAPI:
         routes_market_learning.router,
         routes_contract_history.router,
         routes_real_save.router,
+        routes_game_transfer.router,
+        routes_background_sync.router,
         routes_identity.router,
         routes_identity_center.router,
         routes_save_identity.router,
@@ -254,8 +258,7 @@ def create_app() -> FastAPI:
         _seed_reference_rows()
         recovered = recover_interrupted_imports(SessionLocal)
         if recovered:
-            logger.warning("已把 %d 个中断的导入任务标记为失败（可重新上传同一 scan_id 重试）", recovered)
-        # V3.3.2-05.2：后台扫描任务不会永久停留在 RUNNING；可恢复的续跑，其余安全标记。
+            logger.warning("已把 %d 个中断的导入任务标记为失败（可重新上传同一 scan_id 重试）", recovered)        # V3.3.2-05.2：后台扫描任务不会永久停留在 RUNNING；可恢复的续跑，其余安全标记。
         from .services import background_scan
 
         resumed = background_scan.recover(SessionLocal)
@@ -266,6 +269,18 @@ def create_app() -> FastAPI:
 
         if collection_scheduler.start():
             logger.info("采集调度中心已启动")
+        # V4.5.3：被动后台同步（只读）。默认关闭，由桌面 Agent 调用
+        # /background-sync/start，或在部署环境显式设置 SCOUTMIND_PASSIVE_SYNC_AUTOSTART=1。
+        import os as _os
+
+        if (_os.environ.get("SCOUTMIND_PASSIVE_SYNC_AUTOSTART") or "").lower() in {"1", "true", "yes"}:
+            try:
+                from .services.passive_transfer import get_background_sync_runtime
+
+                get_background_sync_runtime().start()
+                logger.info("被动后台同步已启动（只读，等待存档变化）")
+            except Exception as exc:  # noqa: BLE001 - 同步不可用不能阻塞后端启动
+                logger.warning("被动后台同步启动失败：%s", exc)
         # V3.3.3-01：重启后中断的 Agent 任务安全标记；等待确认的任务保留可恢复。
         try:
             from .agent_runtime import get_runtime
@@ -284,6 +299,12 @@ def create_app() -> FastAPI:
 
         collection_scheduler.stop()
         background_scan.shutdown_executor()
+        try:
+            from .services.passive_transfer import get_background_sync_runtime
+
+            get_background_sync_runtime().stop()
+        except Exception:  # noqa: BLE001 - 关闭失败不影响进程退出
+            pass
 
     @app.get("/")
     def root():

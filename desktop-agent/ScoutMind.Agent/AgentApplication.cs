@@ -318,6 +318,15 @@ public sealed class AgentApplication
         var state = stateStore.Load();
         _stdout.WriteLine($"自动采集启动：每 {minutes} 分钟检查；存档身份未验证或日期未通过跨进程验证前不会导入。按 Ctrl+C 停止。");
 
+        // V4.5.3：由 Agent 托管后端被动同步（只读，不操作游戏界面）。
+        var passiveStarted = await identityClient
+            .StartBackgroundSyncAsync(cancellationToken)
+            .ConfigureAwait(false);
+        _stdout.WriteLine(
+            passiveStarted
+                ? "已在后端启动被动同步（只读，等待游戏存档变化）。"
+                : "后端被动同步未能启动；本轮不读取任何游戏数据。");
+
         // V3.2.7.4：重启后不信任遗留任务，也不允许无上下文上传。
         // 缺少 context 边车 → 隔离；有上下文 → 等身份重新验证后按指纹决定是否恢复。
         var pendingRecovery = new List<(string Path, ScanTaskContext Context)>();

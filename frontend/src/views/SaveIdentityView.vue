@@ -17,6 +17,7 @@ import InsightPanel from '../components/InsightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
 import StatStrip from '../components/StatStrip.vue'
+import BackgroundSyncPanel from '../components/BackgroundSyncPanel.vue'
 import AppTag from '../components/AppTag.vue'
 import { useSessionStore } from '../stores/session'
 import type { Save } from '../types/bootstrap'
@@ -460,6 +461,8 @@ watch(
     />
 
     <StatStrip :items="statusStats" />
+
+    <BackgroundSyncPanel />
 
     <SectionCard title="真实存档状态" subtitle="V4.5.1 · 只读">
       <div v-if="overviewLoading" class="sm-text-sm sm-text-faint">正在读取存档状态…</div>

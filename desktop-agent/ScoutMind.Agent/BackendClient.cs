@@ -144,6 +144,25 @@ public sealed class BackendClient : IDisposable
     /// <summary>同步地址，便于日志与排错。</summary>
     public string Endpoint => _endpoint;
 
+    /// <summary>启动后端被动同步（V4.5.3）；失败不抛出，返回 false。</summary>
+    public async Task<bool> StartBackgroundSyncAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + "/background-sync/start");
+            if (!string.IsNullOrWhiteSpace(_apiToken))
+            {
+                request.Headers.Add("X-ScoutMind-Token", _apiToken);
+            }
+            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>登记一次自动采集状态；失败不抛出，返回 false。</summary>
     public async Task<bool> PostCaptureAsync(object body, CancellationToken cancellationToken, SaveContextQuery? context = null)
     {
