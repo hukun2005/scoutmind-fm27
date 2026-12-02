@@ -13,10 +13,10 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "b1f4d7e82c90"
 # 08 之后又叠加了 b8e4d1c7f2a9 (Agent Runtime)、c4d5e6f7a8b9 (性能索引)、
 # f7a8b9c0d1e2 (V4.3 决策记录)、V4.3.2 三个迁移、V4.3.6 三个迁移与
-# b4c5d6e7f8a9 (V4.4.0 市场学习)、c5d6e7f8a9b0 (V4.5.0 真实存档快照与合同事件)，
-# ``upgrade head`` 的落点随之前移；
+# b4c5d6e7f8a9 (V4.4.0 市场学习)、c5d6e7f8a9b0 (V4.5.0 真实存档快照与合同事件)、
+# d6e7f8a9b0c1 (V4.5.1 身份绑定与转会还原)，``upgrade head`` 的落点随之前移；
 # 与 alembic 实际 head 的一致性由 ``test_v421_migration_head_sync.py`` 守卫。
-HEAD_REVISION = "c5d6e7f8a9b0"
+HEAD_REVISION = "d6e7f8a9b0c1"
 NEW_TABLES = {
     "transfer_learning_sessions",
     "transfer_learning_events",

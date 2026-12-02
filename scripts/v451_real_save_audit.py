@@ -317,6 +317,28 @@ def write_report(result: dict[str, Any], path: Path) -> None:
     lines.extend(
         [
             "",
+            "候选匹配置信度（无运行时证据时分数为 none，仅解释为什么不选）：",
+            "",
+            "| 文件 | 分数 | 独立匹配字段 | 冲突字段 | 置信度 | 是否排除 | 排除原因 |",
+            "|---|---:|---:|---:|---|---|---|",
+        ]
+    )
+    for item in identity.get("candidates", []):
+        lines.append(
+            "| {file} | {score} | {matches} | {conflicts} | {confidence} | {excluded} | {reason} |".format(
+                file=Path(item["path"]).name,
+                score=item["score"],
+                matches=item["independent_matches"],
+                conflicts=item["conflicts"],
+                confidence=item["confidence"],
+                excluded="是" if item["excluded"] else "否",
+                reason=item.get("exclusion_reason") or "—",
+            )
+        )
+
+    lines.extend(
+        [
+            "",
             "## 2. 合同链规模",
             "",
             f"- 球员表：{fmsave_info['player_rows']:,}",
