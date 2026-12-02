@@ -2564,3 +2564,98 @@ class ContractEvent(TimestampMixin, Base):
     raw_record_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     reasons_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class SaveBindingRecord(TimestampMixin, Base):
+    """存档身份绑定结果（V4.5.1）。
+
+    只追加匹配结论：``logical_key`` 是 A→B→A 隔离的依据，``file_key`` 只代表文件版本，
+    两者混用会把“同一存档保存后”误判成另一个存档。
+    """
+
+    __tablename__ = "save_binding_records"
+    __table_args__ = (
+        Index("ix_save_binding_save_observed", "fm_save_id", "observed_at"),
+        Index("ix_save_binding_logical_key", "logical_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    confidence: Mapped[str] = mapped_column(String(16), default="none", nullable=False)
+    logical_key: Mapped[str | None] = mapped_column(String(64), index=True)
+    file_key: Mapped[str | None] = mapped_column(String(64))
+    runtime_key: Mapped[str | None] = mapped_column(String(64))
+    career_key: Mapped[str | None] = mapped_column(String(64))
+    source_path_hash: Mapped[str | None] = mapped_column(String(64))
+    source_file_name: Mapped[str | None] = mapped_column(String(256))
+    file_sha256: Mapped[str | None] = mapped_column(String(64))
+    game_build: Mapped[str | None] = mapped_column(String(64))
+    game_date: Mapped[str | None] = mapped_column(String(32))
+    manager_name: Mapped[str | None] = mapped_column(String(128))
+    club_name: Mapped[str | None] = mapped_column(String(128))
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    reasons_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class TransferEvidenceRecord(TimestampMixin, Base):
+    """一条独立转会证据（V4.5.1）。不同来源只追加，永不相互覆盖。"""
+
+    __tablename__ = "transfer_evidence_records"
+    __table_args__ = (
+        Index("ix_transfer_evidence_save_player", "fm_save_id", "player_uid"),
+        Index("ix_transfer_evidence_group", "fm_save_id", "transfer_group_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False)
+    transfer_group_key: Mapped[str | None] = mapped_column(String(160), index=True)
+    source: Mapped[str] = mapped_column(String(48), nullable=False)
+    player_uid: Mapped[str | None] = mapped_column(String(64))
+    player_name: Mapped[str | None] = mapped_column(String(128))
+    from_club_uid: Mapped[str | None] = mapped_column(String(64))
+    from_club_name: Mapped[str | None] = mapped_column(String(128))
+    to_club_uid: Mapped[str | None] = mapped_column(String(64))
+    to_club_name: Mapped[str | None] = mapped_column(String(128))
+    event_date: Mapped[date | None] = mapped_column(Date)
+    fee_amount: Mapped[float | None] = mapped_column(Float)
+    fee_currency: Mapped[str | None] = mapped_column(String(8))
+    transfer_kind: Mapped[str | None] = mapped_column(String(32))
+    reference: Mapped[str | None] = mapped_column(String(256))
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+
+
+class ReconstructedTransferEvent(TimestampMixin, Base):
+    """由独立证据还原的历史转会事件（V4.5.1）。
+
+    与 ``contract_events`` 分开：合同事件不得升格为转会；``fee_amount`` 未知为 NULL。
+    """
+
+    __tablename__ = "reconstructed_transfer_events"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "dedupe_key", name="uq_reconstructed_transfer_save_dedupe"),
+        Index("ix_reconstructed_transfer_save_date", "fm_save_id", "event_date"),
+        Index("ix_reconstructed_transfer_save_type", "fm_save_id", "event_type"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False)
+    transfer_group_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    player_uid: Mapped[str | None] = mapped_column(String(64))
+    player_name: Mapped[str | None] = mapped_column(String(128))
+    from_club_uid: Mapped[str | None] = mapped_column(String(64))
+    from_club_name: Mapped[str | None] = mapped_column(String(128))
+    to_club_uid: Mapped[str | None] = mapped_column(String(64))
+    to_club_name: Mapped[str | None] = mapped_column(String(128))
+    event_date: Mapped[date | None] = mapped_column(Date)
+    fee_amount: Mapped[float | None] = mapped_column(Float)
+    fee_currency: Mapped[str | None] = mapped_column(String(8))
+    verification_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    confidence: Mapped[str] = mapped_column(String(16), default="low", nullable=False)
+    evidence_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    reasons_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    contract_event_keys_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)

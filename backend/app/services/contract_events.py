@@ -294,8 +294,19 @@ def derive_contract_events(
 
     这是纯函数：不访问数据库、不读取文件。相同输入始终得到相同事件。
     """
-    player_uids = set(known_player_uids) if known_player_uids is not None else None
-    club_uids = set(known_club_uids) if known_club_uids is not None else None
+    # 真实存档一次会调用 7 万多次；已经是 set 时不要再复制（否则退化为 O(n²)）。
+    if known_player_uids is None:
+        player_uids = None
+    elif isinstance(known_player_uids, (set, frozenset)):
+        player_uids = known_player_uids
+    else:
+        player_uids = set(known_player_uids)
+    if known_club_uids is None:
+        club_uids = None
+    elif isinstance(known_club_uids, (set, frozenset)):
+        club_uids = known_club_uids
+    else:
+        club_uids = set(known_club_uids)
     events: list[ContractEventDraft] = []
 
     order, order_disagrees = _sorted_chain(item.chain)
