@@ -421,6 +421,19 @@ class Transfer(TimestampMixin, Base):
     addons_raw: Mapped[str | None] = mapped_column(Text)
     loan_fee_raw: Mapped[str | None] = mapped_column(Text)
     currency_original: Mapped[str | None] = mapped_column(String(16))
+    # V4.5.3-R1：FM27 原始存档账本字段。UID 一律保存游戏原始值，不依赖姓名合并。
+    player_uid: Mapped[str | None] = mapped_column(String(64), index=True)
+    from_club_uid: Mapped[str | None] = mapped_column(String(64))
+    to_club_uid: Mapped[str | None] = mapped_column(String(64))
+    raw_status_code: Mapped[int | None] = mapped_column(Integer)
+    record_kind: Mapped[int | None] = mapped_column(Integer)
+    section_schema: Mapped[int | None] = mapped_column(Integer)
+    game_date: Mapped[date | None] = mapped_column(Date)
+    terms_status: Mapped[str | None] = mapped_column(String(24))
+    verification_status: Mapped[str] = mapped_column(
+        String(24), default="UNVERIFIED", nullable=False
+    )
+    learning_eligible: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     components: Mapped[list[TransferFeeComponent]] = relationship(
         back_populates="transfer", cascade="all, delete-orphan"
@@ -2370,6 +2383,102 @@ class TransferClause(TimestampMixin, Base):
     raw_value: Mapped[str | None] = mapped_column(Text)
     evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class TransferClauseOutcome(TimestampMixin, Base):
+    """条款触发与支付结果（V4.5.3-R1）。
+
+    存档是否保存触发/支付结果必须逐项验证；未读取到的字段保持 NULL，
+    不使用“已触发概率”或 AI 预测填充。``trigger_status`` / ``payment_status``
+    的取值见 ``transfer_ledger.constants``，未知一律 ``UNKNOWN``。
+    """
+
+    __tablename__ = "transfer_clause_outcomes"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "dedupe_key", name="uq_clause_outcome_save_dedupe"),
+        Index("ix_clause_outcome_save_clause", "fm_save_id", "clause_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    clause_id: Mapped[int | None] = mapped_column(ForeignKey("transfer_clauses.id"), index=True)
+    transfer_id: Mapped[int | None] = mapped_column(ForeignKey("transfer_history.id"), index=True)
+    trigger_status: Mapped[str] = mapped_column(String(24), default="UNKNOWN", nullable=False)
+    payment_status: Mapped[str] = mapped_column(String(24), default="UNKNOWN", nullable=False)
+    triggered_at: Mapped[date | None] = mapped_column(Date)
+    paid_amount: Mapped[float | None] = mapped_column(Float)
+    currency: Mapped[str | None] = mapped_column(String(8))
+    source_record_id: Mapped[str | None] = mapped_column(String(64))
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class TransferPaymentInstallment(TimestampMixin, Base):
+    """分期付款的每一期（V4.5.3-R1）。
+
+    原始存档只提供“金额 / 期数 / 间隔月数”，且“金额是总额还是每期”尚未验证，
+    因此逐期 ``amount`` 与 ``due_date`` 保持 NULL，
+    ``schedule_basis='UNVERIFIED_SEMANTICS'`` 明确这不是原始逐期字段。
+    """
+
+    __tablename__ = "transfer_payment_installments"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "dedupe_key", name="uq_installment_save_dedupe"),
+        Index("ix_installment_save_transfer", "fm_save_id", "transfer_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    transfer_id: Mapped[int | None] = mapped_column(ForeignKey("transfer_history.id"), index=True)
+    clause_id: Mapped[int | None] = mapped_column(ForeignKey("transfer_clauses.id"), index=True)
+    installment_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    installment_count: Mapped[int | None] = mapped_column(Integer)
+    interval_months: Mapped[int | None] = mapped_column(Integer)
+    amount: Mapped[float | None] = mapped_column(Float)
+    currency: Mapped[str | None] = mapped_column(String(8))
+    due_date: Mapped[date | None] = mapped_column(Date)
+    paid_amount: Mapped[float | None] = mapped_column(Float)
+    paid_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(24), default="UNKNOWN", nullable=False)
+    schedule_basis: Mapped[str] = mapped_column(String(24), default="STORED", nullable=False)
+    source_record_id: Mapped[str | None] = mapped_column(String(64))
+    dedupe_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class TransferLedgerRun(TimestampMixin, Base):
+    """一次账本提取/审计运行（V4.5.3-R1）。
+
+    只记录真实统计：发现行数、语义可判定行数、已验证交易、条款读取状态与覆盖率。
+    没有条款记录 ≠ 没有条款，计数在 ``coverage_json`` 中分状态保存。
+    """
+
+    __tablename__ = "transfer_ledger_runs"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "run_key", name="uq_ledger_run_save_key"),
+        Index("ix_ledger_run_save_time", "fm_save_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    run_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    save_scope_key: Mapped[str | None] = mapped_column(String(64))
+    game_build: Mapped[str | None] = mapped_column(String(64))
+    game_date: Mapped[date | None] = mapped_column(Date)
+    section_schema: Mapped[int | None] = mapped_column(Integer)
+    rows_total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_parsed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_completed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_pending: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rows_other: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    transactions_verified: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    transactions_partial: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    transactions_unverified: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    clauses_total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    installments_total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    coverage_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="COMPLETED", nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class RecruitmentBudgetSnapshot(TimestampMixin, Base):

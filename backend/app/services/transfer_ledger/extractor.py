@@ -1,0 +1,371 @@
+"""从真实存档提取账本记录（只读、确定性、可复核）。"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from ..fm27_transfer_forensics.constants import (
+    KIND_LOAN,
+    KIND_PERMANENT,
+    TERMS_INACCESSIBLE,
+    TERMS_NOT_STORED,
+    status_semantics,
+)
+from ..fm27_transfer_forensics.save_section_scanner import read_section, section_schema
+from ..fm27_transfer_forensics.schema_registry import resolve_profile
+from ..fm27_transfer_forensics.transfer_clause_discovery import discover_clauses, expand_installments
+from ..fm27_transfer_forensics.transfer_record_discovery import RawTransferRow, walk_transfer_rows
+from .constants import (
+    PARTIALLY_VERIFIED,
+    STATUS_COMPLETED,
+    STATUS_PENDING,
+    TRANSFER_FREE,
+    TRANSFER_LOAN,
+    TRANSFER_PERMANENT,
+    UNVERIFIED,
+    VERIFIED,
+)
+from .identity_resolver import SaveIdentityResolver
+
+MISSING_REFERENCE = 0xFFFFFFFF
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerClause:
+    clause_type: str
+    amount: float | None
+    percentage: float | None
+    trigger_condition: str | None
+    mandatory: bool
+    conditional: bool
+    raw_value: str | None
+    verification_status: str
+    dedupe_key: str
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerInstallment:
+    installment_index: int
+    installment_count: int | None
+    interval_months: int | None
+    amount: float | None
+    status: str
+    schedule_basis: str
+    dedupe_key: str
+
+
+@dataclass
+class LedgerRecord:
+    source_record_id: str
+    ordinal: int
+    player_uid: str | None
+    player_name: str | None
+    player_age: int | None
+    buyer_team_id: int | None
+    buyer_club_uid: str | None
+    buyer_club_name: str | None
+    buyer_nation_id: int | None
+    seller_team_id: int | None
+    seller_club_uid: str | None
+    seller_club_name: str | None
+    seller_nation_id: int | None
+    record_kind: int
+    raw_status_code: int
+    transfer_type: str
+    transaction_status: str
+    verification: str
+    verification_reasons: list[str]
+    fee_raw: int | None
+    transfer_date: date | None
+    submitted_on: date | None
+    terms_status: str
+    clauses: list[LedgerClause] = field(default_factory=list)
+    installments: list[LedgerInstallment] = field(default_factory=list)
+    raw_payload: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def learning_eligible(self) -> bool:
+        return (
+            self.verification == VERIFIED
+            and self.transaction_status == STATUS_COMPLETED
+            and self.record_kind in (KIND_PERMANENT, KIND_LOAN)
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "source_record_id": self.source_record_id,
+            "ordinal": self.ordinal,
+            "player_uid": self.player_uid,
+            "player_name": self.player_name,
+            "buyer_club_uid": self.buyer_club_uid,
+            "buyer_club_name": self.buyer_club_name,
+            "seller_club_uid": self.seller_club_uid,
+            "seller_club_name": self.seller_club_name,
+            "record_kind": self.record_kind,
+            "raw_status_code": self.raw_status_code,
+            "transfer_type": self.transfer_type,
+            "transaction_status": self.transaction_status,
+            "verification": self.verification,
+            "verification_reasons": list(self.verification_reasons),
+            "fee_raw": self.fee_raw,
+            "transfer_date": str(self.transfer_date) if self.transfer_date else None,
+            "terms_status": self.terms_status,
+            "clause_count": len(self.clauses),
+            "installment_count": len(self.installments),
+            "learning_eligible": self.learning_eligible,
+        }
+
+
+@dataclass
+class ExtractionResult:
+    build: str | None
+    game_date: date | None
+    schema: int | None
+    gate_state: str
+    gate_reason: str | None
+    rows_total: int
+    parsed_rows: int
+    empty_slots: int
+    kind_counts: dict[int, int]
+    status_counts: dict[int, int]
+    records: list[LedgerRecord]
+    skipped_by_status: dict[int, int]
+    clause_state_counts: dict[str, int]
+    warnings: list[str] = field(default_factory=list)
+
+    def summary(self) -> dict[str, object]:
+        verified = sum(1 for r in self.records if r.verification == VERIFIED)
+        partial = sum(1 for r in self.records if r.verification == PARTIALLY_VERIFIED)
+        unverified = sum(1 for r in self.records if r.verification == UNVERIFIED)
+        completed = sum(
+            1 for r in self.records if r.transaction_status == STATUS_COMPLETED
+        )
+        pending = sum(1 for r in self.records if r.transaction_status == STATUS_PENDING)
+        return {
+            "build": self.build,
+            "game_date": str(self.game_date) if self.game_date else None,
+            "schema": self.schema,
+            "gate_state": self.gate_state,
+            "gate_reason": self.gate_reason,
+            "rows_total": self.rows_total,
+            "parsed_rows": self.parsed_rows,
+            "empty_slots": self.empty_slots,
+            "kind_counts": dict(self.kind_counts),
+            "status_counts": dict(self.status_counts),
+            "stored_transactions": len(self.records),
+            "completed": completed,
+            "pending": pending,
+            "verified": verified,
+            "partially_verified": partial,
+            "unverified": unverified,
+            "clauses": sum(len(r.clauses) for r in self.records),
+            "installments": sum(len(r.installments) for r in self.records),
+            "clause_state_counts": dict(self.clause_state_counts),
+            "skipped_by_status": dict(self.skipped_by_status),
+            "warnings": list(self.warnings),
+        }
+
+
+def _source_id(row: RawTransferRow, player_uid: str | None, buyer_uid: str | None, seller_uid: str | None) -> str:
+    basis = "|".join(
+        str(value)
+        for value in (
+            player_uid or row.person_selector,
+            buyer_uid or row.buyer_team_id,
+            seller_uid or row.seller_team_id,
+            row.transfer_date,
+            row.fee_raw,
+            row.kind,
+        )
+    )
+    return "tm-" + hashlib.sha256(basis.encode("utf-8")).hexdigest()[:24]
+
+
+def _assess(
+    row: RawTransferRow,
+    *,
+    player_uid: str | None,
+    buyer_uid: str | None,
+    seller_uid: str | None,
+    seller_missing: bool,
+    transaction_status: str,
+) -> tuple[str, list[str]]:
+    reasons: list[str] = []
+    if row.kind not in (KIND_PERMANENT, KIND_LOAN):
+        return UNVERIFIED, ["非转会行类型，不进入账本"]
+    if transaction_status == STATUS_PENDING:
+        return PARTIALLY_VERIFIED, ["状态 19：未来/待生效交易，未完成"]
+    if transaction_status != STATUS_COMPLETED:
+        return UNVERIFIED, ["状态码未验证"]
+    if not player_uid:
+        reasons.append("球员选择子未解析到 UID")
+    if not buyer_uid:
+        reasons.append("买方 team_id 未解析到俱乐部 UID")
+    if not seller_missing and not seller_uid:
+        reasons.append("卖方 team_id 未解析到俱乐部 UID")
+    if row.transfer_date is None:
+        reasons.append("交易日期缺失")
+    if reasons:
+        return PARTIALLY_VERIFIED, reasons
+    return VERIFIED, ["球员/买卖双方/日期均可解析"]
+
+
+def _terms_status(row: RawTransferRow) -> str:
+    if row.kind == KIND_LOAN:
+        return TERMS_INACCESSIBLE
+    return row.terms.status if row.terms.present else TERMS_NOT_STORED
+
+
+def extract_from_save(save_path: str | Path) -> ExtractionResult:
+    """提取一个真实存档的账本记录。"""
+
+    path = Path(save_path)
+    data = read_section(path, "transfer_man")
+    schema = section_schema(data)
+    walk = walk_transfer_rows(data)
+
+    resolver = SaveIdentityResolver(path)
+    warnings: list[str] = []
+    try:
+        gate_state = "OPEN"
+        gate_reason: str | None = None
+        try:
+            resolve_profile(resolver.build, schema)
+        except Exception as exc:  # noqa: BLE001
+            gate_state = "CLOSED"
+            gate_reason = str(exc)
+            warnings.append(f"版本闸门关闭：{exc}")
+
+        records: list[LedgerRecord] = []
+        skipped_by_status: dict[int, int] = {}
+        clause_state_counts: dict[str, int] = {}
+        if gate_state == "OPEN":
+            for row in walk.rows:
+                if not row.fields_available or row.status_code is None:
+                    continue
+                semantics = status_semantics(row.status_code)
+                if semantics.status not in ("COMPLETED", "PENDING"):
+                    skipped_by_status[row.status_code] = skipped_by_status.get(row.status_code, 0) + 1
+                    continue
+                status = semantics.status.lower()
+                player_uid = (
+                    resolver.player_uid_for_selector(row.person_selector)
+                    if row.person_selector
+                    else None
+                )
+                buyer_uid = resolver.club_uid_for_team(row.buyer_team_id)
+                seller_missing = row.seller_team_id in (0, MISSING_REFERENCE)
+                seller_uid = None if seller_missing else resolver.club_uid_for_team(row.seller_team_id)
+                verification, reasons = _assess(
+                    row,
+                    player_uid=player_uid,
+                    buyer_uid=buyer_uid,
+                    seller_uid=seller_uid,
+                    seller_missing=seller_missing,
+                    transaction_status=status,
+                )
+                if row.kind == KIND_LOAN:
+                    transfer_type = TRANSFER_LOAN
+                elif seller_missing and (row.fee_raw or 0) == 0:
+                    transfer_type = TRANSFER_FREE
+                else:
+                    transfer_type = TRANSFER_PERMANENT
+                source_id = _source_id(row, player_uid, buyer_uid, seller_uid)
+                terms_status = _terms_status(row)
+                clause_state_counts[terms_status] = clause_state_counts.get(terms_status, 0) + 1
+                discovered = discover_clauses(row, source_id)
+                clauses = [
+                    LedgerClause(
+                        clause_type=item.clause_type,
+                        amount=item.amount,
+                        percentage=item.percentage,
+                        trigger_condition=item.trigger_condition,
+                        mandatory=item.mandatory,
+                        conditional=item.conditional,
+                        raw_value=item.raw_value,
+                        verification_status=item.verification_status,
+                        dedupe_key=item.dedupe_key,
+                    )
+                    for item in discovered
+                ]
+                installments: list[LedgerInstallment] = []
+                for clause in discovered:
+                    for item in expand_installments(
+                        clause, transfer_date=row.transfer_date, source_record_id=source_id
+                    ):
+                        installments.append(
+                            LedgerInstallment(
+                                installment_index=int(item["installment_index"]),
+                                installment_count=item.get("installment_count"),
+                                interval_months=item.get("interval_months"),
+                                amount=item.get("amount"),
+                                status=str(item.get("status", "UNKNOWN")),
+                                schedule_basis=str(item.get("schedule_basis", "STORED")),
+                                dedupe_key=str(item["dedupe_key"]),
+                            )
+                        )
+                fee = row.fee_raw if row.kind == KIND_PERMANENT else None
+                records.append(
+                    LedgerRecord(
+                        source_record_id=source_id,
+                        ordinal=row.ordinal,
+                        player_uid=player_uid,
+                        player_name=resolver.player_name(player_uid),
+                        player_age=resolver.player_age(player_uid),
+                        buyer_team_id=row.buyer_team_id,
+                        buyer_club_uid=buyer_uid,
+                        buyer_club_name=resolver.club_name(buyer_uid),
+                        buyer_nation_id=resolver.club_nation_id(buyer_uid),
+                        seller_team_id=row.seller_team_id,
+                        seller_club_uid=seller_uid,
+                        seller_club_name=resolver.club_name(seller_uid),
+                        seller_nation_id=resolver.club_nation_id(seller_uid),
+                        record_kind=row.kind,
+                        raw_status_code=row.status_code,
+                        transfer_type=transfer_type,
+                        transaction_status=status,
+                        verification=verification,
+                        verification_reasons=reasons,
+                        fee_raw=fee,
+                        transfer_date=row.transfer_date,
+                        submitted_on=row.submitted_on,
+                        terms_status=terms_status,
+                        clauses=clauses,
+                        installments=installments,
+                        raw_payload={
+                            "row_sha256": row.row_sha256,
+                            "row_size": row.row_size,
+                            "person_selector": row.person_selector,
+                            "registration_team_id": row.registration_team_id,
+                            "terms_status": terms_status,
+                            "terms_error": row.terms.error,
+                            "fee_unit": "raw",
+                            "currency": "UNKNOWN",
+                        },
+                    )
+                )
+        counts: dict[int, int] = {}
+        for row in walk.rows:
+            if row.status_code is not None:
+                counts[row.status_code] = counts.get(row.status_code, 0) + 1
+        return ExtractionResult(
+            build=resolver.build,
+            game_date=resolver.game_date,
+            schema=schema,
+            gate_state=gate_state,
+            gate_reason=gate_reason,
+            rows_total=walk.declared_rows,
+            parsed_rows=walk.parsed_rows,
+            empty_slots=walk.empty_slots,
+            kind_counts=walk.kind_counts(),
+            status_counts=counts,
+            records=records,
+            skipped_by_status=skipped_by_status,
+            clause_state_counts=clause_state_counts,
+            warnings=warnings,
+        )
+    finally:
+        resolver.close()

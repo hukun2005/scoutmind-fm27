@@ -70,6 +70,8 @@ class BackgroundSyncConfig:
     idle_interval_seconds: float = 300.0
     cpu_threshold_percent: float = 85.0
     listen_enabled: bool = True
+    #: V4.5.3-R1：存档变化时同步 ``transfer_man`` 历史账本（只读）。
+    ledger_sync_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "BackgroundSyncConfig":
@@ -265,6 +267,7 @@ class BackgroundTransferIntelligenceEngine:
 
         capture: dict[str, int] = {}
         learning: dict[str, Any] | None = None
+        payload_extra: dict[str, Any] = {}
         if can_write:
             save = self._ensure_save(facts, selected)
             state.fm_save_id = save.id
@@ -279,6 +282,17 @@ class BackgroundTransferIntelligenceEngine:
             self.db.flush()
             learning = bridge_verified_events(self.db, fm_save_id=save.id, game_date=facts.game_date)
             self._upsert_club_catalog(save.id, facts)
+            ledger = self._sync_transfer_ledger(
+                Path(snapshot.snapshot_path),
+                save.id,
+                state.save_scope_key,
+                notes,
+                save_name=save.name,
+            )
+            if ledger is not None:
+                payload_extra = {"ledger": ledger}
+            else:
+                payload_extra = {}
             self._record_source_health(
                 save.id,
                 "fmsave",
@@ -313,6 +327,7 @@ class BackgroundTransferIntelligenceEngine:
         payload = self._status_payload(state, game_running, pid, cpu_rate, notes)
         payload["capture"] = capture
         payload["read_seconds"] = read_seconds
+        payload.update(payload_extra)
         payload["tick_seconds"] = round(self._monotonic() - started, 3)
         return payload
 
@@ -390,6 +405,46 @@ class BackgroundTransferIntelligenceEngine:
         else:
             save.game_build = facts.game_build or save.game_build
         return save
+
+    def _sync_transfer_ledger(
+        self,
+        snapshot_path: Path,
+        fm_save_id: int,
+        save_scope_key: str,
+        notes: list[str],
+        *,
+        save_name: str | None = None,
+    ) -> dict[str, Any] | None:
+        """V4.5.3-R1：把 ``transfer_man`` 原始账本同步进事实库。
+
+        失败只记录 note，绝不中断被动同步，也不操作游戏界面。
+        """
+
+        if not self.config.ledger_sync_enabled:
+            return None
+        try:
+            from ..transfer_ledger.sync import PassiveTransferSyncSupervisor
+
+            outcome = PassiveTransferSyncSupervisor(self.db).sync(
+                snapshot_path,
+                save_scope_key=save_scope_key,
+                save_name=save_name,
+            )
+            if outcome.status != "OK":
+                notes.append(f"转会账本同步未完成：{outcome.status}")
+            else:
+                notes.append(
+                    "转会账本：新增 %d 条，已存在 %d 条，条款 %d 条"
+                    % (
+                        outcome.counts.get("created", 0),
+                        outcome.counts.get("existing", 0),
+                        outcome.counts.get("clauses", 0),
+                    )
+                )
+            return outcome.to_dict()
+        except Exception as exc:  # noqa: BLE001 - 账本失败不能杀死后台线程
+            notes.append(f"转会账本同步失败：{type(exc).__name__}: {exc}")
+            return None
 
     def _upsert_club_catalog(self, fm_save_id: int, facts: SaveFacts) -> None:
         """把 fmsave 的俱乐部目录写入 ``clubs``（按 uid 去重，不覆盖已有名称）。
