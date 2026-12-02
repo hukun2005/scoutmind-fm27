@@ -33,8 +33,7 @@ from ..transfer_reconstruction import (
     HistoricalTransferReconstructionEngine,
     TransferEvidence,
 )
-from .models import CapturedPage, Confidence, ParsedTransferRow, VerificationStatus
-from .validator import validate_rows
+from .models import CapturedPage, ParsedTransferRow, VerificationStatus
 
 SERVICE_VERSION = "game-transfer-import/v1"
 SOURCE_NAME = "FM27_GAME_UI"

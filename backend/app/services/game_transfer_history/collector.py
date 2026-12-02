@@ -14,7 +14,6 @@ collector.run_pages(advance=lambda: navigator.next_page())
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
