@@ -2,6 +2,8 @@
 
 - 分支：`feat/v455-overnight-data-intelligence`
 - 基准 Main SHA：`e4e378d2dbcc7e9de69e5efd25ee138d1ddbfe7d`（V4.5.4 / PR #58 合并后）
+- 功能提交：`97037bf179782ecc6b28bd1d2091d7804faf8e81`
+- Draft PR：https://github.com/hukun2005/scoutmind-fm27/pull/59
 - 本版本定位：在 V4.5.4 已建立的货币、账本、学习模块之上，完成**真实存档数据闭环**：
   真实存档同步、条款取证、买卖双向画像、存档币种人工证据、后台稳定性与增量性能。
 
@@ -49,7 +51,7 @@
 - 定向回归：`test_v455_data_intelligence.py`、`test_v454_currency*.py`、`test_v454_transfer_integrity.py`、
   `test_v454_bidirectional_learning.py`、`test_v453_passive_transfer.py`、`test_v453r1_transfer_ledger.py`、
   `test_v440_market_learning.py`、`test_v446_integrity.py` 全部通过。
-- 完整 CI 结果以 PR 检查为准；本文件在 PR 创建后回填。
+- 完整 CI 结果以 PR #59 检查为准；若 Draft PR 未自动触发，可在转为 Ready 后运行。
 
 ## 五、尚未完成 / 限制
 
