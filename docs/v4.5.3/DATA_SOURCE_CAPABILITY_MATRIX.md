@@ -27,10 +27,23 @@
 
 | 数据源 | 球员 | 俱乐部 | 全球历史交易 | 实时交易变化 | 交易金额 |
 |---|---|---|---|---|---|
-| fmsave（存档快照） | VERIFIED | VERIFIED | **BLOCKED** | PARTIALLY_VERIFIED | **UNSUPPORTED** |
+| fmsave（存档快照） | VERIFIED | VERIFIED | **PARTIALLY_VERIFIED** | PARTIALLY_VERIFIED | **PARTIALLY_VERIFIED** |
 | FMSuperScout（内存 dump） | UNVERIFIED | UNVERIFIED | UNSUPPORTED | UNSUPPORTED | UNSUPPORTED |
 | FM27 实时内存（live-reader） | UNVERIFIED | UNVERIFIED | **BLOCKED** | UNVERIFIED | UNSUPPORTED |
 | 游戏页面采集（V4.5.2 OCR，兼容保留） | PARTIALLY_VERIFIED | PARTIALLY_VERIFIED | UNVERIFIED | UNVERIFIED | PARTIALLY_VERIFIED |
+
+### 2.0 V4.5.3-R1 更正
+
+V4.5.3 曾把 fmsave 的“全球历史交易”标为 BLOCKED，理由是其 `transfer_offers` reader
+只返回执教俱乐部。R1 的原始分区取证推翻了这一结论：
+
+- `transfer_man` 分区是**全局**的：真实存档 21,608 行，逐行遍历 0 错误；
+- 永久/租借、买卖双方 team id、交易日期、费用原始值、条款块均可读；
+- 但它是**滚动窗口**（主要为当前 2027 赛季），不保存多年完整历史；
+- 联赛名称与币种不可解析，条款触发/支付结果不存在。
+
+因此更新为：全球历史交易 = PARTIALLY_VERIFIED，交易金额 = PARTIALLY_VERIFIED。
+详见 [FORENSIC_DATA_SOURCE_REPORT](FORENSIC_DATA_SOURCE_REPORT.md)。
 
 ### 2.1 判定依据
 

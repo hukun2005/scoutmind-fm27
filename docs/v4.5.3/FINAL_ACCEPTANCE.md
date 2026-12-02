@@ -1,86 +1,102 @@
-# V4.5.3 最终验收报告
+# V4.5.3-R1 最终验收（FINAL_ACCEPTANCE）
 
-- 版本：ScoutMind FM27 V4.5.3
-- 日期：2026-12-02
-- 分支 / PR：`feat/v452-game-transfer-capture` / PR #56（在其上增量交付，未新建重复采集器）
-- 交付形态：Codex 连续自主执行结果，真实 FM27 存档只读验收
+生成时间：2026-12-02
+存档：`hu kun-埃弗顿.fm`（FM27 build `27.1.0+2505117`，游戏日期 `2027-08-24`）
+分支：`feat/v453r1-transfer-ledger`
+证据：`artifacts/v4.5.3-r1/ledger_acceptance.json`、`artifacts/v4.5.3-r1/transfer_man_probe.json`
 
-## 1. 最终状态
+## 1. 最终状态：RC（Release Candidate）
 
-# **BLOCKED**
+- **存档历史转会账本：可用（当前转会窗口内）。**
+- **完整条款库：部分可用（仅 667 笔交易条款块可完整读取）。**
+- **条款触发/支付结果：BLOCKED（存档不提供）。**
+- **运行时内存交易读取：BLOCKED（无验证偏移）。**
+- **联赛级覆盖率：UNAVAILABLE（竞赛名称不可解析）。**
 
-原因：**FM27 的数据源不提供“全球已完成转会”记录**（无交易类型、无历史转会费、无独立交易证据），
-且实时报价只覆盖执教俱乐部。被动同步引擎、身份体系、事件状态机、去重、存档隔离与学习桥
-均已实现并通过真实存档验收，但“全球已完成交易进入 AI 学习”这一核心业务目标没有真实数据支撑。
+不宣称“全球多年完整历史”或“实时内存捕获已完成”。
 
-按任务书定义，此情况必须标记 BLOCKED，不得因为架构完成而标记 READY。
+## 2. 十五项成功标准逐项判定
 
-## 2. READY 必要条件逐条核对
-
-| # | 条件 | 结果 |
+| 标准 | 判定 | 说明 |
 |---|---|---|
-| 1 | 用户正常游戏，无需切换页面 | **通过** |
-| 2 | 不操作游戏页面 | **通过** |
-| 3 | 后台监控真实运行 | **通过**（进程探测 + 快照 + 增量 tick） |
-| 4 | 当前存档身份可靠 | **部分通过**（显式指定=VERIFIED；多存档自动判定=AMBIGUOUS） |
-| 5 | 能读取非执教俱乐部数据 | **通过**（32,452 俱乐部 / 79,535 球员 / 4,476 注册变更） |
-| 6 | 能捕获真实交易事件 | **部分通过**（捕获注册变更与报价，非成交） |
-| 7 | 能区分候选与已完成 | **通过**（状态机 + 证据分级） |
-| 8 | 能保留真实交易证据 | **通过**（证据表 + 转换表） |
-| 9 | 能自动去重与增量同步 | **通过**（第二次 tick 无重复） |
-| 10 | 真实交易进入 AI 学习 | **未通过**（已验证成交 = 0） |
-| 11 | 不同存档严格隔离 | **通过**（作用域键；真实三存档切换未做长跑） |
-| 12 | 长时间运行稳定 | **未验证**（1/4/8 小时长跑未执行） |
-| 13 | 不明显影响 FM27 性能 | **通过**（空闲 tick < 1s；变化时约 13s 解析，仅存档时发生） |
-| 14 | 数据真实性与覆盖范围有报告 | **通过**（本目录 7 份文档） |
+| A. 从真实数据源读取所选联赛历史交易 | PARTIAL | 读取到 21,608 行全球交易；但为当前窗口，联赛名不可归类 |
+| B. 读取真实条款而非按金额推测 | PARTIAL | 667 笔真实条款块；其余交易条款不可确认 |
+| C. 关联双方、球员、日期、条款 | YES | 10,659 笔全部关联成功 |
+| D. 区分固定/潜在/实际支付 | PARTIAL | 固定费已读；潜在附加费已读；实际支付 UNAVAILABLE |
+| E. 持续被动获取新增交易 | PARTIAL | 存档变化触发的只读同步可用；实时内存 BLOCKED |
+| F. 已验证交易自动交给 AI 学习 | YES | 10,659 笔进入学习，未验证记录被隔离 |
+| G. 不切换页面/手动采集 | YES | 无 UI 自动化、无焦点抢占、无内存写入、无存档写入 |
 
-结论：10、12 未满足，5/6/4 为部分满足 → **BLOCKED**。
+## 3. 真实数据摘要
 
-## 3. 已交付内容
-
-| 模块 | 位置 |
+| 项 | 数值 |
 |---|---|
-| 被动同步引擎 | [`backend/app/services/passive_transfer/engine.py`](../../backend/app/services/passive_transfer/engine.py) |
-| 数据源适配（fmsave 只读） | [`sources.py`](../../backend/app/services/passive_transfer/sources.py) |
-| 全球交易事件状态机 | [`event_capture.py`](../../backend/app/services/passive_transfer/event_capture.py) |
-| AI 学习桥 | [`learning_bridge.py`](../../backend/app/services/passive_transfer/learning_bridge.py) |
-| 进程/身份/CPU 采样 | [`identity.py`](../../backend/app/services/passive_transfer/identity.py) |
-| 后台线程运行时 | [`runtime.py`](../../backend/app/services/passive_transfer/runtime.py) |
-| 状态与事件 API | [`backend/app/api/routes_background_sync.py`](../../backend/app/api/routes_background_sync.py) |
-| 数据库表与迁移 | `backend/app/models.py`、`backend/alembic/versions/c8d9e0f1a2b3_v453_passive_transfer.py` |
-| Desktop Agent 托管 | `desktop-agent/ScoutMind.Agent/AgentApplication.cs`、`BackendClient.cs` |
-| 前端状态面板 | `frontend/src/components/BackgroundSyncPanel.vue` |
-| 测试 | [`backend/tests/test_v453_passive_transfer.py`](../../backend/tests/test_v453_passive_transfer.py) |
-| 真实验收脚本 | [`scripts/v453_passive_sync_acceptance.py`](../../scripts/v453_passive_sync_acceptance.py) |
+| 原始行 | 21,608 |
+| 入账交易 | 11,779 |
+| 已验证 | 10,659 |
+| 部分验证 | 1,120 |
+| 自由转会 | 8,915 |
+| 永久转会 | 2,076 |
+| 租借 | 788 |
+| 条款块完整 | 667 |
+| 条款数 | 1,232 |
+| 逐期记录 | 1,042 |
+| 可学习交易 | 10,659 |
+| 付款结构平均固定费（原始单位） | 3,232,290.39 |
 
-## 4. 真实验收数据（摘要）
+## 4. 测试
 
-- 俱乐部目录：32,452；球员：79,535；合同：75,810。
-- 首次同步写入：4,476 条事件（`PENDING=3,910`、`AGREED=566`），4,476 条证据与状态转换。
-- 已验证成交：0；带金额：0；进入 AI 学习：0。
-- 第二次 tick：`MONITORING`，无重复写入。
-- 读取耗时：12.98 秒；空闲 tick < 1 秒。
+| 测试 | 结果 |
+|---|---|
+| 新增单元测试（账本/条款/覆盖率/门禁/幂等/污染） | 14 通过 |
+| 既有被动同步测试 | 通过 |
+| 迁移 upgrade/downgrade roundtrip（新 head `d3f1a2b4c5e6`） | 通过 |
+| 合计（本次执行） | 27 通过 |
+| CI 说明 | CI 不安装可选依赖 `fmsave`，行遍历测试自动 skip；本机（fmsave 0.17.0）完整执行并通过 |
+| 真实存档验收 | 通过（见下方 §5） |
 
-详情见 [PASSIVE_SYNC_ACCEPTANCE.md](./PASSIVE_SYNC_ACCEPTANCE.md)。
+## 5. 真实验收项
 
-## 5. 仍然缺少的能力
+| 验收要求 | 结果 |
+|---|---|
+| 两个不同俱乐部 | 埃弗顿（买方/卖方）、图卢兹、雷恩、曼城、热刺等 2,797 家 |
+| 一笔永久转会 | Charlie Cresswell：图卢兹 → 雷恩，2024-11-30 |
+| 一笔租借 | João Marcelo：高士路 → 帕尔梅拉斯，2027-01-14 |
+| 一笔含真实附加条款 | Cresswell：出场 25/50/80 次、国家队 1/10 次 |
+| 一笔含分期结构 | Marmoush：3 期 × 12 月（逐期金额 UNVERIFIED） |
+| 一笔已触发条款 | **缺少样本**（存档未提供触发记录），未伪造 |
+| 原始记录可重复读取 | 是（两次同步 created 11,779 → 0） |
+| 后台采集不操作界面 | 是（代码与运行均无 UI/内存/存档写操作） |
 
-1. **全球已完成转会数据源**：存档无交易账本；内存无全局交易对象；报价只覆盖执教俱乐部。
-2. **历史转会费与条款**：存档不存在，页面证据只覆盖执教俱乐部且需用户翻页（不作为常规路径）。
-3. **多存档自动识别**：需要运行时证据（当前仅能显式指定或单一候选）。
-4. **长跑与重启验收**：需要真实连续游戏时段。
-5. **规模压测**：10 万级事件查询性能未测。
+## 6. 明确缺失（不得掩盖）
 
-## 6. 后续可行方向（不违反只读约束）
+1. 不保存多年完整历史；
+2. 联赛名称不可解析 → 无联赛级覆盖率；
+3. 租借条款（租借费/工资承担/买断）结构未验证；
+4. 分期“总额/每期”语义未验证，逐期金额 NULL；
+5. 条款触发与支付结果不存在；
+6. 无验证内存偏移，运行时读取关闭；
+7. 币种未声明，金额为原始单位。
 
-1. 继续研究游戏自身是否暴露可只读的交易账本（存档新 section / 内存对象），保持 BLOCKED 直到有真实证据。
-2. 把 V4.5.2 单俱乐部页面证据严格限定为“用户自愿补充的独立证据”，仅用于把候选升级为已验证，
-   不作为自动采集前置条件。
-3. 在真实长跑中补 1/4/8 小时稳定性与 A→B→A 存档切换验收。
-4. 引入运行时存档标识（进程内存只读探测或游戏自身写出的最近存档配置），消除 AMBIGUOUS。
+## 7. 复现命令
 
-## 7. 诚实声明
+```powershell
+backend\.venv\Scripts\python.exe -m pytest tests\test_v453r1_transfer_ledger.py -q
 
-- 本版本没有使用任何模拟数据或推测数据冒充真实全球交易。
-- `verified=0`、`learned=0` 是数据源限制导致的真实结果，不是采集失败，也没有被隐藏。
-- 所有计数来自数据库真实统计；候选事件不会显示成已验证交易或已学习交易。
+backend\.venv\Scripts\python.exe scripts\v453r1_ledger_acceptance.py `
+  --save "C:\Users\hukun\Documents\Sports Interactive\Football Manager 27\games\hu kun-埃弗顿.fm"
+```
+
+## 8. 结论
+
+本版本交付了一个**可验证、可复核、无界面操作、无存档写入**的 FM27 存档转会账本，
+并把可读条款与验证状态如实分级。它没有、也不会通过 OCR、合同链推断或 AI 猜测
+来伪装完整覆盖率。
+
+后续工作（独立任务）：
+
+- 竞赛名称解析 → 联赛级覆盖；
+- 租借条款结构与买断字段取证；
+- 分期金额语义对照实验；
+- 运行时内存交易对象的结构验证；
+- 条款触发/支付结果的真实来源。
