@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...models import (
+    FmSave,
     RawDealRecord,
     RecruitmentBudgetSnapshot,
     SaveCurrencyProfile,
@@ -173,8 +174,11 @@ def collect_evidence(db: Session, save_id: int) -> dict[str, Any]:
         "original_currencies": dict(original_currencies),
         "budget_currencies": dict(budget_currencies),
         "clause_currencies": dict(clause_currencies),
-        # 游戏内货币偏好（只读）：当前映射未校准，仅作线索与变化检测，不参与投票。
-        "fm27_preferences": fm_preferences.read_currency_preference().to_dict(),
+        # 游戏内货币偏好（只读）：只有与存档构建匹配的 VERIFIED 校准才参与识别。
+        "fm27_preferences": fm_preferences.read_currency_preference(
+            game_build=db.scalar(select(FmSave.game_build).where(FmSave.id == save_id)),
+            db=db,
+        ).to_dict(),
     }
 
 

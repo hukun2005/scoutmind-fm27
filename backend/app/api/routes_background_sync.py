@@ -25,8 +25,10 @@ def _runtime():
 
 
 @router.get("/background-sync/status")
-def background_sync_status() -> dict[str, Any]:
-    return _runtime().status()
+def background_sync_status(
+    save_id: int | None = Query(default=None, description="按存档过滤状态；缺省使用当前存档"),
+) -> dict[str, Any]:
+    return _runtime().status(save_id=save_id)
 
 
 @router.post("/background-sync/start")

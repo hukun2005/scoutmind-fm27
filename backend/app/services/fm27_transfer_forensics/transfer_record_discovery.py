@@ -30,6 +30,24 @@ from .save_section_scanner import section_schema
 
 _U32 = Struct("<I")
 
+#: 条款块中第 4/5 个列表的条目结构（与出场费同为 ``<BIB``，语义尚未校准）。
+_EXTRA_FEE_TERM = Struct("<BIB")
+
+
+@dataclass(frozen=True, slots=True)
+class RawExtraFee:
+    """条款块中尚未校准语义的 6 字节奖励项（list4/list5）。
+
+    结构与出场费相同（tag + 金额 + 阈值），但 fmsave 未公开其语义；
+    本类只保存真实原值，调用方必须以 UNVERIFIED 级别对待。
+    """
+
+    list_key: str
+    tag: int
+    fee: int
+    threshold: int
+    raw_hex: str
+
 
 @dataclass(frozen=True, slots=True)
 class RawTerms:
@@ -37,6 +55,16 @@ class RawTerms:
 
     ``status`` 使用 ``TERMS_*`` 常量。``present=False`` 表示行里没有条款块，
     **不能**据此断言“没有条款”，只能标记 NOT_STORED。
+
+    除已校准的四类条款外，条款块还包含若干结构可读、语义未校准的列表：
+
+    * ``extra_bonuses``：list4/list5，6 字节（tag + 金额 + 阈值）；
+    * ``dated_bonus_terms``：list6，14 字节（含两个日期字段）；
+    * ``extra_terms_31``：第 7 个计数列表，31 字节；
+    * ``extended_terms``：条款块末尾的 u32 计数列表，每项 9 字节；
+    * ``loan_future_terms``：租借行条款标志之前的 31 字节块（仅 kind=3）。
+
+    这些字段只保存原始证据，**不**据此断言买断/工资承担等语义。
     """
 
     present: bool = False
@@ -46,6 +74,14 @@ class RawTerms:
     international_appearance_fees: tuple[tuple[int, int], ...] = ()
     sell_on_profit_percent: int | None = None
     error: str | None = None
+    extra_bonuses: tuple[RawExtraFee, ...] = ()
+    dated_bonus_terms: tuple[str, ...] = ()
+    extra_terms_31: tuple[str, ...] = ()
+    extended_terms: tuple[str, ...] = ()
+    loan_future_terms: tuple[str, ...] = ()
+    monthly_fee_playing: int | None = None
+    monthly_fee_unused: int | None = None
+    parsed_lists: tuple[str, ...] = ()
 
     def clause_counts(self) -> dict[str, int]:
         return {
@@ -53,6 +89,7 @@ class RawTerms:
             CLAUSE_APPEARANCE: len(self.appearance_fees),
             CLAUSE_INTERNATIONAL_APPEARANCE: len(self.international_appearance_fees),
             CLAUSE_SELL_ON_PROFIT: 1 if self.sell_on_profit_percent else 0,
+            "EXTRA_BONUS": len(self.extra_bonuses),
         }
 
 
@@ -147,16 +184,147 @@ def _safe_date(value: object) -> date | None:
     return None
 
 
-def _row_terms(module, data: bytes, offset: int, end: int, kind: int) -> RawTerms:
-    if kind != 2:
+def _extra_fee_items(body: bytes, list_key: str) -> tuple[RawExtraFee, ...]:
+    items: list[RawExtraFee] = []
+    for index in range(0, len(body) - _EXTRA_FEE_TERM.size + 1, _EXTRA_FEE_TERM.size):
+        chunk = body[index : index + _EXTRA_FEE_TERM.size]
+        tag, fee, threshold = _EXTRA_FEE_TERM.unpack(chunk)
+        if tag != 2:
+            continue
+        items.append(
+            RawExtraFee(
+                list_key=list_key,
+                tag=tag,
+                fee=fee,
+                threshold=threshold,
+                raw_hex=chunk.hex(),
+            )
+        )
+    return tuple(items)
+
+
+def _row_terms(
+    module,
+    data: bytes,
+    offset: int,
+    end: int,
+    kind: int,
+    schema: int | None,
+    fee: int | None,
+) -> RawTerms:
+    if kind not in (2, 3):
         return RawTerms()
+    loan_future: tuple[str, ...] = ()
+    playing: int | None = None
+    unused: int | None = None
     try:
-        flag_at = module._transfer_terms_flag_at(data, offset, "transfer_man")
+        if kind == 2:
+            flag_at = module._transfer_terms_flag_at(data, offset, "transfer_man")
+        else:
+            # 租借行（kind=3）：条款标志之前有一个 31 字节项列表；
+            # 布局与 fmsave._row_end 的 kind==3 分支一致（不做猜测）。
+            pre_at = offset + 195
+            if pre_at >= len(data):
+                return RawTerms(
+                    present=True, status=TERMS_PARTIAL, error="租借条款块偏移越界"
+                )
+            pre_count = data[pre_at]
+            loan_future = tuple(
+                data[pre_at + 1 + i * 31 : pre_at + 1 + (i + 1) * 31].hex()
+                for i in range(pre_count)
+            )
+            extended_at = module._counted_items_end(data, pre_at, 31, "transfer_man")
+            flag_at = module._extended_terms_end(data, extended_at, "transfer_man")
+            if schema == 36:
+                # fmsave 对 schema 36 把 fee 字段解释为“出场月费”，另有未出场月费字段。
+                # 该语义来自 fmsave 的 loan_offers() 文档，尚未在游戏界面复核，
+                # 因此写入条款时必须保持 PARTIALLY_VERIFIED。
+                playing = fee if fee is not None and fee > 0 else None
+                if offset + 174 + 4 <= len(data):
+                    value = _U32.unpack_from(data, offset + 174)[0]
+                    unused = value if value > 0 else None
+
+        base = dict(
+            loan_future_terms=loan_future,
+            monthly_fee_playing=playing,
+            monthly_fee_unused=unused,
+        )
         if data[flag_at] == 0:
-            return RawTerms()
-        installments, appearance, international = module._bid_fees(data, flag_at, "transfer_man")
+            return RawTerms(
+                present=False,
+                status=TERMS_NOT_STORED,
+                parsed_lists=("loan_future_terms",) if loan_future else (),
+                **base,
+            )
+        if not data.startswith(module._OPTIONAL_TERMS_TAG, flag_at):
+            return RawTerms(
+                present=True,
+                status=TERMS_PARTIAL,
+                error="条款标志不是 01 02",
+                **base,
+            )
+        installments, appearance, international = module._bid_fees(
+            data, flag_at, "transfer_man"
+        )
         sell_on = module._next_sale_profit_percent(data, flag_at, end)
-        has_any = bool(installments or appearance or international or sell_on)
+
+        cursor = flag_at + 2
+        cursor = module._counted_items_end(data, cursor, 7, "transfer_man")
+        cursor = module._counted_items_end(data, cursor, 6, "transfer_man")
+        cursor = module._counted_items_end(data, cursor, 6, "transfer_man")
+        cursor = module._counted_items_end(data, cursor, 6, "transfer_man")
+        list4_count = data[cursor]
+        list4 = data[cursor + 1 : cursor + 1 + list4_count * 6]
+        cursor += 1 + list4_count * 6
+        list5_count = data[cursor]
+        list5 = data[cursor + 1 : cursor + 1 + list5_count * 6]
+        cursor += 1 + list5_count * 6
+        dated_count = data[cursor]
+        dated = data[cursor + 1 : cursor + 1 + dated_count * 14]
+        cursor += 1 + dated_count * 14
+        extra31_count = data[cursor]
+        extra31 = data[cursor + 1 : cursor + 1 + extra31_count * 31]
+        cursor += 1 + extra31_count * 31
+        extended_count = _U32.unpack_from(data, cursor)[0]
+        extended_body = data[cursor + 4 : cursor + 4 + extended_count * 9]
+
+        extras = _extra_fee_items(list4, "EXTRA_BONUS_1") + _extra_fee_items(
+            list5, "EXTRA_BONUS_2"
+        )
+        dated_terms = tuple(
+            dated[i : i + 14].hex() for i in range(0, len(dated), 14)
+        )
+        extra31_terms = tuple(
+            extra31[i : i + 31].hex() for i in range(0, len(extra31), 31)
+        )
+        extended_terms = tuple(
+            extended_body[i : i + 9].hex()
+            for i in range(0, len(extended_body), 9)
+        )
+        parsed: list[str] = []
+        for name, count in (
+            ("installments", len(installments)),
+            ("league_appearance", len(appearance)),
+            ("international_appearance", len(international)),
+            ("extra_bonus_1", len(extras)),
+            ("dated_bonus_terms", len(dated_terms)),
+            ("extra_terms_31", len(extra31_terms)),
+            ("extended_terms", len(extended_terms)),
+            ("sell_on_profit", 1 if sell_on else 0),
+        ):
+            if count:
+                parsed.append(name)
+        has_any = bool(
+            installments
+            or appearance
+            or international
+            or sell_on
+            or extras
+            or dated_terms
+            or extra31_terms
+            or extended_terms
+            or loan_future
+        )
         return RawTerms(
             present=True,
             status=TERMS_READ_COMPLETE if has_any else TERMS_CONFIRMED_NONE,
@@ -168,9 +336,22 @@ def _row_terms(module, data: bytes, offset: int, end: int, kind: int) -> RawTerm
                 (item.fee, item.appearances) for item in international
             ),
             sell_on_profit_percent=sell_on,
+            extra_bonuses=extras,
+            dated_bonus_terms=dated_terms,
+            extra_terms_31=extra31_terms,
+            extended_terms=extended_terms,
+            parsed_lists=tuple(parsed),
+            **base,
         )
     except Exception as exc:  # noqa: BLE001 - 单行条款失败不能中断整体账本
-        return RawTerms(present=True, status=TERMS_PARTIAL, error=f"{type(exc).__name__}: {exc}")
+        return RawTerms(
+            present=True,
+            status=TERMS_PARTIAL,
+            error=f"{type(exc).__name__}: {exc}",
+            loan_future_terms=loan_future,
+            monthly_fee_playing=playing,
+            monthly_fee_unused=unused,
+        )
 
 
 def walk_transfer_rows(data: bytes) -> RowWalk:
@@ -210,7 +391,7 @@ def walk_transfer_rows(data: bytes) -> RowWalk:
             status_code = data[cursor + module._STATUS_AT]
             submitted_on = _safe_date(module.decode_date(data, cursor + module._SUBMITTED_DATE_AT))
             transfer_date = _safe_date(module.decode_date(data, cursor + module._TRANSFER_DATE_AT))
-            terms = _row_terms(module, data, cursor, end, kind)
+            terms = _row_terms(module, data, cursor, end, kind, schema, fee)
         walk.rows.append(
             RawTransferRow(
                 ordinal=ordinal,

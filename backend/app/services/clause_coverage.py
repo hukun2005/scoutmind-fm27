@@ -36,6 +36,7 @@ from .transfer_ledger_adapter import capabilities
 CLAUSE_CATALOG: tuple[dict[str, Any], ...] = (
     {"key": "base_fee", "label": "基础转会费", "types": ("FIXED_FEE", "UPFRONT")},
     {"key": "loan_fee", "label": "租借费用", "types": ("LOAN_FEE",)},
+    {"key": "loan_monthly_fee", "label": "租借月费（出场/未出场）", "types": ("LOAN_MONTHLY_FEE",)},
     {"key": "wage_contribution", "label": "工资承担比例", "types": ("WAGE_CONTRIBUTION",)},
     {"key": "installments", "label": "分期付款", "types": ("INSTALLMENT",)},
     {"key": "installment_count", "label": "分期数量", "types": ("INSTALLMENT",)},
@@ -51,6 +52,7 @@ CLAUSE_CATALOG: tuple[dict[str, Any], ...] = (
     {"key": "sell_on_percentage", "label": "二次转会分成", "types": ("SELL_ON_PERCENTAGE",)},
     {"key": "profit_percentage", "label": "利润分成", "types": ()},
     {"key": "other_addons", "label": "其他附加条款", "types": ("ADDON", "OTHER")},
+    {"key": "extra_bonus_unverified", "label": "附加奖励（结构已读、语义未校准）", "types": ("EXTRA_BONUS",)},
 )
 
 

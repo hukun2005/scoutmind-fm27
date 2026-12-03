@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import CurrencyConversion, FmSave, Transfer, TransferClause, User
-from ..services.currency import detection, engine, fm_preferences, providers
+from ..services.currency import calibration, detection, engine, fm_preferences, monitor, providers
 from ..services.currency.constants import BASE_CURRENCY, SUPPORTED_CURRENCIES, normalize_currency
 from .deps import get_active_save, get_current_user
 
@@ -182,25 +182,101 @@ def save_currency(
     return {
         "save_id": save.id,
         **(profile or {}),
-        "fm27_preference": fm_preferences.read_currency_preference().to_dict(),
+        "fm27_preference": fm_preferences.read_currency_preference(
+            game_build=save.game_build, db=db
+        ).to_dict(),
         "cross_currency_allowed": bool(profile and profile.get("currency")),
     }
 
 
-@router.get("/currency/fm27-preferences", summary="FM27 游戏内货币偏好（只读、仅原始索引）")
-def fm27_currency_preferences() -> dict[str, Any]:
-    """返回游戏偏好中的货币索引与文件指纹。
+@router.get("/currency/fm27-preferences", summary="FM27 游戏内货币偏好（只读、原始索引 + 校准结果）")
+def fm27_currency_preferences(
+    game_build: str | None = Query(default=None, max_length=64),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """返回游戏偏好中的货币索引、文件指纹与**真实校准结果**。
 
-    当前索引→ISO 映射未校准，因此明确返回 ``mapping_status=UNRESOLVED``，
-    不会把索引猜成任何币种；可用于检测“用户在游戏内切换了货币”。
+    只有与 ``game_build`` 匹配的 VERIFIED 校准才会返回 ``detected_iso``；
+    未提供构建或未校准时保持 ``detected_iso=None``，绝不猜测。
     """
-    snapshot = fm_preferences.read_currency_preference()
+    snapshot = fm_preferences.read_currency_preference(game_build=game_build, db=db)
     return {
         **snapshot.to_dict(),
         "note": (
             "只读取游戏偏好文件，不修改游戏，不模拟点击；"
-            "映射未校准前 detected_iso 恒为 None。"
+            "索引→ISO 只使用有真实证据且构建匹配的校准。"
         ),
+    }
+
+
+@router.get("/currency/calibration", summary="货币索引校准表（真实证据）")
+def list_calibration(db: Session = Depends(get_db)) -> dict[str, Any]:
+    items = calibration.all_calibrations(db)
+    return {
+        "items": [item.to_dict() for item in items],
+        "verified_count": sum(
+            1 for item in items if item.verification == calibration.MAPPING_VERIFIED
+        ),
+        "rule": "只有 VERIFIED_MAPPING 且游戏构建匹配的条目允许自动应用；其余保持未知。",
+    }
+
+
+@router.get("/currency/preferences/monitor", summary="游戏内货币偏好变化监测状态")
+def currency_preference_monitor(
+    poll: bool = Query(default=False, description="是否立即读取一次偏好文件"),
+) -> dict[str, Any]:
+    mon = monitor.get_currency_monitor()
+    polled = mon.poll() if poll else None
+    state = mon.snapshot()
+    return {
+        "monitor": state,
+        "poll": polled,
+        "note": "只读文件；无效文件不会覆盖最近一次有效快照；按 last_saved_game 隔离存档。",
+    }
+
+
+@router.post("/currency/calibration", summary="登记一次真实货币索引校准")
+def add_calibration(
+    payload: dict[str, Any], db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    index = payload.get("currency_index")
+    iso = payload.get("iso_code") or payload.get("currency")
+    if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_index", "message": "currency_index 必须是非负整数"},
+        )
+    if not iso:
+        raise HTTPException(
+            status_code=422, detail={"code": "invalid_currency", "message": "缺少 iso_code"}
+        )
+    verification = str(payload.get("verification") or calibration.MAPPING_VERIFIED)
+    source = str(payload.get("source") or "user_confirmation")
+    method = str(
+        payload.get("method")
+        or "用户确认游戏内显示货币，并记录 selected_currency.xml 索引"
+    )
+    try:
+        item = calibration.record_calibration(
+            db,
+            index=int(index),
+            iso=str(iso),
+            game_build=payload.get("game_build"),
+            source=source,
+            method=method,
+            verification=verification,
+            label=payload.get("label"),
+            symbol=payload.get("symbol"),
+            evidence=payload.get("evidence") if isinstance(payload.get("evidence"), dict) else {},
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "invalid_calibration", "message": str(exc)}
+        ) from exc
+    db.commit()
+    return {
+        "calibration": item.to_dict(),
+        "note": "校准只解释索引含义，不修改任何历史金额或币种。",
     }
 
 

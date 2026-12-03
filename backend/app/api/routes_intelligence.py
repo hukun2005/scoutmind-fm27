@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import FmSave
-from ..services import data_intelligence
+from ..services import data_intelligence, ledger_coverage
 from .deps import get_active_save
 
 router = APIRouter()
@@ -23,6 +23,19 @@ def audit(
     db: Session = Depends(get_db), save: FmSave = Depends(get_active_save)
 ) -> dict[str, Any]:
     return data_intelligence.audit_save(db, save.id)
+
+
+@router.get(
+    "/intelligence/ledger-coverage",
+    summary="全球历史转会覆盖率审计（声明行数 vs 实际读取）",
+)
+def ledger_coverage_audit(
+    save_path: str | None = None,
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """可选 ``save_path`` 提供真实存档路径以读取声明行数；不提供时 ``declared_total=None``。"""
+    return ledger_coverage.audit_ledger(db, save.id, save_path=save_path)
 
 
 __all__ = ["router"]

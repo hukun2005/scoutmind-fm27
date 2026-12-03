@@ -145,20 +145,65 @@ def snapshot_on_or_before(
     ).first()
 
 
+def load_snapshot_series(
+    db: Session, base: str = BASE_CURRENCY
+) -> list[CurrencyRateSnapshot]:
+    """一次性预加载某基准币种的全部汇率快照（按生效日期倒序）。
+
+    批量归一化时配合 :func:`resolve_rate` 的 ``series`` 参数使用，
+    避免每笔交易都查询一次数据库。
+    """
+    return list(
+        db.scalars(
+            select(CurrencyRateSnapshot)
+            .where(CurrencyRateSnapshot.base_currency == base)
+            .order_by(
+                CurrencyRateSnapshot.effective_date.desc(),
+                CurrencyRateSnapshot.fetched_at.desc(),
+                CurrencyRateSnapshot.id.desc(),
+            )
+        )
+    )
+
+
+def _snapshot_from_series(
+    series: list[CurrencyRateSnapshot], on_date: date | None
+) -> CurrencyRateSnapshot | None:
+    if not series:
+        return None
+    if on_date is None:
+        return series[0]
+    for snapshot in series:  # 已按 effective_date 倒序
+        if snapshot.effective_date <= on_date:
+            return snapshot
+    return None
+
+
 def resolve_rate(
     db: Session,
     target: str,
     *,
     base: str = BASE_CURRENCY,
     on_date: date | None = None,
+    series: list[CurrencyRateSnapshot] | None = None,
 ) -> RateResolution:
-    """解析 1 单位基准币种可兑换的目标币种数量。"""
+    """解析 1 单位基准币种可兑换的目标币种数量。
+
+    ``series`` 非空时使用预加载快照，不再逐次查询数据库。
+    """
     code = normalize_currency(target)
     if code is None:
         return RateResolution(None, None, None, None, False, "币种代码无效")
     if code == base:
         return RateResolution(Decimal("1"), on_date, "identity", None, False)
-    snapshot = snapshot_on_or_before(db, on_date, base) if on_date else latest_snapshot(db, base)
+    if series is not None:
+        snapshot = _snapshot_from_series(series, on_date)
+    else:
+        snapshot = (
+            snapshot_on_or_before(db, on_date, base)
+            if on_date
+            else latest_snapshot(db, base)
+        )
     if snapshot is None:
         reason = (
             f"没有 {on_date.isoformat()} 及之前的历史汇率快照"
@@ -190,6 +235,7 @@ def convert(
     *,
     db: Session,
     on_date: date | None = None,
+    series: list[CurrencyRateSnapshot] | None = None,
 ) -> Conversion:
     """把金额从原始币种换算到目标币种；失败时 ``converted_amount`` 恒为 ``None``。"""
     target = normalize_currency(to_currency) or BASE_CURRENCY
@@ -217,11 +263,11 @@ def convert(
         )
     # 通用路径：先按"1 基准币种 = X 源币种"把源金额折回基准，再换到目标币种。
     # 这样 USD→CNY、GBP→EUR 都不需要额外的交叉汇率表，且误差只来自两次 Decimal 运算。
-    target_resolution = resolve_rate(db, target, on_date=on_date)
+    target_resolution = resolve_rate(db, target, on_date=on_date, series=series)
     source_resolution = (
         RateResolution(Decimal("1"), on_date, "identity", None, False)
         if source == BASE_CURRENCY
-        else resolve_rate(db, source, on_date=on_date)
+        else resolve_rate(db, source, on_date=on_date, series=series)
     )
     if target_resolution.rate is None or source_resolution.rate is None:
         failed = target_resolution if target_resolution.rate is None else source_resolution
@@ -319,12 +365,21 @@ def record_normalization(
     evidence: dict[str, Any] | None = None,
     flush: bool = True,
     existing: dict[tuple[str, int, str], CurrencyConversion] | None = None,
+    rate_series: list[CurrencyRateSnapshot] | None = None,
 ) -> CurrencyConversion:
     """把一次 AI 金额归一化写入可追溯表（幂等）。
 
     未换算成功也写一行：保留原始金额与失败原因，避免“没记录”被误读为“没有金额”。
+    ``rate_series`` 为批量预加载的历史汇率快照，避免逐笔查询。
     """
-    conversion = convert(amount, currency, target_currency, db=db, on_date=on_date)
+    conversion = convert(
+        amount,
+        currency,
+        target_currency,
+        db=db,
+        on_date=on_date,
+        series=rate_series,
+    )
     target = normalize_currency(target_currency) or BASE_CURRENCY
     key = (scope_type, int(scope_id), target)
     if existing is not None:
