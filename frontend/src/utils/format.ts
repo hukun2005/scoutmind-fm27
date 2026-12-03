@@ -7,7 +7,7 @@
 
 import dayjs from 'dayjs'
 
-import { formatDisplayMoney, formatDisplayMoneyExact } from './currency'
+import { formatDisplayMoney, formatDisplayMoneyExact, formatDisplayMoneyFor } from './currency'
 
 /** Placeholder used for every absent value. */
 export const EMPTY = '—'
@@ -137,6 +137,15 @@ export function formatDecimal(value: NumericInput, digits = 2): string {
  */
 export function formatMoney(value: NumericInput): string {
   return formatDisplayMoney(value)
+}
+
+/**
+ * 记录币种已知的金额显示：非 EUR/未知币种不按 EUR 换算。
+ * @param value 原始金额。
+ * @param currency 记录币种；`null` 视为 EUR 基准。
+ */
+export function formatMoneyFor(value: NumericInput, currency?: string | null): string {
+  return formatDisplayMoneyFor(value, currency)
 }
 
 /**

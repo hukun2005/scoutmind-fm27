@@ -12,13 +12,15 @@ from sqlalchemy.orm import Session
 from ...models import (
     Club,
     FmSave,
+    Player,
+    PlayerInstance,
     Transfer,
     TransferClause,
     TransferLedgerRun,
     TransferPaymentInstallment,
     User,
 )
-from ...utils import utcnow
+from ...utils import normalize_name, utcnow
 from .constants import (
     LEDGER_ALGORITHM_VERSION,
     SOURCE_NAME,
@@ -30,6 +32,11 @@ from .extractor import ExtractionResult, LedgerRecord
 class TransferLedgerRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
+        # 同一批账本里同一个球员会出现多次；缓存避免逐笔查询。
+        self._player_instances: dict[tuple[int, str], PlayerInstance] = {}
+        # 供同步结果统计：本次解析到身份的转会数，以及新建的球员身份数。
+        self.identity_linked_count = 0
+        self.identity_created_count = 0
 
     # ---------------------------------------------------------------- 存档
     def ensure_save(self, name: str, *, game_build: str | None = None) -> FmSave:
@@ -84,6 +91,47 @@ class TransferLedgerRepository:
                 club.name = name
         return club
 
+    def _ensure_player_instance(
+        self, fm_save_id: int, uid: str, name: str
+    ) -> tuple[PlayerInstance, bool]:
+        """按 ``fm_save_id + player_uid`` 幂等注册球员身份。
+
+        账本只提供游戏原始 UID 与姓名，不提供生日/属性；这里只登记这两个真实值，
+        不推测任何球员属性。同名不同 UID 视为不同身份，绝不按姓名合并。
+        """
+        key = (fm_save_id, uid)
+        cached = self._player_instances.get(key)
+        if cached is not None:
+            return cached, False
+        instance = self.db.scalar(
+            select(PlayerInstance).where(
+                PlayerInstance.fm_save_id == fm_save_id,
+                PlayerInstance.save_local_uid == uid,
+                PlayerInstance.uid_occurrence == 0,
+            )
+        )
+        created = False
+        if instance is None:
+            full_name = name.strip()[:128] or f"player-{uid}"
+            # normalize_name 会丢弃非拉丁字符；中文名回退到原值小写，避免空键造成误匹配。
+            normalized = normalize_name(full_name) or full_name.lower()
+            player = Player(full_name=full_name, normalized_name=normalized[:128])
+            self.db.add(player)
+            self.db.flush()
+            instance = PlayerInstance(
+                player_id=player.id,
+                fm_save_id=fm_save_id,
+                save_local_uid=uid,
+                uid_occurrence=0,
+                last_seen_at=utcnow(),
+            )
+            self.db.add(instance)
+            self.db.flush()
+            created = True
+            self.identity_created_count += 1
+        self._player_instances[key] = instance
+        return instance, created
+
     # --------------------------------------------------------------- 交易
     def _existing_source_ids(self, fm_save_id: int, ids: Iterable[str]) -> set[str]:
         id_list = list(ids)
@@ -117,6 +165,10 @@ class TransferLedgerRepository:
             )
         )
         created = transfer is None
+        # 账本内部使用大写常量（FREE/LOAN/PERMANENT），落库统一为小写，
+        # 与既有导入器、统计口径和前端枚举保持一致；否则 FREE/LOAN 会被
+        # 计入成交价格统计，并被前端当成未知类型。
+        wire_type = (record.transfer_type or "").strip().lower()
         if transfer is None:
             transfer = Transfer(
                 fm_save_id=fm_save_id,
@@ -124,14 +176,14 @@ class TransferLedgerRepository:
                 player_name=record.player_name or (
                     f"player-{record.player_uid}" if record.player_uid else "unknown-player"
                 ),
-                transfer_type=record.transfer_type,
+                transfer_type=wire_type,
                 status=record.transaction_status,
                 transfer_date=record.transfer_date or game_date or date(1900, 1, 1),
                 source=SOURCE_NAME,
             )
             self.db.add(transfer)
         transfer.player_name = record.player_name or transfer.player_name
-        transfer.transfer_type = record.transfer_type
+        transfer.transfer_type = wire_type
         transfer.status = record.transaction_status
         if record.transfer_date is not None:
             transfer.transfer_date = record.transfer_date
@@ -152,12 +204,24 @@ class TransferLedgerRepository:
         transfer.confidence = (
             1.0 if record.verification == VERIFIED else 0.6 if record.verification.startswith("PARTIAL") else 0.2
         )
-        transfer.currency = "UNKNOWN"
+        # 账本本身不声明币种；只在没有更可靠来源时标记 UNKNOWN，
+        # 不覆盖其他导入器/人工验证已经写入的币种。
+        # 必须先于身份登记：登记身份会 flush，flush 会让模型的 EUR 默认值生效。
+        if not transfer.currency:
+            transfer.currency = "UNKNOWN"
+        # 只有同时具备原始 UID 与真实姓名时才登记身份；缺失身份的交易保持 NULL，
+        # 后续 AI 学习会明确跳过，而不是凭空补一个球员。
+        if record.player_uid and record.player_name:
+            instance, _ = self._ensure_player_instance(
+                fm_save_id, str(record.player_uid)[:64], record.player_name
+            )
+            transfer.player_instance_id = instance.id
+            self.identity_linked_count += 1
         if record.record_kind == 2:
             if record.fee_raw is not None and record.fee_raw > 0:
                 transfer.base_fee = float(record.fee_raw)
                 transfer.fee_raw = str(record.fee_raw)
-            elif record.transfer_type == "FREE":
+            elif record.transfer_type in ("FREE", "FREE_UNVERIFIED"):
                 transfer.base_fee = 0.0
                 transfer.fee_raw = "0"
             else:
@@ -202,7 +266,7 @@ class TransferLedgerRepository:
             row.clause_type = clause.clause_type
             row.amount = clause.amount
             row.percentage = clause.percentage
-            row.currency = None
+            # 条款币种在 FM27 存档中不可读；保留已有可靠币种，不被重新扫描清空。
             row.trigger_condition = clause.trigger_condition
             row.mandatory = clause.mandatory
             row.conditional = clause.conditional
@@ -243,7 +307,7 @@ class TransferLedgerRepository:
             row.installment_count = item.installment_count
             row.interval_months = item.interval_months
             row.amount = item.amount
-            row.currency = None
+            # 分期币种同样不可读；保留已有可靠值。
             row.due_date = None
             row.paid_amount = None
             row.paid_date = None

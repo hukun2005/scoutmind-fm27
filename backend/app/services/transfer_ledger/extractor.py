@@ -23,6 +23,7 @@ from .constants import (
     STATUS_COMPLETED,
     STATUS_PENDING,
     TRANSFER_FREE,
+    TRANSFER_FREE_UNVERIFIED,
     TRANSFER_LOAN,
     TRANSFER_PERMANENT,
     UNVERIFIED,
@@ -270,7 +271,10 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                 if row.kind == KIND_LOAN:
                     transfer_type = TRANSFER_LOAN
                 elif seller_missing and (row.fee_raw or 0) == 0:
-                    transfer_type = TRANSFER_FREE
+                    # 任务书 4.4：卖方缺失/费用为 0 不能直接确认自由转会。
+                    # 只有存在明确的合同到期/解约证据时才可标记 FREE；
+                    # 当前存档行不含该类证据，因此一律标记为“未确认”。
+                    transfer_type = TRANSFER_FREE_UNVERIFIED
                 else:
                     transfer_type = TRANSFER_PERMANENT
                 source_id = _source_id(row, player_uid, buyer_uid, seller_uid)

@@ -33,7 +33,16 @@ WAGE_PERIOD_FACTOR: dict[str, float] = {"week": 52.0, "month": 12.0, "year": 1.0
 DEFAULT_CONTRACT_YEARS = 5
 
 #: 不进入价格统计的 transfer_type（与 TRANSACTION_CATEGORIES.counts_in_stats 对应）
-NON_STAT_TYPES: tuple[str, ...] = ("loan", "loan_with_option", "free", "end_of_contract", "swap", "youth_promotion")
+NON_STAT_TYPES: tuple[str, ...] = (
+    "loan",
+    "loan_with_option",
+    "free",
+    "free_unverified",
+    "end_of_contract",
+    "swap",
+    "youth_promotion",
+    "unknown",
+)
 
 #: (transfer_type, status) -> accounting treatment. A category only enters price statistics when ``counts_in_stats``.
 TRANSACTION_CATEGORIES: dict[str, dict[str, object]] = {
@@ -117,19 +126,23 @@ def category_of(transfer: Transfer) -> str:
         return "cancelled"
     if transfer.status == "failed":
         return "failed"
-    if transfer.transfer_type == "loan_buyout":
+    # 历史数据/账本可能写入大写类型；分类必须大小写无关，否则自由转会被当成正式转会。
+    transfer_type = (transfer.transfer_type or "").strip().lower()
+    if transfer_type == "loan_buyout":
         return "loan_buyout"
-    if transfer.transfer_type == "loan_with_option":
+    if transfer_type == "loan_with_option":
         return "loan_with_option"
-    if transfer.transfer_type == "loan":
+    if transfer_type == "loan":
         return "loan"
-    if transfer.transfer_type in {"free", "end_of_contract"}:
+    if transfer_type in {"free", "end_of_contract"}:
         return "free"
-    if transfer.transfer_type == "clause_release":
+    if transfer_type == "free_unverified":
+        return "free_unverified"
+    if transfer_type == "clause_release":
         return "clause_release"
-    if transfer.transfer_type == "swap":
+    if transfer_type == "swap":
         return "swap"
-    if transfer.transfer_type == "youth_promotion":
+    if transfer_type == "youth_promotion":
         return "youth_promotion"
     return "completed_permanent"
 

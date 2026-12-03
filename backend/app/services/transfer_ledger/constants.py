@@ -4,7 +4,10 @@ from __future__ import annotations
 
 TRANSFER_PERMANENT = "PERMANENT"
 TRANSFER_LOAN = "LOAN"
+#: 仅有“明确证据”（例如合同到期/解约记录）时才允许使用 FREE。
 TRANSFER_FREE = "FREE"
+#: 无卖方且费用为 0，但缺少自由转会证据：只能标记为“未确认自由转会”。
+TRANSFER_FREE_UNVERIFIED = "FREE_UNVERIFIED"
 
 STATUS_COMPLETED = "completed"
 STATUS_PENDING = "pending"

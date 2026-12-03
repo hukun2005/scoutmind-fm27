@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
@@ -92,6 +92,8 @@ class TransferIncrementalSyncEngine:
         game_date: date | None,
         schema: int | None,
     ) -> dict[str, int]:
+        self.repository.identity_linked_count = 0
+        self.repository.identity_created_count = 0
         existing = self.repository._existing_source_ids(
             fm_save_id, (record.source_record_id for record in result.records)
         )
@@ -99,7 +101,34 @@ class TransferIncrementalSyncEngine:
         updated = 0
         clauses = 0
         installments = 0
+        identity_collisions = 0
+        # 同一批内可能有两笔不同原始行生成相同 source_record_id
+        # （同球员/同双方/同日/同费用/同类型）。它们不是同一笔交易，
+        # 必须派生区分 ID，禁止静默合并覆盖。
+        seen_rows: dict[str, str] = {}
         for record in result.records:
+            row_sha = str(record.raw_payload.get("row_sha256") or "")
+            previous_sha = seen_rows.get(record.source_record_id)
+            if previous_sha is not None and row_sha and previous_sha != row_sha:
+                identity_collisions += 1
+                base_id = record.source_record_id
+                candidate = f"{base_id}-r{row_sha[:8]}"
+                serial = 1
+                while candidate in seen_rows and seen_rows[candidate] != row_sha:
+                    serial += 1
+                    candidate = f"{base_id}-r{row_sha[:8]}-{serial}"
+                # 条款/分期的 dedupe_key 由 source_record_id 派生，必须同步改写，
+                # 否则两笔不同交易的同类型条款仍会互相覆盖。
+                record.source_record_id = candidate
+                record.clauses = [
+                    replace(item, dedupe_key=item.dedupe_key.replace(base_id, candidate, 1))
+                    for item in record.clauses
+                ]
+                record.installments = [
+                    replace(item, dedupe_key=item.dedupe_key.replace(base_id, candidate, 1))
+                    for item in record.installments
+                ]
+            seen_rows[record.source_record_id] = row_sha
             if record.source_record_id in existing:
                 updated += 1
                 transfer, _ = self.repository.upsert_record(
@@ -117,6 +146,9 @@ class TransferIncrementalSyncEngine:
             "existing": updated,
             "clauses": clauses,
             "installments": installments,
+            "identity_collisions": identity_collisions,
+            "identity_linked": self.repository.identity_linked_count,
+            "identity_created": self.repository.identity_created_count,
         }
 
 
@@ -130,6 +162,7 @@ class LedgerSyncOutcome:
     coverage: dict[str, object] = field(default_factory=dict)
     learning: dict[str, object] | None = None
     memory: dict[str, object] | None = None
+    currency: dict[str, object] | None = None
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, object]:
@@ -142,6 +175,7 @@ class LedgerSyncOutcome:
             "coverage": self.coverage,
             "learning": self.learning,
             "memory": self.memory,
+            "currency": self.currency,
             "notes": list(self.notes),
         }
 
@@ -157,6 +191,31 @@ class PassiveTransferSyncSupervisor:
         self.memory = TransferMemoryChangeDetector()
         self.auditor = SelectedLeagueTransferCoverageAuditor(nation_ids=nation_ids)
 
+    def _sync_currency(self, fm_save_id: int) -> dict[str, object]:
+        """识别存档币种，并在币种可用时自动归一化真实金额。
+
+        存档没有币种字段时保持 UNKNOWN：不做任何 EUR/USD 假设，也不换算。
+        """
+        try:
+            from ..currency import detection
+            from ..transfer_integrity import normalize_save_amounts
+
+            detection.detect_save_currency(self.db, fm_save_id)
+            profile = detection.resolved_currency(self.db, fm_save_id)
+            self.db.flush()
+            if not profile.get("currency"):
+                return {
+                    "profile": profile,
+                    "normalization": None,
+                    "reason": "存档币种未识别：未做跨币种换算（保持 UNKNOWN）",
+                }
+            return {
+                "profile": profile,
+                "normalization": normalize_save_amounts(self.db, fm_save_id),
+            }
+        except Exception as exc:  # noqa: BLE001 - 货币阶段失败不能阻断账本事实入库
+            return {"profile": None, "normalization": None, "error": f"{type(exc).__name__}: {exc}"}
+
     def sync(
         self,
         save_path: str | Path,
@@ -167,12 +226,28 @@ class PassiveTransferSyncSupervisor:
     ) -> LedgerSyncOutcome:
         path = Path(save_path)
         stat = path.stat()
+        # 毫秒/纳秒级 mtime：秒级精度在同一秒内两次保存且大小相同时会误判“未变化”。
+        mtime_ns = int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1_000_000_000)))
         scope = save_scope_key or hashlib.sha256(
-            f"{path.resolve()}|{stat.st_size}|{int(stat.st_mtime)}".encode("utf-8")
+            f"{path.resolve()}|{stat.st_size}|{mtime_ns}".encode("utf-8")
         ).hexdigest()[:24]
+        if write and save_scope_key:
+            checkpoint = self.checkpoints.load(self.db, save_scope_key)
+            if (
+                checkpoint.get("file_size") == stat.st_size
+                and int(checkpoint.get("mtime_ns") or 0) == mtime_ns
+            ):
+                return LedgerSyncOutcome(
+                    status="UNCHANGED",
+                    run_key=str(checkpoint.get("run_key") or ""),
+                    save_id=checkpoint.get("save_id"),
+                    gate_state="OPEN",
+                    counts=dict(checkpoint.get("counts") or {}),
+                    notes=["文件大小与修改时间未变化：跳过整份存档解析"],
+                )
         result = self.reader.read(path)
         run_key = hashlib.sha256(
-            f"{scope}|{result.schema}|{stat.st_size}|{int(stat.st_mtime)}".encode("utf-8")
+            f"{scope}|{result.schema}|{stat.st_size}|{mtime_ns}".encode("utf-8")
         ).hexdigest()[:24]
         outcome = LedgerSyncOutcome(
             status="OK",
@@ -180,6 +255,15 @@ class PassiveTransferSyncSupervisor:
             gate_state=result.gate_state,
             memory=self.memory.inspect(result.build),
         )
+        if write and save_scope_key:
+            # 同一文件（大小/修改时间/schema 相同）已完成过同步时直接跳过：
+            # 重新读取整份存档没有新增事实，只会重复消耗 CPU。
+            checkpoint = self.checkpoints.load(self.db, save_scope_key)
+            if checkpoint.get("run_key") == run_key:
+                outcome.status = "UNCHANGED"
+                outcome.counts = dict(checkpoint.get("counts") or {})
+                outcome.notes.append("文件指纹与上次同步一致：跳过重复读取")
+                return outcome
         if result.gate_state != "OPEN":
             outcome.status = "BLOCKED"
             outcome.notes.append(f"版本闸门关闭：{result.gate_reason}")
@@ -202,6 +286,19 @@ class PassiveTransferSyncSupervisor:
         verified = coverage.get("transfers", {}).get("verified", 0)
         if verified:
             outcome.learning = TransferClauseLearningEngine(self.db, save.id).run()
+        # 账本交易已经关联真实 PlayerInstance 时，立即驱动既有 AI 学习引擎：
+        # 生成学习事件、更新买卖双方画像与俱乐部关系。学习失败不能回滚已入库的事实。
+        if outcome.counts.get("identity_linked"):
+            try:
+                from .. import transfer_learning
+
+                outcome.learning = {
+                    **(outcome.learning or {}),
+                    "transfer_events": transfer_learning.process_incremental(self.db, save.id),
+                }
+            except Exception as exc:  # noqa: BLE001 - 学习失败只记录，不阻断账本同步
+                outcome.notes.append(f"AI 学习未完成：{type(exc).__name__}: {exc}")
+        outcome.currency = self._sync_currency(save.id)
         self.incremental.repository.record_run(
             save.id,
             result,
@@ -215,9 +312,11 @@ class PassiveTransferSyncSupervisor:
             fm_save_id=save.id,
             payload={
                 "run_key": run_key,
+                "save_id": save.id,
                 "section_schema": result.schema,
                 "game_date": str(result.game_date) if result.game_date else None,
                 "file_size": stat.st_size,
+                "mtime_ns": mtime_ns,
                 "mtime": int(stat.st_mtime),
                 "counts": outcome.counts,
                 "at": utcnow().isoformat(),

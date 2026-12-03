@@ -8,7 +8,7 @@ import { computed } from 'vue'
 import {
   formatDecimal,
   formatInt,
-  formatMoney,
+  formatMoneyFor,
   formatMoneyExact,
   formatPercent,
   formatSignedMoney,
@@ -37,7 +37,7 @@ const absent = computed(() => props.value === null || props.value === undefined 
 const text = computed(() => {
   switch (props.kind) {
     case 'money':
-      return formatMoney(props.value)
+      return formatMoneyFor(props.value, props.currency)
     case 'signed-money':
       return formatSignedMoney(props.value)
     case 'percent':

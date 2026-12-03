@@ -506,22 +506,38 @@ def _transfer_event(
     if amount is None and row.effective_fee is not None:
         amount = _amount(row.effective_fee)
     currency = _currency(row.currency_original)
+    # V4.5.5：币种未知时金额不进入学习统计（不同币种不可直接比较/相加）。
+    # 原始金额仍保留在 evidence.fee_raw 中，可追溯但不参与任何金额学习。
+    if currency is None:
+        amount = None
     identity = _identity(instance)
+    # 历史数据可能把账本类型写成大写（FREE/LOAN），比较前统一小写。
+    transfer_type = (row.transfer_type or "").strip().lower()
     if row.status == "completed":
-        if row.transfer_type == "loan":
+        if transfer_type == "loan":
             event_type = "LOAN_COMPLETED"
             transaction_type = "loan"
-        elif row.transfer_type == "free":
+            verification = "CONFIRMED"
+            eligible = True
+        elif transfer_type == "free":
             event_type = "TRANSFER_COMPLETED"
             transaction_type = "free"
+            verification = "CONFIRMED"
+            eligible = True
+        elif transfer_type == "free_unverified":
+            # 任务书 4.4：无明确自由转会证据时，不能作为 free 样本学习。
+            event_type = "TRANSFER_COMPLETED"
+            transaction_type = "unknown"
+            verification = "PARTIALLY_VERIFIED"
+            eligible = True
         else:
             event_type = "TRANSFER_COMPLETED"
             transaction_type = "permanent"
-        verification = "CONFIRMED"
-        eligible = True
+            verification = "CONFIRMED"
+            eligible = True
     elif row.status == "agreed":
         event_type = "TRANSFER_CONFIRMED"
-        transaction_type = "loan" if row.transfer_type == "loan" else "permanent"
+        transaction_type = "loan" if transfer_type == "loan" else "permanent"
         verification = "CONFIRMED"
         eligible = False
     else:
@@ -845,6 +861,10 @@ def _merge_stats(raw: dict[str, Any] | None) -> dict[str, Any]:
         base[key] = int(raw.get(key) or 0)
     for key in ("first_event_at", "last_event_at"):
         base[key] = raw.get(key)
+    # 保留其他学习管线（条款学习、账本双向画像等）写入的键，避免本引擎回写时清空。
+    for key, value in raw.items():
+        if key not in base:
+            base[key] = value
     return base
 
 

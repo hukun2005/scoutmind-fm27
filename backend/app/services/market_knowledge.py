@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..analytics.deals import NON_STAT_TYPES
@@ -131,7 +131,8 @@ def collect_market(session: Session, scope: MarketScope) -> dict[str, Any]:
         .outerjoin(Club, Club.id == Transfer.to_club_id)
         .where(
             Transfer.status == "completed",
-            Transfer.transfer_type.not_in(NON_STAT_TYPES),
+            # 历史数据可能是大写（FREE/LOAN），必须大小写无关地排除非成交价格类型。
+            func.lower(Transfer.transfer_type).not_in(NON_STAT_TYPES),
             # 合成演示数据（source=synthetic_fixture）只能用于测试，绝不能进入真实存档的市场知识。
             or_(Transfer.source.is_(None), Transfer.source.not_like("synthetic%")),
         )
@@ -167,7 +168,8 @@ def collect_market(session: Session, scope: MarketScope) -> dict[str, Any]:
         if ca is not None:
             cas.append(int(ca))
         if fee is not None:
-            priced.append((float(fee), str(currency or "EUR")))
+            # V4.5.5：未知币种单独成组，不并入 EUR。
+            priced.append((float(fee), str(currency or "UNKNOWN")))
 
     currencies: dict[str, list[float]] = {}
     for fee, currency in priced:

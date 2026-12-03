@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import CurrencyConversion, FmSave, Transfer, TransferClause, User
-from ..services.currency import detection, engine, providers
+from ..services.currency import detection, engine, fm_preferences, providers
 from ..services.currency.constants import BASE_CURRENCY, SUPPORTED_CURRENCIES, normalize_currency
 from .deps import get_active_save, get_current_user
 
@@ -182,7 +182,54 @@ def save_currency(
     return {
         "save_id": save.id,
         **(profile or {}),
+        "fm27_preference": fm_preferences.read_currency_preference().to_dict(),
         "cross_currency_allowed": bool(profile and profile.get("currency")),
+    }
+
+
+@router.get("/currency/fm27-preferences", summary="FM27 游戏内货币偏好（只读、仅原始索引）")
+def fm27_currency_preferences() -> dict[str, Any]:
+    """返回游戏偏好中的货币索引与文件指纹。
+
+    当前索引→ISO 映射未校准，因此明确返回 ``mapping_status=UNRESOLVED``，
+    不会把索引猜成任何币种；可用于检测“用户在游戏内切换了货币”。
+    """
+    snapshot = fm_preferences.read_currency_preference()
+    return {
+        **snapshot.to_dict(),
+        "note": (
+            "只读取游戏偏好文件，不修改游戏，不模拟点击；"
+            "映射未校准前 detected_iso 恒为 None。"
+        ),
+    }
+
+
+@router.post("/currency/save-currency/declare", summary="显式声明当前存档货币（人工证据）")
+def declare_currency(
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    currency = payload.get("currency")
+    if not currency:
+        raise HTTPException(
+            status_code=422, detail={"code": "invalid_currency", "message": "缺少 currency"}
+        )
+    try:
+        result = detection.declare_save_currency(
+            db,
+            save.id,
+            str(currency),
+            declared_by=str(payload.get("declared_by") or "local"),
+            note=payload.get("note"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_currency", "message": str(exc)}) from exc
+    db.commit()
+    return {
+        **result,
+        "cross_currency_allowed": True,
+        "note": "声明只解释金额币种，不修改任何原始金额；可随时重新识别或覆盖。",
     }
 
 

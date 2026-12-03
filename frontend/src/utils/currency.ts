@@ -399,6 +399,29 @@ export function formatDisplayMoney(value: number | string | null | undefined): s
   return `${CURRENCY_SYMBOLS[currentSettings.code]}${body}`
 }
 
+/**
+ * 记录币种已知时的金额显示。
+ *
+ * 只有 EUR 基准金额才允许套用“EUR → 显示币种”的今日汇率；
+ * 非 EUR/未知币种一律显示原始数字并标注币种，绝不按 EUR 解释。
+ */
+export function formatDisplayMoneyFor(
+  value: number | string | null | undefined,
+  currency?: string | null,
+): string {
+  void currencyRevision.value
+  const numeric = toNumber(value)
+  if (numeric === null) return '—'
+  const code = (currency || BASE_CURRENCY).toUpperCase()
+  if (code === BASE_CURRENCY) return formatDisplayMoney(numeric)
+  const grouped = Math.round(numeric)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  const symbol = CURRENCY_SYMBOLS[code as CurrencyCode]
+  if (!symbol) return `${grouped}（币种未知，未换算）`
+  return `${symbol}${grouped}（${code} 原币）`
+}
+
 /** 带历史汇率追溯的金额显示：转换失败时退回原始金额并标注币种。 */
 export function formatDisplayMoneyWithTrace(
   value: number | string | null | undefined,

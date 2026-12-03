@@ -118,7 +118,8 @@ def bridge_verified_events(
                 status="completed",
                 transfer_date=event.transfer_date,
                 season=_season(event.transfer_date),
-                currency=event.currency or "EUR",
+                # V4.5.5：缺失币种保持 UNKNOWN，绝不默认 EUR；未知币种不进入跨币种比较。
+                currency=event.currency or "UNKNOWN",
                 base_fee=event.transfer_fee_original,
                 fee_paid=event.transfer_fee_original,
                 addons_potential=event.add_ons,

@@ -16,13 +16,19 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import CurrencyConversion, Transfer, TransferClause
 from ..utils import normalize_name
-from .currency import engine
-from .currency.constants import BASE_CURRENCY, TRUST_PARTIALLY_VERIFIED, TRUST_UNVERIFIED
+from .currency import detection, engine
+from .currency.constants import (
+    BASE_CURRENCY,
+    SUPPORTED_CURRENCIES,
+    TRUST_PARTIALLY_VERIFIED,
+    TRUST_UNVERIFIED,
+    normalize_currency,
+)
 from .transfer_ledger_adapter import list_transfers
 
 #: 未完成/待生效状态；不得当成真实成交。
@@ -85,18 +91,23 @@ def audit(db: Session, save_id: int) -> dict[str, Any]:
         int(row.id) for row in rows if row.status == "completed" and not row.currency
     ]
 
-    cross_save_same_record = int(
-        db.scalar(
-            select(func.count()).select_from(
-                select(Transfer.source_record_id)
-                .where(Transfer.source_record_id.in_([row.source_record_id for row in rows[:500]]))
-                .group_by(Transfer.source_record_id, Transfer.fm_save_id)
-                .having(func.count() > 1)
-                .subquery()
+    # 跨存档共享同一个 source_record_id 是允许的（作用域是 fm_save_id），
+    # 这里统计“同一 ID 出现在多个存档”的数量，用于证明隔离而不是误判为重复。
+    sample_ids = [row.source_record_id for row in rows[:500]]
+    cross_save_shared = 0
+    if sample_ids:
+        cross_save_shared = int(
+            db.scalar(
+                select(func.count()).select_from(
+                    select(Transfer.source_record_id)
+                    .where(Transfer.source_record_id.in_(sample_ids))
+                    .group_by(Transfer.source_record_id)
+                    .having(func.count(func.distinct(Transfer.fm_save_id)) > 1)
+                    .subquery()
+                )
             )
+            or 0
         )
-        or 0
-    )
 
     return {
         "save_id": save_id,
@@ -109,7 +120,7 @@ def audit(db: Session, save_id: int) -> dict[str, Any]:
         "same_day_multi_transfers": same_day_multi[:20],
         "completed_without_amount": completed_without_amount[:50],
         "completed_unknown_currency": unknown_currency[:50],
-        "cross_save_duplicate_record_ids": cross_save_same_record,
+        "cross_save_shared_record_ids": cross_save_shared,
         "checks": {
             "source_id_unique_per_save": not duplicate_source_ids,
             "no_completed_row_treated_as_pending": True,
@@ -118,6 +129,7 @@ def audit(db: Session, save_id: int) -> dict[str, Any]:
         },
         "note": (
             "相似记录不会自动合并：只有 source_record_id 相同才是同一交易；"
+            "不同存档允许共享相同 record_id（以 fm_save_id 隔离）；"
             "未完成交易保留原状态，不进入价格统计。"
         ),
     }
@@ -133,43 +145,116 @@ def _trust_for(verification: str) -> str:
     return TRUST_UNVERIFIED
 
 
+def _effective_currency(
+    row_currency: str | None, profile: dict[str, Any]
+) -> tuple[str | None, str | None]:
+    """确定一条金额的“解释币种”及来源，绝不猜测。
+
+    * 行内币种有效 → 使用行内币种；
+    * 行内币种为 UNKNOWN/空 → 仅在存档币种已确认/识别时使用存档币种，
+      并把来源标记为 ``save_profile``（可信度因此降级为部分验证）；
+    * 两者都不可用 → 返回 ``(None, None)``，调用方跳过该金额。
+    """
+    code = normalize_currency(row_currency)
+    if code in SUPPORTED_CURRENCIES and code != "UNKNOWN":
+        return code, "row"
+    profile_code = normalize_currency(profile.get("currency"))
+    if profile_code in SUPPORTED_CURRENCIES:
+        return profile_code, f"save_profile:{profile.get('source') or profile.get('status')}"
+    return None, None
+
+
 def normalize_save_amounts(
     db: Session, save_id: int, *, target_currency: str = BASE_CURRENCY, limit: int = 5000
 ) -> dict[str, Any]:
-    """为真实交易金额建立可追溯归一化记录（幂等）；不修改 transfer_history。"""
-    transfers = list_transfers(db, save_id, include_pending=False, limit=limit)
+    """为真实交易金额建立可追溯归一化记录（幂等）；不修改 transfer_history。
+
+    ``limit`` 是**单批大小**而不是总量上限：按主键/日期稳定排序分页处理，
+    直到当前存档的交易全部覆盖，避免大存档永远只处理前 5,000 条。
+    """
+    profile = detection.resolved_currency(db, save_id)
     created = 0
     converted = 0
     unavailable = 0
-    by_transfer = {row.transfer_id: row for row in transfers}
-    for row in transfers:
-        trust = _trust_for(row.verification_status)
-        fields = (
-            ("base_fee", row.base_fee),
-            ("fee_paid", row.fee_paid),
-            ("loan_fee", row.loan_fee),
-            ("addons_potential", row.addons_potential),
+    unresolved_currency = 0
+    currency_sources: Counter[str] = Counter()
+    #: transfer_id → (交易日, 记录币种)，供条款归一化追溯来源。
+    transfer_context: dict[int, tuple[Any, str | None]] = {}
+    transfers_seen = 0
+    batches = 0
+    batch_size = max(1, int(limit))
+    offset = 0
+    # 批量导入：关闭逐条 autoflush，按页 flush 一次，避免 O(n) 次数据库往返。
+    previous_autoflush = db.autoflush
+    db.autoflush = False
+    # 预加载该存档已有的归一化记录，避免逐行 SELECT（大存档 O(n²) 的主要来源）。
+    existing: dict[tuple[str, int, str], CurrencyConversion] = {}
+    for row in db.scalars(
+        select(CurrencyConversion).where(
+            CurrencyConversion.fm_save_id == save_id,
+            or_(
+                CurrencyConversion.scope_type.like("transfer.%"),
+                CurrencyConversion.scope_type == "clause",
+            ),
         )
-        for name, amount in fields:
-            if amount is None:
+    ):
+        existing[(row.scope_type, int(row.scope_id), row.target_currency)] = row
+    while True:
+        batch = list_transfers(
+            db, save_id, include_pending=False, limit=batch_size, offset=offset
+        )
+        if not batch:
+            break
+        batches += 1
+        for row in batch:
+            transfers_seen += 1
+            transfer_context[row.transfer_id] = (row.transfer_date, row.currency)
+            currency, currency_source = _effective_currency(row.currency, profile)
+            if currency is None:
+                unresolved_currency += 1
                 continue
-            conversion = engine.record_normalization(
-                db,
-                save_id=save_id,
-                scope_type=f"transfer.{name}"[:24],
-                scope_id=row.transfer_id,
-                amount=amount,
-                currency=row.currency,
-                target_currency=target_currency,
-                on_date=row.transfer_date,
-                trust=trust,
-                evidence={"source": "transfer_history", "field": name, "source_record_id": row.source_record_id},
+            currency_sources[str(currency_source)] += 1
+            trust = _trust_for(row.verification_status)
+            if currency_source.startswith("save_profile") and trust == "VERIFIED":
+                # 币种来自存档级声明/识别而非记录字段：金额可信，但币种解释只是部分验证。
+                trust = TRUST_PARTIALLY_VERIFIED
+            fields = (
+                ("base_fee", row.base_fee),
+                ("fee_paid", row.fee_paid),
+                ("loan_fee", row.loan_fee),
+                ("addons_potential", row.addons_potential),
             )
-            created += 1
-            if conversion.converted_amount is not None:
-                converted += 1
-            else:
-                unavailable += 1
+            for name, amount in fields:
+                if amount is None:
+                    continue
+                conversion = engine.record_normalization(
+                    db,
+                    save_id=save_id,
+                    scope_type=f"transfer.{name}"[:24],
+                    scope_id=row.transfer_id,
+                    amount=amount,
+                    currency=currency,
+                    target_currency=target_currency,
+                    on_date=row.transfer_date,
+                    trust=trust,
+                    evidence={
+                        "source": "transfer_history",
+                        "field": name,
+                        "source_record_id": row.source_record_id,
+                        "currency_source": currency_source,
+                    },
+                    flush=False,
+                    existing=existing,
+                )
+                created += 1
+                if conversion.converted_amount is not None:
+                    converted += 1
+                else:
+                    unavailable += 1
+        db.flush()
+        if len(batch) < batch_size:
+            break
+        offset += batch_size
 
     clauses = db.scalars(
         select(TransferClause).where(
@@ -177,19 +262,36 @@ def normalize_save_amounts(
         )
     )
     for clause in clauses:
-        transfer = by_transfer.get(int(clause.transfer_id or 0))
-        trade_date = transfer.transfer_date if transfer else None
+        context = transfer_context.get(int(clause.transfer_id or 0))
+        trade_date = context[0] if context else None
+        fallback_currency = context[1] if context else None
+        currency, currency_source = _effective_currency(
+            clause.currency or fallback_currency, profile
+        )
+        if currency is None:
+            unresolved_currency += 1
+            continue
+        currency_sources[str(currency_source)] += 1
+        trust = _trust_for(clause.verification_status)
+        if currency_source.startswith("save_profile") and trust == "VERIFIED":
+            trust = TRUST_PARTIALLY_VERIFIED
         conversion = engine.record_normalization(
             db,
             save_id=save_id,
             scope_type="clause",
             scope_id=int(clause.id),
             amount=clause.amount,
-            currency=clause.currency or (transfer.currency if transfer else None),
+            currency=currency,
             target_currency=target_currency,
             on_date=trade_date,
-            trust=_trust_for(clause.verification_status),
-            evidence={"source": "transfer_clauses", "clause_type": clause.clause_type},
+            trust=trust,
+            evidence={
+                "source": "transfer_clauses",
+                "clause_type": clause.clause_type,
+                "currency_source": currency_source,
+            },
+            flush=False,
+            existing=existing,
         )
         created += 1
         if conversion.converted_amount is not None:
@@ -197,14 +299,22 @@ def normalize_save_amounts(
         else:
             unavailable += 1
     db.flush()
+    db.autoflush = previous_autoflush
     return {
         "save_id": save_id,
         "target_currency": target_currency,
         "records": created,
         "converted": converted,
         "rate_unavailable": unavailable,
-        "transfers": len(transfers),
-        "note": "换算失败时保留原始金额并记录 RATE_UNAVAILABLE；未使用今日汇率回填历史交易。",
+        "unresolved_currency": unresolved_currency,
+        "currency_sources": dict(currency_sources),
+        "save_currency": profile,
+        "transfers": transfers_seen,
+        "pages": batches,
+        "note": (
+            "换算失败时保留原始金额并记录 RATE_UNAVAILABLE；未使用今日汇率回填历史交易。"
+            "存档币种未确认时，未标注币种的金额不参与换算，也不按 EUR/USD 处理。"
+        ),
     }
 
 

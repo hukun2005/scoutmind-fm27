@@ -269,7 +269,7 @@ class BackgroundTransferIntelligenceEngine:
         learning: dict[str, Any] | None = None
         payload_extra: dict[str, Any] = {}
         if can_write:
-            save = self._ensure_save(facts, selected)
+            save = self._ensure_save(facts, selected, state.save_scope_key)
             state.fm_save_id = save.id
             state.game_build = facts.game_build
             state.game_date = facts.game_date
@@ -382,29 +382,11 @@ class BackgroundTransferIntelligenceEngine:
         state.file_key = file_key
         return state
 
-    def _ensure_save(self, facts: SaveFacts, candidate: Any) -> FmSave:
+    def _ensure_save(self, facts: SaveFacts, candidate: Any, scope_key: str) -> FmSave:
         name = facts.save_name or candidate.save_name or Path(str(candidate.path)).stem
-        user = self.db.scalar(select(User).where(User.username == "local"))
-        if user is None:
-            user = User(username="local", display_name="本地用户")
-            self.db.add(user)
-            self.db.flush()
-        save = self.db.scalar(
-            select(FmSave).where(FmSave.user_id == user.id, FmSave.name == name)
+        return ensure_save_for_scope(
+            self.db, name=name, scope_key=scope_key, game_build=facts.game_build
         )
-        if save is None:
-            save = FmSave(
-                user_id=user.id,
-                name=name,
-                game_version="FM27",
-                game_build=facts.game_build,
-                is_active=True,
-            )
-            self.db.add(save)
-            self.db.flush()
-        else:
-            save.game_build = facts.game_build or save.game_build
-        return save
 
     def _sync_transfer_ledger(
         self,
@@ -672,6 +654,71 @@ class BackgroundTransferIntelligenceEngine:
             "learned_transfers": int(learned or 0),
             "learning_events": int(learning_events or 0),
         }
+
+
+def ensure_save_for_scope(
+    db: Session, *, name: str, scope_key: str, game_build: str | None
+) -> FmSave:
+    """按“存档作用域”解析 ``FmSave``，避免同名存档被合并。
+
+    旧实现只按 ``name`` 查找，两个不同目录下的同名存档会共用一条 ``fm_saves``，
+    导致转会账本、条款、学习数据跨存档污染（违反任务书 §4.3）。
+
+    规则：
+
+    1. 作用域已绑定 ``fm_save_id`` → 永远使用该存档（路径/名称变化不串档）；
+    2. 首次绑定且同名存档已被**其他作用域**占用 → 使用确定性后缀
+       ``名称 #<scope 前 8 位>`` 新建独立存档；
+    3. 否则沿用同名存档。
+    """
+    user = db.scalar(select(User).where(User.username == "local"))
+    if user is None:
+        user = User(username="local", display_name="本地用户")
+        db.add(user)
+        db.flush()
+
+    state = db.scalar(
+        select(PassiveSyncState).where(PassiveSyncState.save_scope_key == scope_key)
+    )
+    if state is not None and state.fm_save_id:
+        bound = db.get(FmSave, int(state.fm_save_id))
+        if bound is not None:
+            if game_build and bound.game_build != game_build:
+                bound.game_build = game_build
+            return bound
+
+    resolved_name = name
+    save = db.scalar(
+        select(FmSave).where(FmSave.user_id == user.id, FmSave.name == resolved_name)
+    )
+    if save is not None:
+        conflict = db.scalar(
+            select(PassiveSyncState.id).where(
+                PassiveSyncState.fm_save_id == save.id,
+                PassiveSyncState.save_scope_key != scope_key,
+            )
+        )
+        if conflict is not None:
+            suffix = " #" + scope_key.rsplit(":", 1)[-1][:8]
+            resolved_name = name[: max(1, 128 - len(suffix))] + suffix
+            save = db.scalar(
+                select(FmSave).where(
+                    FmSave.user_id == user.id, FmSave.name == resolved_name
+                )
+            )
+    if save is None:
+        save = FmSave(
+            user_id=user.id,
+            name=resolved_name,
+            game_version="FM27",
+            game_build=game_build,
+            is_active=True,
+        )
+        db.add(save)
+        db.flush()
+    else:
+        save.game_build = game_build or save.game_build
+    return save
 
 
 def _scope_key(path: Any, save_name: str | None) -> str:

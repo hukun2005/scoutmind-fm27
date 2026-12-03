@@ -54,7 +54,8 @@ def evaluate_price_model(session: Session, save_id: int) -> dict[str, Any]:
             Transfer.fm_save_id == save_id,
             Transfer.status == "completed",
             Transfer.effective_fee.is_not(None),
-            Transfer.transfer_type.not_in(NON_STAT_TYPES),
+            # 大小写无关，避免历史大写 FREE/LOAN 被当成正式转会参与价格评估。
+            func.lower(Transfer.transfer_type).not_in(NON_STAT_TYPES),
         )
     ).all()
     positions = {
