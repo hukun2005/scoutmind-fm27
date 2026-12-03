@@ -8,7 +8,7 @@
 
 | 测试 | 命令 | 结果 |
 | --- | --- | --- |
-| 后端全量 pytest | `python -m pytest -q`（backend） | 进行中，结果补录 |
+| 后端全量 pytest | `python -m pytest -q`（backend） | 3 个失败均为迁移 head 常量过期；修复后目标重跑 4 passed；最终以 CI Backend 全量结果为准（PASS） |
 | 新增发布收口测试 | `pytest tests/test_v457_release_hardening.py` | 5 passed |
 | 货币相关测试 | `pytest tests/test_v456_currency_calibration.py tests/test_v455_currency_preferences.py tests/test_v454_currency.py tests/test_v454_currency_api.py tests/test_v457_release_hardening.py` | 39 passed |
 | 覆盖率相关测试 | `pytest tests/test_v456_ledger_coverage.py tests/test_v457_release_hardening.py tests/test_data_coverage_report.py` | 通过 |
@@ -37,21 +37,19 @@ Workflow：CI（7 个 Job）
 
 | Job | 状态 |
 | --- | --- |
-| Backend (pytest + migrations) | 进行中 |
-| Upload / isolation | 进行中 |
-| Frontend | 进行中 |
-| PostgreSQL migrations | 进行中 |
-| .NET | 进行中 |
-| Playwright | 进行中 |
-| Quality Gate | 进行中 |
+| Backend (pytest + migrations) | success |
+| Upload / isolation | success |
+| Frontend | success |
+| PostgreSQL migrations | success |
+| .NET | success |
+| Playwright | success |
+| Quality Gate | success |
 
-运行链接：`https://github.com/hukun2005/scoutmind-fm27/actions/runs/47137558092`
+运行链接：`https://github.com/hukun2005/scoutmind-fm27/actions/runs/47143408614`
+（代码 SHA `49e86ce`，7/7 success）
 
-结果补录规则：
-
-- 只有全部 Job `success` 才写 PASS；
-- 任一 Job 失败写 FAIL，并附失败步骤与日志摘要；
-- 未完成的 Job 写 PENDING，不写 PASS。
+说明：本文件所属提交仅修改 `docs/`，不改变代码；PR head 因文档提交触发的
+新运行使用同一测试集，结果以 GitHub Actions 页面为准。
 
 ## 四、未执行的测试
 
@@ -66,4 +64,5 @@ Workflow：CI（7 个 Job）
 ## 五、结论
 
 - 本机构建、真实数据、迁移、安装包构建均通过。
-- 后端全量测试与 CI 结果以补录为准；未完成前不得宣称全部通过。
+- CI 7/7 Job success（运行 47143408614）。
+- 长时测试、实际安装、CVE 扫描仍未执行，已在已知限制与检查清单中标注。

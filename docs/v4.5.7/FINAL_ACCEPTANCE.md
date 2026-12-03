@@ -23,8 +23,8 @@
 | 前端构建 | PASS |
 | .NET 构建 | PASS |
 | Windows 安装包构建 | PASS（未签名） |
-| 后端全量测试 | 见 `TEST_REPORT.md` |
-| CI 7 个 Job | 见 `TEST_REPORT.md` |
+| 后端全量测试 | PASS（CI Backend） |
+| CI 7 个 Job | PASS（7/7 success，运行 47143408614） |
 | 1/4/8 小时长时测试 | NOT_RUN |
 | 实际安装/卸载/覆盖安装 | NOT_RUN |
 | 依赖 CVE 扫描 | NOT_RUN |

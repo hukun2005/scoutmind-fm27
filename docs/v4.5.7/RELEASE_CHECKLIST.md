@@ -24,7 +24,7 @@
 
 | 检查项 | 状态 | 证据 |
 | --- | --- | --- |
-| 后端测试 | 进行中 | 见 `TEST_REPORT.md` |
+| 后端测试 | PASS（CI Backend 全量） | 见 `TEST_REPORT.md` |
 | 前端类型检查 + 构建 | PASS | `vue-tsc --noEmit` + `vite build` 9.73s |
 | .NET 解决方案构建 | PASS | `dotnet build ScoutMind.sln -c Release` |
 | LiveReader / Agent 发布 | PASS | `publish/win-x64` 两个单文件 exe |
