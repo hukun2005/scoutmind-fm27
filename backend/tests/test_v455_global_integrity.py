@@ -7,7 +7,17 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import FmSave, PassiveSyncState, Transfer
+from app.models import (
+    ClubTransferProfile,
+    ClubTransferRelationship,
+    FmSave,
+    PassiveSyncState,
+    Player,
+    PlayerInstance,
+    Transfer,
+    TransferLearningEvent,
+)
+from app.services import transfer_learning
 from app.services.passive_transfer.engine import ensure_save_for_scope
 from app.services.transfer_ledger.extractor import ExtractionResult, LedgerRecord
 from app.services.transfer_ledger.repository import TransferLedgerRepository
@@ -164,6 +174,168 @@ def test_batch_identity_collision_is_disambiguated(db: Session, save: FmSave) ->
     ids = set(db.scalars(select(Transfer.source_record_id)))
     assert "tm-collision" in ids
     assert len(ids) == 2
+
+
+def _extraction(*records: LedgerRecord) -> ExtractionResult:
+    return ExtractionResult(
+        build="27.1.0+1",
+        game_date=date(2026, 7, 2),
+        schema=36,
+        gate_state="OPEN",
+        gate_reason=None,
+        rows_total=len(records),
+        parsed_rows=len(records),
+        empty_slots=0,
+        kind_counts={2: len(records)},
+        status_counts={20: len(records)},
+        records=list(records),
+        skipped_by_status={},
+        clause_state_counts={},
+    )
+
+
+def test_ledger_registers_player_identity_idempotently(db: Session, save: FmSave) -> None:
+    """账本交易按 player_uid 登记 PlayerInstance；重复扫描不新建身份。"""
+    repo = TransferLedgerRepository(db)
+    first, created = repo.upsert_record(
+        save.id, _record(), game_date=date(2026, 7, 2), schema=36
+    )
+    db.commit()
+    assert created is True
+    assert first.player_instance_id is not None
+    instance = db.get(PlayerInstance, first.player_instance_id)
+    assert instance is not None
+    assert instance.fm_save_id == save.id
+    assert instance.save_local_uid == "1001"
+    assert instance.player.full_name == "Stable Player"
+
+    # 新的仓库实例（清空批内缓存）重复写入同一条记录，必须复用同一身份。
+    again, created_again = TransferLedgerRepository(db).upsert_record(
+        save.id, _record(), game_date=date(2026, 7, 2), schema=36
+    )
+    db.commit()
+    assert created_again is False
+    assert again.player_instance_id == first.player_instance_id
+    assert db.scalar(select(func.count()).select_from(PlayerInstance)) == 1
+    assert db.scalar(select(func.count()).select_from(Player)) == 1
+
+
+def test_ledger_identity_registration_does_not_default_currency_to_eur(
+    db: Session, save: FmSave
+) -> None:
+    """身份登记的 flush 不能让 Transfer 的 EUR 列默认值生效。"""
+    transfer, _ = TransferLedgerRepository(db).upsert_record(
+        save.id, _record(), game_date=date(2026, 7, 2), schema=36
+    )
+    db.commit()
+    assert transfer.player_instance_id is not None
+    assert transfer.currency == "UNKNOWN"
+
+
+def test_ledger_transfer_drives_learning_events_and_relationships(
+    db: Session, save: FmSave
+) -> None:
+    """账本交易 → PlayerInstance → 学习事件 / 买卖双方画像 / 俱乐部关系。"""
+    counts = TransferIncrementalSyncEngine(db).apply(
+        save.id, _extraction(_record()), game_date=date(2026, 7, 2), schema=36
+    )
+    db.commit()
+    assert counts["identity_linked"] == 1
+    assert counts["identity_created"] == 1
+
+    result = transfer_learning.process_incremental(db, save.id)
+    assert result["events_created"] == 1
+    assert result["profiles_updated"] == 2
+
+    event = db.scalar(select(TransferLearningEvent))
+    assert event is not None
+    assert event.event_type == "TRANSFER_COMPLETED"
+    assert event.verification_status == "CONFIRMED"
+    assert event.player_instance_id is not None
+    assert event.buying_club_id is not None
+    assert event.selling_club_id is not None
+    # 存档币种未知：金额不进入学习统计，原始金额仍可追溯。
+    assert event.currency is None
+    assert event.amount is None
+    assert "1000000" in (event.evidence_json or "")
+    assert db.scalar(select(func.count()).select_from(ClubTransferProfile)) == 2
+    assert db.scalar(select(func.count()).select_from(ClubTransferRelationship)) == 1
+
+
+def test_learning_update_keeps_other_pipeline_profile_keys(
+    db: Session, save: FmSave
+) -> None:
+    """逐笔事件学习回写画像时，不能清空条款学习/账本双向画像写入的键。"""
+    import json
+
+    from app.models import Club
+
+    TransferIncrementalSyncEngine(db).apply(
+        save.id, _extraction(_record()), game_date=date(2026, 7, 2), schema=36
+    )
+    db.commit()
+    buyer = db.scalar(select(Club).where(Club.name == "Buyer FC"))
+    db.add(
+        ClubTransferProfile(
+            fm_save_id=save.id,
+            club_id=buyer.id,
+            priority="global",
+            sample_size=5,
+            stats_json=json.dumps(
+                {"ledger_bidirectional": {"sample_size": 5}, "clause_learning": {"transactions": 5}}
+            ),
+        )
+    )
+    db.commit()
+
+    transfer_learning.process_incremental(db, save.id)
+
+    profile = db.scalar(
+        select(ClubTransferProfile).where(
+            ClubTransferProfile.fm_save_id == save.id,
+            ClubTransferProfile.club_id == buyer.id,
+        )
+    )
+    stats = json.loads(profile.stats_json)
+    assert stats["ledger_bidirectional"]["sample_size"] == 5
+    assert stats["clause_learning"]["transactions"] == 5
+    assert stats["buying"]["completed"] == 1
+
+
+def test_ledger_same_uid_across_saves_is_isolated(db: Session, save: FmSave) -> None:
+    """同一 player_uid 出现在不同存档时是不同身份，学习和画像不串库。"""
+    other = FmSave(
+        user_id=save.user_id,
+        name="另一个存档",
+        game_version="FM27",
+        game_build="test",
+        is_active=True,
+    )
+    db.add(other)
+    db.commit()
+
+    first, _ = TransferLedgerRepository(db).upsert_record(
+        save.id, _record(), game_date=date(2026, 7, 2), schema=36
+    )
+    second, _ = TransferLedgerRepository(db).upsert_record(
+        other.id, _record(source_record_id="tm-other-1"), game_date=date(2026, 7, 2), schema=36
+    )
+    db.commit()
+
+    assert first.player_instance_id != second.player_instance_id
+    instance_a = db.get(PlayerInstance, first.player_instance_id)
+    instance_b = db.get(PlayerInstance, second.player_instance_id)
+    assert instance_a.fm_save_id == save.id
+    assert instance_b.fm_save_id == other.id
+    assert db.scalar(select(func.count()).select_from(PlayerInstance)) == 2
+
+    result = transfer_learning.process_incremental(db, other.id)
+    assert result["events_created"] == 1
+    assert db.scalar(select(func.count()).select_from(TransferLearningEvent)) == 1
+    cross = db.scalars(
+        select(TransferLearningEvent).where(TransferLearningEvent.fm_save_id == save.id)
+    ).all()
+    assert cross == []
 
 
 def test_same_scope_same_name_reuses_save(db: Session) -> None:

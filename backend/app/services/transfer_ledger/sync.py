@@ -92,6 +92,8 @@ class TransferIncrementalSyncEngine:
         game_date: date | None,
         schema: int | None,
     ) -> dict[str, int]:
+        self.repository.identity_linked_count = 0
+        self.repository.identity_created_count = 0
         existing = self.repository._existing_source_ids(
             fm_save_id, (record.source_record_id for record in result.records)
         )
@@ -145,6 +147,8 @@ class TransferIncrementalSyncEngine:
             "clauses": clauses,
             "installments": installments,
             "identity_collisions": identity_collisions,
+            "identity_linked": self.repository.identity_linked_count,
+            "identity_created": self.repository.identity_created_count,
         }
 
 
@@ -280,6 +284,18 @@ class PassiveTransferSyncSupervisor:
         verified = coverage.get("transfers", {}).get("verified", 0)
         if verified:
             outcome.learning = TransferClauseLearningEngine(self.db, save.id).run()
+        # 账本交易已经关联真实 PlayerInstance 时，立即驱动既有 AI 学习引擎：
+        # 生成学习事件、更新买卖双方画像与俱乐部关系。学习失败不能回滚已入库的事实。
+        if outcome.counts.get("identity_linked"):
+            try:
+                from .. import transfer_learning
+
+                outcome.learning = {
+                    **(outcome.learning or {}),
+                    "transfer_events": transfer_learning.process_incremental(self.db, save.id),
+                }
+            except Exception as exc:  # noqa: BLE001 - 学习失败只记录，不阻断账本同步
+                outcome.notes.append(f"AI 学习未完成：{type(exc).__name__}: {exc}")
         outcome.currency = self._sync_currency(save.id)
         self.incremental.repository.record_run(
             save.id,

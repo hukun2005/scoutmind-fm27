@@ -69,10 +69,34 @@
   防止转会/条款/学习数据跨存档污染。
 - 新增测试：`tests/test_v455_global_integrity.py`（状态更新、币种保留、碰撞拆分、同名隔离）。
 
+## 四之三、任务三补充（逐笔 AI 学习闭环）
+
+- 账本入库按 `fm_save_id + player_uid` 幂等注册 `Player` / `PlayerInstance`，
+  只写游戏原始 UID 与姓名，不推测生日/属性；同名不同 UID 不合并。
+- `transfer_history.player_instance_id` 自动关联；账本同步后自动调用
+  `transfer_learning.process_incremental`，生成逐笔学习事件、买卖双方画像和俱乐部关系。
+- 未知币种不进入金额学习：事件金额保持空值，原始金额保留在 `evidence.fee_raw`。
+- 逐笔学习回写画像时保留条款学习与账本双向画像写入的键，避免互相覆盖。
+- 修复身份登记触发 flush 导致 `Transfer.currency` 误用模型默认值 `EUR` 的问题；
+  真实存档复验 11,779 条记录全部保持 `UNKNOWN`。
+
+真实存档复验（同一临时数据库脚本，重新建库执行）：
+
+| 指标 | 真实值 |
+| --- | --- |
+| 首次同步（含身份登记 + 逐笔学习） | 58.2 秒 |
+| 重复同步（文件未变） | 0.0 秒，`UNCHANGED` |
+| 账本交易关联球员身份 | 10,732 笔 |
+| 新建球员身份 | 10,705 个 |
+| 逐笔学习事件 | 10,659（`CONFIRMED`，全部 `learning_eligible`） |
+| 跳过事件 | 1,120 |
+| 俱乐部关系 | 2,381（样本 ≥3 的 17 条） |
+| 含金额的学习事件 | 0（币种 `UNKNOWN`） |
+
 ## 五、尚未完成 / 限制
 
 见 [GAPS_AND_LIMITATIONS.md](./GAPS_AND_LIMITATIONS.md)。核心限制：
 
 1. FM27 存档不声明币种，自动识别只能 UNKNOWN；需要用户在设置中显式声明后，金额才会换算。
 2. 条款触发与实际支付结果不在存档中，只能报告 `NOT_AVAILABLE`。
-3. 逐笔 AI 学习事件依赖 `PlayerInstance`；仅同步账本时，双向画像来自真实账本，但 event 级统计为空。
+3. 球员身份只有 UID + 姓名，没有生日/属性；不做跨存档或同名合并。
