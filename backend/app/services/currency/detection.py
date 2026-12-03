@@ -313,6 +313,19 @@ def detect_save_currency(
         profile.evidence_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
         profile.detected_at = utcnow()
         db.flush()
+        save = db.get(FmSave, save_id)
+        if save is not None:
+            try:
+                from . import engine
+
+                payload["display_sync"] = engine.sync_display_currency_from_save(
+                    db, user_id=save.user_id, currency=decision["currency"]
+                )
+            except Exception as exc:  # noqa: BLE001 - 展示同步失败不回滚识别结果
+                payload["display_sync"] = {
+                    "applied": False,
+                    "reason": f"{type(exc).__name__}: {exc}",
+                }
     return payload
 
 

@@ -460,6 +460,7 @@ def get_display_preference(db: Session, user_id: int) -> CurrencyDisplayPreferen
         row = CurrencyDisplayPreference(
             user_id=user_id,
             display_currency=BASE_CURRENCY,
+            source="default",
             show_original=True,
             show_rate_source=True,
         )
@@ -481,12 +482,54 @@ def set_display_preference(
         raise ValueError(f"不支持的显示币种 {display_currency!r}")
     row = get_display_preference(db, user_id)
     row.display_currency = code
+    row.source = "user"
     if show_original is not None:
         row.show_original = bool(show_original)
     if show_rate_source is not None:
         row.show_rate_source = bool(show_rate_source)
     db.flush()
     return row
+
+
+def sync_display_currency_from_save(
+    db: Session, *, user_id: int, currency: str | None
+) -> dict[str, Any]:
+    """把识别到的存档币种同步为全局显示币种（不修改任何原始金额）。
+
+    用户显式选择过显示币种（``source=user``）时不得覆盖，只记录当前状态；
+    自动同步写入 ``source=save_detection``，便于审计与撤销。
+    """
+    if not currency:
+        return {"applied": False, "reason": "存档币种未知：保持当前显示币种"}
+    code = normalize_currency(currency)
+    if code not in SUPPORTED_CURRENCIES:
+        return {"applied": False, "reason": f"不支持的币种 {currency!r}：保持当前显示币种"}
+    row = get_display_preference(db, user_id)
+    if row.source == "user" and row.display_currency != code:
+        return {
+            "applied": False,
+            "display_currency": row.display_currency,
+            "source": row.source,
+            "reason": "用户已显式选择显示币种，自动同步不覆盖人工选择",
+        }
+    if row.display_currency == code:
+        return {
+            "applied": False,
+            "display_currency": row.display_currency,
+            "source": row.source,
+            "reason": "显示币种已是存档币种",
+        }
+    previous = row.display_currency
+    row.display_currency = code
+    row.source = "save_detection"
+    db.flush()
+    return {
+        "applied": True,
+        "previous_display_currency": previous,
+        "display_currency": code,
+        "source": "save_detection",
+        "note": "只更新全局展示设置；原始金额、币种与历史汇率均未修改。",
+    }
 
 
 def rates_summary(db: Session, base: str = BASE_CURRENCY) -> dict[str, Any]:
@@ -544,5 +587,6 @@ __all__ = [
     "set_display_preference",
     "snapshot_on_or_before",
     "supported_catalog",
+    "sync_display_currency_from_save",
     "upsert_snapshot",
 ]

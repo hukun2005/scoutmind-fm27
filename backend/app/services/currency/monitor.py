@@ -174,12 +174,28 @@ class CurrencyPreferenceMonitor:
         )
         profile.detected_at = utcnow()
         db.flush()
+        display_sync = self._sync_display_currency(db, save, resolution.iso)
         return {
             **result,
             "applied": True,
             "currency": resolution.iso,
+            "display_sync": display_sync,
             "note": "自动识别只解释币种，不修改任何原始金额或历史汇率。",
         }
+
+    @staticmethod
+    def _sync_display_currency(
+        db: Session, save: FmSave, currency: str | None
+    ) -> dict[str, Any]:
+        """把存档币种同步到全局显示币种；失败只记录，不影响存档识别。"""
+        try:
+            from . import engine
+
+            return engine.sync_display_currency_from_save(
+                db, user_id=save.user_id, currency=currency
+            )
+        except Exception as exc:  # noqa: BLE001 - 展示同步失败不能回滚存档识别
+            return {"applied": False, "reason": f"{type(exc).__name__}: {exc}"}
 
     @staticmethod
     def _scope_match(last_saved_game: str | None, save: FmSave) -> bool:

@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import Transfer, TransferClause
+from ..models import Transfer, TransferClause, TransferLearningEvent
 from .transfer_ledger.constants import (
     TRANSFER_FREE,
     TRANSFER_FREE_UNVERIFIED,
@@ -57,43 +57,128 @@ def declared_transfer_rows(save_path: str | None) -> int | None:
         return None
 
 
+def source_layer_audit(save_path: str | None) -> dict[str, Any] | None:
+    """只读重新解析存档，返回逐层行处理统计；失败返回 ``None``，不猜测。"""
+    if not save_path:
+        return None
+    try:
+        from .transfer_ledger.extractor import extract_from_save
+
+        result = extract_from_save(save_path)
+    except Exception:  # noqa: BLE001 - 审计失败不能伪造覆盖率
+        return None
+    return {
+        "save_declared_rows": result.rows_total,
+        "rows_boundary_parsed": result.parsed_rows,
+        "empty_slots": result.empty_slots,
+        "rows_not_walked": max(
+            0, result.rows_total - result.parsed_rows - result.empty_slots
+        ),
+        "non_transfer_rows": result.non_transfer_rows,
+        "unreadable_transfer_rows": result.unreadable_transfer_rows,
+        "kind_counts": {str(k): v for k, v in result.kind_counts.items()},
+        "skipped_by_status": {str(k): v for k, v in result.skipped_by_status.items()},
+        "records_extracted": len(result.records),
+        "duplicate_source_ids": result.duplicate_source_ids,
+        "missing_player_uid": result.missing_player_uid,
+        "missing_buyer_uid": result.missing_buyer_uid,
+        "missing_seller_uid": result.missing_seller_uid,
+        "learning_eligible_records": result.learning_eligible_records,
+        "gate_state": result.gate_state,
+        "gate_reason": result.gate_reason,
+        "warnings": list(result.warnings),
+    }
+
+
 def audit_ledger(
-    db: Session, save_id: int, *, save_path: str | None = None
+    db: Session,
+    save_id: int,
+    *,
+    save_path: str | None = None,
+    include_source_layers: bool = False,
 ) -> dict[str, Any]:
-    rows = list(
-        db.scalars(
-            select(Transfer)
+    total = int(
+        db.scalar(
+            select(func.count())
+            .select_from(Transfer)
             .where(Transfer.fm_save_id == save_id)
-            .order_by(Transfer.id.asc())
         )
+        or 0
     )
-    total = len(rows)
-    status_counts = Counter(str(row.status or "unknown").lower() for row in rows)
-    type_counts = Counter(str(row.transfer_type or "unknown").lower() for row in rows)
+    status_counts = Counter(
+        {
+            str(status or "unknown").lower(): int(count)
+            for status, count in db.execute(
+                select(Transfer.status, func.count(Transfer.id))
+                .where(Transfer.fm_save_id == save_id)
+                .group_by(Transfer.status)
+            ).all()
+        }
+    )
+    type_counts = Counter(
+        {
+            str(kind or "unknown").lower(): int(count)
+            for kind, count in db.execute(
+                select(Transfer.transfer_type, func.count(Transfer.id))
+                .where(Transfer.fm_save_id == save_id)
+                .group_by(Transfer.transfer_type)
+            ).all()
+        }
+    )
     verification_counts = Counter(
-        str(row.verification_status or "UNKNOWN") for row in rows
+        {
+            str(level or "UNKNOWN"): int(count)
+            for level, count in db.execute(
+                select(Transfer.verification_status, func.count(Transfer.id))
+                .where(Transfer.fm_save_id == save_id)
+                .group_by(Transfer.verification_status)
+            ).all()
+        }
     )
-    terms_counts = Counter(str(row.terms_status or "UNKNOWN") for row in rows)
+    terms_counts = Counter(
+        {
+            str(state or "UNKNOWN"): int(count)
+            for state, count in db.execute(
+                select(Transfer.terms_status, func.count(Transfer.id))
+                .where(Transfer.fm_save_id == save_id)
+                .group_by(Transfer.terms_status)
+            ).all()
+        }
+    )
 
-    completed = sum(
-        1 for row in rows if str(row.status or "").lower() not in PENDING_STATUSES
+    pending = sum(
+        count
+        for status, count in status_counts.items()
+        if status in PENDING_STATUSES
     )
-    pending = total - completed
+    completed = total - pending
 
-    missing_player_uid = sum(1 for row in rows if not (row.player_uid or "").strip())
-    missing_buyer = sum(
-        1
-        for row in rows
-        if not (row.to_club_uid or "").strip() and not (row.to_club_name or "").strip()
+    def _count(condition) -> int:
+        return int(
+            db.scalar(
+                select(func.count())
+                .select_from(Transfer)
+                .where(Transfer.fm_save_id == save_id, condition)
+            )
+            or 0
+        )
+
+    missing_player_uid = _count(
+        (Transfer.player_uid.is_(None)) | (func.trim(Transfer.player_uid) == "")
     )
-    missing_seller = sum(
-        1
-        for row in rows
-        if not (row.from_club_uid or "").strip()
-        and not (row.from_club_name or "").strip()
+    missing_buyer = _count(
+        ((Transfer.to_club_uid.is_(None)) | (func.trim(Transfer.to_club_uid) == ""))
+        & ((Transfer.to_club_name.is_(None)) | (func.trim(Transfer.to_club_name) == ""))
     )
-    missing_date = sum(1 for row in rows if row.transfer_date is None)
-    missing_source_id = sum(1 for row in rows if not (row.source_record_id or "").strip())
+    missing_seller = _count(
+        ((Transfer.from_club_uid.is_(None)) | (func.trim(Transfer.from_club_uid) == ""))
+        & ((Transfer.from_club_name.is_(None)) | (func.trim(Transfer.from_club_name) == ""))
+    )
+    missing_date = _count(Transfer.transfer_date.is_(None))
+    missing_source_id = _count(
+        (Transfer.source_record_id.is_(None))
+        | (func.trim(Transfer.source_record_id) == "")
+    )
 
     duplicate_groups = list(
         db.execute(
@@ -104,20 +189,54 @@ def audit_ledger(
         ).all()
     )
 
-    clause_rows = list(
-        db.scalars(select(TransferClause).where(TransferClause.fm_save_id == save_id))
+    clause_types = Counter(
+        {
+            str(kind): int(count)
+            for kind, count in db.execute(
+                select(TransferClause.clause_type, func.count(TransferClause.id))
+                .where(TransferClause.fm_save_id == save_id)
+                .group_by(TransferClause.clause_type)
+            ).all()
+        }
     )
-    clause_types = Counter(str(item.clause_type) for item in clause_rows)
     clause_verification = Counter(
-        str(item.verification_status or "UNKNOWN") for item in clause_rows
+        {
+            str(level or "UNKNOWN"): int(count)
+            for level, count in db.execute(
+                select(TransferClause.verification_status, func.count(TransferClause.id))
+                .where(TransferClause.fm_save_id == save_id)
+                .group_by(TransferClause.verification_status)
+            ).all()
+        }
     )
+    clause_total = sum(clause_types.values())
 
     declared = declared_transfer_rows(save_path)
     read_ratio = None
     if declared:
         read_ratio = round(min(1.0, total / declared), 4)
 
-    parse_failures = sum(1 for row in rows if str(row.terms_status) == "PARTIAL")
+    learning_total = int(
+        db.scalar(
+            select(func.count())
+            .select_from(TransferLearningEvent)
+            .where(TransferLearningEvent.fm_save_id == save_id)
+        )
+        or 0
+    )
+    learning_eligible = int(
+        db.scalar(
+            select(func.count())
+            .select_from(TransferLearningEvent)
+            .where(
+                TransferLearningEvent.fm_save_id == save_id,
+                TransferLearningEvent.learning_eligible.is_(True),
+            )
+        )
+        or 0
+    )
+
+    parse_failures = terms_counts.get("PARTIAL", 0)
     free_confirmed = type_counts.get(TRANSFER_FREE.lower(), 0)
     free_unverified = type_counts.get(TRANSFER_FREE_UNVERIFIED.lower(), 0)
     loans = type_counts.get(TRANSFER_LOAN.lower(), 0)
@@ -148,6 +267,11 @@ def audit_ledger(
             ],
         },
         "unknown_transfer_types": type_counts.get("unknown", 0),
+        "learning": {
+            "events_total": learning_total,
+            "learning_eligible": learning_eligible,
+            "note": "学习事件按 event_key 幂等；未验证/待生效交易不计入 learning_eligible。",
+        },
         "classification": {
             "free_confirmed": free_confirmed,
             "free_unverified": free_unverified,
@@ -158,7 +282,7 @@ def audit_ledger(
         "terms": {
             "by_status": dict(terms_counts),
             "parse_failures": parse_failures,
-            "clauses_total": len(clause_rows),
+            "clauses_total": clause_total,
             "clause_types": dict(clause_types),
             "clause_verification": dict(clause_verification),
             "no_evidence_types": {
@@ -171,6 +295,11 @@ def audit_ledger(
             "missing_is_not_zero": True,
             "clause_absence_not_zero": True,
         },
+        "source_layers": (
+            source_layer_audit(save_path)
+            if include_source_layers and save_path
+            else None
+        ),
         "note": (
             "覆盖率分母来自存档 transfer_man 段头声明；缺失统计只说明字段为空，"
             "不代表现实中不存在。买断/工资承担等条款在数据源中没有证据时标记 NO_EVIDENCE。"

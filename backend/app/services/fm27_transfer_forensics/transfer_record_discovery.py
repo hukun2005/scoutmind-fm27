@@ -145,6 +145,10 @@ class RowWalk:
     bytes_total: int
     rows: list[RawTransferRow] = field(default_factory=list)
     empty_slots: int = 0
+    #: 行边界可解析、但类型不是永久转会/租借（不进入账本）。
+    non_transfer_rows: int = 0
+    #: 行边界可解析、类型是转会但字段布局不可读（不猜测）。
+    unreadable_transfer_rows: int = 0
     error: str | None = None
 
     @property
@@ -379,6 +383,10 @@ def walk_transfer_rows(data: bytes) -> RowWalk:
             walk.error = f"第 {ordinal} 行边界解析失败：{type(exc).__name__}: {exc}"
             break
         fields_available = kind in (2, 3) and data.startswith(ROW_TAG, cursor + 1)
+        if kind not in (2, 3):
+            walk.non_transfer_rows += 1
+        elif not fields_available:
+            walk.unreadable_transfer_rows += 1
         person = buyer = seller = registration = fee = None
         status_code = None
         submitted_on = transfer_date = None
