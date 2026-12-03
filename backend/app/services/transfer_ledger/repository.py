@@ -221,7 +221,7 @@ class TransferLedgerRepository:
             if record.fee_raw is not None and record.fee_raw > 0:
                 transfer.base_fee = float(record.fee_raw)
                 transfer.fee_raw = str(record.fee_raw)
-            elif record.transfer_type == "FREE":
+            elif record.transfer_type in ("FREE", "FREE_UNVERIFIED"):
                 transfer.base_fee = 0.0
                 transfer.fee_raw = "0"
             else:

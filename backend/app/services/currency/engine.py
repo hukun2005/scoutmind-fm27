@@ -317,6 +317,8 @@ def record_normalization(
     on_date: date | None = None,
     trust: str = TRUST_UNVERIFIED,
     evidence: dict[str, Any] | None = None,
+    flush: bool = True,
+    existing: dict[tuple[str, int, str], CurrencyConversion] | None = None,
 ) -> CurrencyConversion:
     """把一次 AI 金额归一化写入可追溯表（幂等）。
 
@@ -324,14 +326,19 @@ def record_normalization(
     """
     conversion = convert(amount, currency, target_currency, db=db, on_date=on_date)
     target = normalize_currency(target_currency) or BASE_CURRENCY
-    row = db.scalar(
-        select(CurrencyConversion).where(
-            CurrencyConversion.fm_save_id == save_id,
-            CurrencyConversion.scope_type == scope_type,
-            CurrencyConversion.scope_id == scope_id,
-            CurrencyConversion.target_currency == target,
+    key = (scope_type, int(scope_id), target)
+    if existing is not None:
+        # 批量场景：调用方预先加载该存档的归一化记录，避免每行一次 SELECT。
+        row = existing.get(key)
+    else:
+        row = db.scalar(
+            select(CurrencyConversion).where(
+                CurrencyConversion.fm_save_id == save_id,
+                CurrencyConversion.scope_type == scope_type,
+                CurrencyConversion.scope_id == scope_id,
+                CurrencyConversion.target_currency == target,
+            )
         )
-    )
     payload = json.dumps(
         {
             **(evidence or {}),
@@ -349,6 +356,8 @@ def record_normalization(
             target_currency=target,
         )
         db.add(row)
+        if existing is not None:
+            existing[key] = row
     row.original_amount = conversion.original_amount
     row.original_currency = conversion.original_currency
     row.converted_amount = conversion.converted_amount
@@ -360,7 +369,9 @@ def record_normalization(
     row.trust = trust
     row.converted_at = utcnow()
     row.evidence_json = payload
-    db.flush()
+    # 批量导入时可关闭逐条 flush，由调用方按批提交，避免 O(n) 次往返。
+    if flush:
+        db.flush()
     return row
 
 

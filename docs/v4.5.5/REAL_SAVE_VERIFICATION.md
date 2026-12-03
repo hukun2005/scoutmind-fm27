@@ -53,18 +53,37 @@
 
 | 指标 | 真实值 |
 | --- | --- |
-| 首次同步 | 35.64 秒 |
+| 首次同步 | 34.34 秒 |
 | 重复同步 | 0.0 秒，`UNCHANGED` |
-| 落库类型（全部小写） | free 8,915 / loan 788 / permanent 2,076 |
+| 落库类型（全部小写） | free_unverified 8,915 / loan 788 / permanent 2,076 |
 | 学习事件 | `LOAN_COMPLETED` 788、`TRANSFER_COMPLETED` 9,871 |
-| 事件交易类型 | free 8,119 / loan 788 / permanent 1,752 |
+| 事件交易类型 | unknown 8,119 / loan 788 / permanent 1,752 |
 | 价格统计样本 | 1,203 笔（费用非空的正式转会） |
-| 价格统计排除 | free 8,849 / loan 788 / pending 73（66 条 FREE 属于待生效，计入 pending） |
+| 价格统计排除 | free_unverified 8,849 / loan 788 / pending 73（66 条未确认自由转会属于待生效，计入 pending） |
 | 金额归一化 | 11,706 条交易、3 页；`unresolved_currency` 12,722，实际换算 0 条 |
-| 归一化耗时 | 0.31 秒（币种全为 UNKNOWN，不做任何猜测换算） |
+| 归一化耗时 | 0.3 秒（币种全为 UNKNOWN，不做任何猜测换算） |
 
-结论：FREE/LOAN 已不再被当作正式转会计入价格统计；788 条租借生成 `LOAN_COMPLETED`
-而不是永久转会事件；分页归一化覆盖全部已完成交易，且未知币种没有产生任何数字。
+结论：无卖方且费用为 0 的 8,915 条交易已按任务书 4.4 降级为 `free_unverified`，
+不再被当作“已确认自由转会”，也不会作为 `free` 样本进入学习或价格统计；
+788 条租借生成 `LOAN_COMPLETED`；分页归一化覆盖全部已完成交易。
+
+## FM27 游戏内货币偏好（真实读取）
+
+真实读取本机偏好文件（只读）：
+
+| 项目 | 真实值 |
+| --- | --- |
+| 目录 | `%LOCALAPPDATA%\Sports Interactive\Football Manager 27\Preferences\version 6` |
+| `selected_currency.xml` | `7` |
+| `currency.xml` | `0` |
+| `negative_currency_format.xml` | `0` |
+| 文件指纹 | `curpref:v1:e31f775578b013d5276d0e354fea01f2` |
+| 索引 → ISO 映射 | `UNRESOLVED`（无可验证对照表，禁止猜测） |
+| `detected_iso` | `null` |
+
+已确认：该文件是真实、可被动读取、可检测变化的货币设置来源；但整数索引属于
+游戏数据库内部编号，缺少经过验证的对照表，因此本轮**没有**把索引猜成任何币种。
+已交付读取器、指纹变化检测与 API，并明确返回 `UNRESOLVED`。
 
 ## 可复现命令
 

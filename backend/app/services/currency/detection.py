@@ -35,6 +35,7 @@ from ...models import (
     TransferClause,
 )
 from ...utils import iso, utcnow
+from . import fm_preferences
 from .constants import (
     SAVE_CURRENCY_CONFIRMED,
     SAVE_CURRENCY_CONFLICT,
@@ -172,6 +173,8 @@ def collect_evidence(db: Session, save_id: int) -> dict[str, Any]:
         "original_currencies": dict(original_currencies),
         "budget_currencies": dict(budget_currencies),
         "clause_currencies": dict(clause_currencies),
+        # 游戏内货币偏好（只读）：当前映射未校准，仅作线索与变化检测，不参与投票。
+        "fm27_preferences": fm_preferences.read_currency_preference().to_dict(),
     }
 
 
@@ -195,11 +198,28 @@ def decide(evidence: dict[str, Any]) -> dict[str, Any]:
             strong_votes[code] = weighted
 
     if not strong_votes or strong <= 0:
+        # 游戏内货币偏好只有在索引→ISO 映射被真实校准后才可作为识别依据。
+        pref = evidence.get("fm27_preferences") or {}
+        pref_iso = normalize_currency(pref.get("detected_iso"))
+        if pref_iso in SUPPORTED_CURRENCIES:
+            return {
+                "currency": pref_iso,
+                "status": SAVE_CURRENCY_DETECTED,
+                "confidence": 0.9,
+                "reason": "来源：FM27 游戏内货币偏好（已校准映射）",
+                "shares": {pref_iso: 1.0},
+                "symbol_evidence_only": False,
+            }
         reason = (
             "只有货币符号证据，符号不能作为唯一识别依据"
             if evidence.get("raw_only_votes")
             else "存档中没有可用的币种字段"
         )
+        if pref.get("available") and pref.get("mapping_status") == "UNRESOLVED":
+            reason = (
+                "已读取游戏内货币偏好索引，但索引→ISO 映射未校准；"
+                "未知保持 UNKNOWN，不猜测币种"
+            )
         return {
             "currency": None,
             "status": SAVE_CURRENCY_UNKNOWN,

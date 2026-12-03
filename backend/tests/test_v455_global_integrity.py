@@ -362,7 +362,7 @@ def test_ledger_persists_canonical_lowercase_transfer_type(
         save.id,
         _record(
             source_record_id="tm-free-1",
-            transfer_type="FREE",
+            transfer_type="FREE_UNVERIFIED",
             seller_team_id=0xFFFFFFFF,
             seller_club_uid=None,
             seller_club_name=None,
@@ -385,7 +385,7 @@ def test_ledger_persists_canonical_lowercase_transfer_type(
     )
     db.commit()
 
-    assert free.transfer_type == "free"
+    assert free.transfer_type == "free_unverified"
     assert free.base_fee == 0.0
     assert loan.transfer_type == "loan"
 
@@ -425,6 +425,18 @@ def test_legacy_uppercase_types_stay_out_of_price_stats(
             ),
             Transfer(
                 fm_save_id=save.id,
+                source_record_id="legacy-free-unverified",
+                player_name="Legacy Free Unverified",
+                transfer_type="FREE_UNVERIFIED",
+                status="completed",
+                transfer_date=date(2026, 6, 1),
+                source="fm27_transfer_man",
+                currency="EUR",
+                base_fee=0.0,
+                effective_fee=0.0,
+            ),
+            Transfer(
+                fm_save_id=save.id,
                 source_record_id="legacy-permanent",
                 player_name="Legacy Permanent",
                 transfer_type="PERMANENT",
@@ -440,12 +452,17 @@ def test_legacy_uppercase_types_stay_out_of_price_stats(
     db.commit()
 
     assert category_of(Transfer(status="completed", transfer_type="FREE")) == "free"
+    assert (
+        category_of(Transfer(status="completed", transfer_type="FREE_UNVERIFIED"))
+        == "free_unverified"
+    )
     assert category_of(Transfer(status="completed", transfer_type="LOAN")) == "loan"
 
     stats = transfer_price_stats(db, save.id, TransferFilter())
     assert stats["sample_size"] == 1
     assert stats["median"] == 10_000_000.0
     assert stats["excluded"]["by_category"].get("free") == 1
+    assert stats["excluded"]["by_category"].get("free_unverified") == 1
     assert stats["excluded"]["by_category"].get("loan") == 1
 
 
@@ -472,4 +489,33 @@ def test_loan_ledger_record_learns_as_loan_event(db: Session, save: FmSave) -> N
     assert event is not None
     assert event.event_type == "LOAN_COMPLETED"
     assert event.transaction_type == "loan"
+
+
+def test_unverified_free_is_not_learned_as_free(db: Session, save: FmSave) -> None:
+    """任务书 4.4：未确认自由转会不能作为 free 样本进入学习。"""
+    TransferIncrementalSyncEngine(db).apply(
+        save.id,
+        _extraction(
+            _record(
+                source_record_id="tm-free-2",
+                transfer_type="FREE_UNVERIFIED",
+                seller_team_id=0xFFFFFFFF,
+                seller_club_uid=None,
+                seller_club_name=None,
+                seller_nation_id=None,
+                fee_raw=0,
+            )
+        ),
+        game_date=date(2026, 7, 2),
+        schema=36,
+    )
+    db.commit()
+
+    transfer_learning.process_incremental(db, save.id)
+
+    event = db.scalar(select(TransferLearningEvent))
+    assert event is not None
+    assert event.transaction_type == "unknown"
+    assert event.verification_status == "PARTIALLY_VERIFIED"
+
 

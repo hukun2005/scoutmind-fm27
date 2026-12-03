@@ -8,6 +8,7 @@ export type TransferType =
   | 'permanent'
   | 'loan'
   | 'free'
+  | 'free_unverified'
   | 'end_of_contract'
   | 'clause_release'
   | 'swap'

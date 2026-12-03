@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import CurrencyConversion, Transfer, TransferClause
@@ -184,6 +184,21 @@ def normalize_save_amounts(
     batches = 0
     batch_size = max(1, int(limit))
     offset = 0
+    # 批量导入：关闭逐条 autoflush，按页 flush 一次，避免 O(n) 次数据库往返。
+    previous_autoflush = db.autoflush
+    db.autoflush = False
+    # 预加载该存档已有的归一化记录，避免逐行 SELECT（大存档 O(n²) 的主要来源）。
+    existing: dict[tuple[str, int, str], CurrencyConversion] = {}
+    for row in db.scalars(
+        select(CurrencyConversion).where(
+            CurrencyConversion.fm_save_id == save_id,
+            or_(
+                CurrencyConversion.scope_type.like("transfer.%"),
+                CurrencyConversion.scope_type == "clause",
+            ),
+        )
+    ):
+        existing[(row.scope_type, int(row.scope_id), row.target_currency)] = row
     while True:
         batch = list_transfers(
             db, save_id, include_pending=False, limit=batch_size, offset=offset
@@ -228,12 +243,15 @@ def normalize_save_amounts(
                         "source_record_id": row.source_record_id,
                         "currency_source": currency_source,
                     },
+                    flush=False,
+                    existing=existing,
                 )
                 created += 1
                 if conversion.converted_amount is not None:
                     converted += 1
                 else:
                     unavailable += 1
+        db.flush()
         if len(batch) < batch_size:
             break
         offset += batch_size
@@ -272,6 +290,8 @@ def normalize_save_amounts(
                 "clause_type": clause.clause_type,
                 "currency_source": currency_source,
             },
+            flush=False,
+            existing=existing,
         )
         created += 1
         if conversion.converted_amount is not None:
@@ -279,6 +299,7 @@ def normalize_save_amounts(
         else:
             unavailable += 1
     db.flush()
+    db.autoflush = previous_autoflush
     return {
         "save_id": save_id,
         "target_currency": target_currency,

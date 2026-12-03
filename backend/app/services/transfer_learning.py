@@ -517,14 +517,24 @@ def _transfer_event(
         if transfer_type == "loan":
             event_type = "LOAN_COMPLETED"
             transaction_type = "loan"
+            verification = "CONFIRMED"
+            eligible = True
         elif transfer_type == "free":
             event_type = "TRANSFER_COMPLETED"
             transaction_type = "free"
+            verification = "CONFIRMED"
+            eligible = True
+        elif transfer_type == "free_unverified":
+            # 任务书 4.4：无明确自由转会证据时，不能作为 free 样本学习。
+            event_type = "TRANSFER_COMPLETED"
+            transaction_type = "unknown"
+            verification = "PARTIALLY_VERIFIED"
+            eligible = True
         else:
             event_type = "TRANSFER_COMPLETED"
             transaction_type = "permanent"
-        verification = "CONFIRMED"
-        eligible = True
+            verification = "CONFIRMED"
+            eligible = True
     elif row.status == "agreed":
         event_type = "TRANSFER_CONFIRMED"
         transaction_type = "loan" if transfer_type == "loan" else "permanent"

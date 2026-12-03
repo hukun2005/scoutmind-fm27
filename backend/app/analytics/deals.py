@@ -33,7 +33,16 @@ WAGE_PERIOD_FACTOR: dict[str, float] = {"week": 52.0, "month": 12.0, "year": 1.0
 DEFAULT_CONTRACT_YEARS = 5
 
 #: 不进入价格统计的 transfer_type（与 TRANSACTION_CATEGORIES.counts_in_stats 对应）
-NON_STAT_TYPES: tuple[str, ...] = ("loan", "loan_with_option", "free", "end_of_contract", "swap", "youth_promotion")
+NON_STAT_TYPES: tuple[str, ...] = (
+    "loan",
+    "loan_with_option",
+    "free",
+    "free_unverified",
+    "end_of_contract",
+    "swap",
+    "youth_promotion",
+    "unknown",
+)
 
 #: (transfer_type, status) -> accounting treatment. A category only enters price statistics when ``counts_in_stats``.
 TRANSACTION_CATEGORIES: dict[str, dict[str, object]] = {
@@ -127,6 +136,8 @@ def category_of(transfer: Transfer) -> str:
         return "loan"
     if transfer_type in {"free", "end_of_contract"}:
         return "free"
+    if transfer_type == "free_unverified":
+        return "free_unverified"
     if transfer_type == "clause_release":
         return "clause_release"
     if transfer_type == "swap":
