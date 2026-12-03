@@ -40,7 +40,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 1 小时连续运行 | NOT_RUN |
+| 1 小时连续运行 | PASS（57 轮，0 错误，峰值内存 550 MB，见 `BACKGROUND_STABILITY.md`） |
 | 4 小时连续运行 | NOT_RUN |
 | 8 小时连续运行 | NOT_RUN |
 | 游戏长时间打开期间自动识别 | 短时 PASS，长时 NOT_RUN |
@@ -48,18 +48,21 @@
 ## 六、安装与签名
 
 - 安装包若未使用代码签名证书，Windows SmartScreen 可能提示未知发布者；
-- 未在“全新 Windows 虚拟机”上做安装测试（当前为同机覆盖/隔离目录测试）；
-- 卸载默认保留 `%APPDATA%\ScoutMind` 用户数据。
+- 已在本机（Windows 11 x64）完成全新安装、两次冷启动、数据库初始化、
+  同版本覆盖与卸载；**V4.5.6→V4.5.7 安装器覆盖升级为 NOT_RUN**（缺旧安装器）；
+- 未在独立 Windows 虚拟机或 Windows 10 上测试；
+- Windows 重启后启动、后端异常注入启动：NOT_RUN；
+- 卸载默认保留用户数据（`deleteAppDataOnUninstall=false`）。
 
 ## 七、安全扫描
 
 | 项目 | 状态 |
 | --- | --- |
-| Python 依赖 CVE | NOT_RUN |
-| npm 依赖审计 | NOT_RUN |
-| .NET 依赖漏洞 | NOT_RUN |
+| Python 依赖 CVE | PASS（0 个已知漏洞） |
+| npm 依赖审计 | PASS（1 MEDIUM，ACCEPTED_RISK：echarts 5.x XSS） |
+| .NET 依赖漏洞 | PASS（0 个易受攻击包） |
 
-建议发布前按 `SECURITY_AUDIT.md` 中的命令补齐。
+详情见 `SECURITY_AUDIT.md`。
 
 ## 八、功能边界
 

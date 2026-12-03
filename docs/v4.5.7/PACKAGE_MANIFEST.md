@@ -1,18 +1,18 @@
 # V4.5.7 Windows 安装包清单
 
 - 产物：`release/ScoutMind-FM27-Setup-x64.exe`
-- 大小：189,460,247 字节（180.7 MB）
-- SHA-256：`2e3079d73655231ba467e3edbc4c484d79e345d0054bd7e5ac1acf942760014f`
-- 构建时间：2026-12-03
+- 大小：189,470,062 字节（180.7 MB）
+- SHA-256：`6287e3b6dedad54c448fcb0b1a99ccce72258615a378cec37e0a7b32d7d62068`
+- 构建时间：2026-12-04
 - 构建命令：
 
 ```powershell
-pwsh -NoProfile -File scripts/publish-windows.ps1
 pwsh -NoProfile -File scripts/build-installer.ps1 -SkipFrontend
 ```
 
 说明：`-SkipFrontend` 复用了本轮已通过的 `vue-tsc` + `vite build` 产物；
-未跳过后端 PyInstaller、未跳过 Reader 发布、未跳过 NSIS。
+未跳过后端 PyInstaller、未跳过 Reader 发布、未跳过 NSIS。本轮已重新构建后端，
+安装包含 V4.5.7 P0/P1 修复。
 
 ## 一、安装包内主要组件
 
@@ -31,8 +31,8 @@ pwsh -NoProfile -File scripts/build-installer.ps1 -SkipFrontend
 
 | 检查 | 结果 |
 | --- | --- |
-| 解包文件数 | 573 |
-| 解包大小 | 410.5 MB |
+| 解包文件数 | 575 |
+| 解包大小 | 410.6 MB |
 | 包含 `test_*.py` | 0 |
 | 包含 pytest 相关文件 | 0 |
 | 包含 `.db` 数据库 | 0 |

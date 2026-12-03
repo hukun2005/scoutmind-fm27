@@ -16,7 +16,7 @@ PREVIOUS_REVISION = "b1f4d7e82c90"
 # b4c5d6e7f8a9 (V4.4.0 市场学习)、c5d6e7f8a9b0 (V4.5.0 真实存档快照与合同事件)、
 # d6e7f8a9b0c1 (V4.5.1 身份绑定与转会还原)，``upgrade head`` 的落点随之前移；
 # 与 alembic 实际 head 的一致性由 ``test_v421_migration_head_sync.py`` 守卫。
-HEAD_REVISION = "e9d8c7b6a5f4"
+HEAD_REVISION = "a7c9e1f3b5d7"
 NEW_TABLES = {
     "transfer_learning_sessions",
     "transfer_learning_events",

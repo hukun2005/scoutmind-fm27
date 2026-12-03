@@ -107,6 +107,14 @@
 - `GET /api/v1/intelligence/ledger-coverage?include_source_layers=true`
   可只读重解析存档返回逐层统计（默认关闭，避免每次请求重解析）。
 - `ledger_coverage.audit_ledger` 改为 SQL 聚合，500,000 行不再一次性加载 ORM 对象。
+- **P0 安全修复：** 覆盖率接口不再接受客户端 `save_path`，只读取当前绑定存档；
+  路径校验见 `app/services/save_path_guard.py`。`/transfer-ledger/sync` 同样修复。
+- 统计互斥口径：段头行 = 非转会行 + 转会类型行；转会类型行 = 完成 + 取消 +
+  拒绝 + 未识别状态 + 待生效，且各类别不重叠；`source_record_id` 唯一约束
+  保证重复数为 0。每个数字都可由原始状态码/行类型复核。
+- **真实数据回归：** 修复后的 `GET /intelligence/ledger-coverage`（不带任何
+  `save_path`）在真实存档上返回 `declared=21,608`、`read=11,779`、
+  `ratio=0.5451`，与修复前口径一致，证明改用绑定路径后结果不变。
 
 ## 七、已知限制与下一步
 

@@ -1,68 +1,98 @@
 # V4.5.7 测试报告
 
+- 测试日期：2026-12-04
+- 环境：Windows 11 x64；Python 3.13.15；Node/npm；.NET 8
 - 分支：`feature/v4.5.7-release-hardening`
-- PR：#61
-- 测试日期：2026-12-03
+- 数据库：真实数据库副本（11,779 条）与临时测试数据库
 
-## 一、本机测试
+## 一、本地全量后端测试
 
-| 测试 | 命令 | 结果 |
-| --- | --- | --- |
-| 后端全量 pytest | `python -m pytest -q`（backend） | 3 个失败均为迁移 head 常量过期；修复后目标重跑 4 passed；最终以 CI Backend 全量结果为准（PASS） |
-| 新增发布收口测试 | `pytest tests/test_v457_release_hardening.py` | 5 passed |
-| 货币相关测试 | `pytest tests/test_v456_currency_calibration.py tests/test_v455_currency_preferences.py tests/test_v454_currency.py tests/test_v454_currency_api.py tests/test_v457_release_hardening.py` | 39 passed |
-| 覆盖率相关测试 | `pytest tests/test_v456_ledger_coverage.py tests/test_v457_release_hardening.py tests/test_data_coverage_report.py` | 通过 |
-| 前端类型检查 + 构建 | `npm run build` | PASS（vue-tsc + vite，9.73s） |
-| .NET 构建 | `dotnet build ScoutMind.sln -c Release` | PASS |
-| Reader/Agent 发布 | `scripts/publish-windows.ps1` | PASS（两个单文件 exe） |
-| 迁移往返 | `alembic upgrade head / downgrade -1 / upgrade head` | PASS |
-| 真实数据库副本升级 | `alembic upgrade head`（副本） | PASS，11,779 条无丢失 |
-| 真实存档只读解析 | `python scripts/fm27_local_check.py` | PASS |
-| 安装包构建 | `scripts/build-installer.ps1 -SkipFrontend` | PASS（未签名） |
-| 性能基准 | 临时数据库 1 万–50 万 | PASS（500k 不 OOM） |
-
-## 二、新增回归测试明细
-
-`backend/tests/test_v457_release_hardening.py`：
-
-1. `test_in_game_switch_syncs_global_display_currency`：7→0→7 全局同步；
-2. `test_user_display_choice_is_not_overridden`：用户显式选择不被覆盖；
-3. `test_currency_preference_is_isolated_between_saves`：多存档隔离；
-4. `test_coverage_layers_explain_unstored_rows`：逐层审计计数；
-5. `test_ledger_audit_reports_learning_events`：学习事件统计。
-
-## 三、CI（GitHub Actions）
-
-Workflow：CI（7 个 Job）
-
-| Job | 状态 |
+| 项目 | 结果 |
 | --- | --- |
-| Backend (pytest + migrations) | success |
-| Upload / isolation | success |
-| Frontend | success |
-| PostgreSQL migrations | success |
-| .NET | success |
-| Playwright | success |
-| Quality Gate | success |
+| 命令 | `python -m pytest -q` |
+| 通过 | 1,298 |
+| 跳过 | 4（环境相关） |
+| 失败 / 错误 | 0 |
+| 退出码 | 0 |
 
-运行链接：`https://github.com/hukun2005/scoutmind-fm27/actions/runs/47143408614`
-（代码 SHA `49e86ce`，7/7 success）
+首轮唯一失败为旧测试 `test_user_display_choice_is_not_overridden`，
+其断言与新规格（默认跟随 FM27，旧 `source=user` 不阻止同步）冲突；
+已改为“仅独立显示模式不覆盖”，并断言统一状态 `USER_DISPLAY_OVERRIDE`，
+随后全量重跑 0 失败。
 
-说明：本文件所属提交仅修改 `docs/`，不改变代码；PR head 因文档提交触发的
-新运行使用同一测试集，结果以 GitHub Actions 页面为准。
+## 二、本轮新增专项测试
 
-## 四、未执行的测试
-
-| 测试 | 状态 | 原因 |
+| 文件 | 数量 | 结果 |
 | --- | --- | --- |
-| 1/4/8 小时长时稳定性 | NOT_RUN | 会话未单独计时 |
-| 安装向导实际执行 | NOT_RUN | 避免改动当前系统与运行中的应用 |
-| 卸载/覆盖安装实测 | NOT_RUN | 未执行安装 |
-| 依赖 CVE 扫描 | NOT_RUN | 工具未安装 |
-| 真实游戏内租借月费复核 | NOT_RUN | 需要用户操作游戏 |
+| `backend/tests/test_v457_path_security.py` | 11 | PASS |
+| `backend/tests/test_v457_currency_mode.py` | 18 | PASS |
+| `backend/tests/test_v457_release_hardening.py` | 6 | PASS |
 
-## 五、结论
+覆盖：
 
-- 本机构建、真实数据、迁移、安装包构建均通过。
-- CI 7/7 Job success（运行 47143408614）。
-- 长时测试、实际安装、CVE 扫描仍未执行，已在已知限制与检查清单中标注。
+- 路径：合法/不存在/非绑定/目录外/`..` 穿越/符号链接/目录/不可读/
+  存档切换/跨用户/API 忽略客户端路径且不泄露服务器路径；
+- 货币：默认跟随、EUR↔GBP、独立模式、退出独立立即重读、未知索引、
+  构建不匹配、文件损坏/不可读保留最近有效值、游戏重启、多存档隔离、
+  应用重启恢复、后台同步中切换、原始金额不变、旧 `source=user` 被覆盖、
+  设置页自动取构建、模式切换 API。
+
+## 三、前端与构建
+
+| 项目 | 结果 |
+| --- | --- |
+| `vue-tsc --noEmit` + `vite build` | PASS（本轮重新构建） |
+| 后端 PyInstaller | PASS（本轮重新构建） |
+| LiveReader / Agent 发布 | PASS |
+| NSIS 安装包 | PASS（180.7 MB） |
+| 安装包 SHA-256 | `6287e3b6…d62068` |
+
+## 四、真实数据验证
+
+| 项目 | 结果 |
+| --- | --- |
+| 真实数据库副本迁移至 `a7c9e1f3b5d7` | PASS |
+| 账本条数 | 11,779（无丢失） |
+| 覆盖率接口（无客户端路径） | `declared=21,608`、`read=11,779`、`ratio=0.5451` |
+| 货币偏好接口 | `build=27.1.0+2505117`、`index=0`、`detected=GBP`、`FM27_DETECTED` |
+| 独立模式切换 | `USER_DISPLAY_OVERRIDE`，显示 EUR |
+| 切回跟随模式 | 立即重读，`FM27_DETECTED`，显示 GBP |
+
+## 五、依赖安全
+
+| 项目 | 结果 |
+| --- | --- |
+| `pip-audit` | 0 个已知漏洞 |
+| `dotnet list package --vulnerable` | 0 个易受攻击包 |
+| `npm audit --omit=dev` | critical 0 / high 0 / moderate 1 / low 0 |
+| npm 唯一问题 | `echarts <6.1.0` XSS，MEDIUM，ACCEPTED_RISK（仅渲染本地数值） |
+
+## 六、Windows 安装验收
+
+| 项目 | 结果 |
+| --- | --- |
+| 静默全新安装 | PASS |
+| 关键文件完整 | PASS |
+| 首次冷启动 + 健康检查 | PASS |
+| 数据库初始化 | PASS |
+| 第二次冷启动 | PASS |
+| 同版本覆盖安装 | PARTIALLY_VERIFIED |
+| 卸载且保留用户数据 | PASS |
+| V4.5.6→V4.5.7 安装器升级 | NOT_RUN（缺旧安装器） |
+
+## 七、稳定性与 CI
+
+| 项目 | 状态 |
+| --- | --- |
+| 1 小时后台稳定性 | 见 `BACKGROUND_STABILITY.md` |
+| 4 小时稳定性 | NOT_RUN |
+| 8 小时稳定性 | NOT_RUN |
+| GitHub Actions（7 Job） | 见 PR #61 最新 run |
+| Playwright（CI） | 见 CI |
+
+## 八、诚实声明
+
+- 已执行并通过的测试均有命令、退出码或结果文件；
+- 未执行项（4h/8h、V4.5.6→V4.5.7 安装器升级、Windows 重启后启动）
+  明确标记 NOT_RUN；
+- 未把模拟数据当作真实数据，未删除测试，未降低 CI 门槛。

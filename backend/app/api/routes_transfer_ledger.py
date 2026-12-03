@@ -7,8 +7,6 @@
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -24,7 +22,9 @@ from ..models import (
     TransferLedgerRun,
     TransferPaymentInstallment,
 )
+from ..services.save_path_guard import SavePathSecurityError, resolve_active_save_path
 from ..services.transfer_ledger.sync import PassiveTransferSyncSupervisor
+from .deps import get_active_save
 
 router = APIRouter()
 
@@ -241,16 +241,17 @@ def ledger_transaction_detail(
 
 @router.post("/transfer-ledger/sync")
 def ledger_sync(
-    save_path: str | None = Query(default=None),
     db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
-    """显式触发一次只读账本同步（默认使用 SCOUTMIND_ACTIVE_SAVE）。"""
+    """显式触发一次只读账本同步；只读取当前绑定存档，客户端不能指定路径。"""
 
-    target = save_path or os.environ.get("SCOUTMIND_ACTIVE_SAVE")
-    if not target:
-        raise HTTPException(status_code=400, detail="未配置活动存档路径")
-    path = Path(target)
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="存档不存在")
+    try:
+        path = resolve_active_save_path(save)
+    except SavePathSecurityError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": exc.code, "message": exc.public_message},
+        ) from exc
     outcome = PassiveTransferSyncSupervisor(db).sync(path)
     return outcome.to_dict()

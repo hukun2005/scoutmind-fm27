@@ -96,24 +96,31 @@ def test_in_game_switch_syncs_global_display_currency(
     assert engine.get_display_preference(db, save.user_id).display_currency == "EUR"
 
 
-def test_user_display_choice_is_not_overridden(
+def test_independent_display_choice_is_not_overridden(
     db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """V4.5.7：只有用户明确选择“独立显示”模式时，自动同步才不覆盖。"""
     _write_pref(tmp_path, 0, "C:/games/demo.fm")
     monkeypatch.setenv(fm_preferences.ENV_PREFERENCES_DIR, str(tmp_path))
     mon = monitor.CurrencyPreferenceMonitor()
     mon.poll()
     save = _save(db, "demo")
-    engine.set_display_preference(db, save.user_id, display_currency="USD")
+    engine.set_display_preference(
+        db,
+        save.user_id,
+        display_currency="USD",
+        mode=engine.CURRENCY_MODE_INDEPENDENT,
+    )
     db.commit()
 
     applied = mon.apply_to_save(db, save)
     db.commit()
     assert applied["applied"] is True
+    assert applied["display_sync"]["status"] == engine.CURRENCY_STATUS_USER_OVERRIDE
     assert applied["display_sync"]["applied"] is False
     pref = engine.get_display_preference(db, save.user_id)
     assert pref.display_currency == "USD"
-    assert pref.source == "user"
+    assert pref.mode == engine.CURRENCY_MODE_INDEPENDENT
 
 
 def test_currency_preference_is_isolated_between_saves(

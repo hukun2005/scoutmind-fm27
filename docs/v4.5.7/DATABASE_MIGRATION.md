@@ -1,17 +1,19 @@
 # V4.5.7 数据库迁移与升级验收
 
-- 迁移 head：`e9d8c7b6a5f4`（唯一 head）
-- 新增迁移：`e9d8c7b6a5f4_currency_preference_source.py`
-- 测试日期：2026-12-03
+- 迁移 head：`a7c9e1f3b5d7`（唯一 head）
+- 新增迁移：`e9d8c7b6a5f4_currency_preference_source.py`、`a7c9e1f3b5d7_currency_display_mode.py`
+- 测试日期：2026-12-04
 
 ## 一、新增迁移
 
-`currency_display_preferences` 增加 `source` 列：
+`currency_display_preferences` 增加两列：
 
-- 取值：`default` / `user` / `save_detection`
-- 默认值：`default`（服务器默认值，已有行自动填充）
-- 用途：区分用户显式选择与自动同步，防止自动识别覆盖人工选择
-- 不修改任何既有列、不删除数据、不回填币种
+1. `source`（`e9d8c7b6a5f4`）：`default` / `user` / `save_detection`；
+2. `mode`（`a7c9e1f3b5d7`）：`follow_fm27`（默认）/ `independent`。
+
+- 两列都带服务器默认值，已有行自动填充；
+- 不修改任何既有列、不删除数据、不回填币种；
+- 已有显示币种原值保持不变，不会被迁移改写。
 
 ## 二、SQLite 全新库往返
 
@@ -24,7 +26,7 @@ python -m alembic downgrade -1
 python -m alembic upgrade head
 ```
 
-结果：PASS。完整迁移链从初始版本到 `e9d8c7b6a5f4` 全部执行成功；
+结果：PASS。完整迁移链从初始版本到 `a7c9e1f3b5d7` 全部执行成功；
 `downgrade -1` 与再次 upgrade 均成功，无报错。
 
 ## 三、真实数据升级测试（非破坏性）
@@ -41,6 +43,7 @@ python -m alembic upgrade head
 | `a7c3e9f1b2d4` | 无证据自由转会降级为 `free_unverified` |
 | `b8d4f0a2c3e5` | 货币索引校准表 |
 | `e9d8c7b6a5f4` | 显示币种来源列 |
+| `a7c9e1f3b5d7` | 显示币种模式列（默认 follow_fm27） |
 
 升级前后对比：
 
@@ -53,6 +56,7 @@ python -m alembic upgrade head
 | 学习事件 | 10,659 | 10,659 |
 | 已关联身份 | 10,732 | 10,732 |
 | 显示币种来源 | 列不存在 | 既有行自动为 `default` |
+| 显示币种模式 | 列不存在 | 既有行自动为 `follow_fm27`，显示币种不变 |
 
 额外验证：在 `b8d4f0a2c3e5` 版本插入一条 `GBP` 显示偏好，升级到 head 后
 仍为 `GBP`，`source='default'`，原值未被改写。
@@ -65,7 +69,7 @@ python -m alembic upgrade head
 
 ## 五、回滚策略
 
-- `source` 列可安全 downgrade（仅删除派生标记，不影响币种与金额）。
+- `mode` 列可安全 downgrade（仅删除模式标记，不影响币种与金额）。
 - 正式升级优先向前迁移；不建议用户 downgrade。
 - 迁移不删除、不改写任何历史交易、条款、学习事件或原始金额。
 

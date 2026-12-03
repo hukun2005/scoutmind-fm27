@@ -62,6 +62,10 @@ const saveCurrencyStatusText = ref('尚未识别')
 const declaringSaveCurrency = ref(false)
 /** 游戏内货币偏好（只读）：只有已验证且构建匹配的索引才会自动应用。 */
 const fm27PreferenceText = ref('只读偏好：尚未读取')
+/** V4.5.7 货币模式：默认跟随 FM27；独立显示需用户明确选择。 */
+const currencyMode = ref<'follow_fm27' | 'independent'>('follow_fm27')
+const currencyStatusText = ref('尚未读取游戏货币')
+const switchingCurrencyMode = ref(false)
 
 async function loadFm27Preference(): Promise<void> {
   try {
@@ -74,21 +78,62 @@ async function loadFm27Preference(): Promise<void> {
       available?: boolean
       selected_currency_index?: number | null
       detected_iso?: string | null
+      game_build?: string | null
+      build_source?: string
+      currency_mode?: 'follow_fm27' | 'independent'
+      display_currency?: string
+      currency_status?: string
       mapping_resolution?: { status?: string; reason?: string } | null
     }
+    if (payload.currency_mode) currencyMode.value = payload.currency_mode
+    currencyStatusText.value = payload.currency_status ?? 'UNRESOLVED'
     if (!payload.available) {
       fm27PreferenceText.value = '未找到 FM27 偏好文件（游戏可能尚未运行）'
       return
     }
     const index = payload.selected_currency_index
     if (payload.detected_iso) {
-      fm27PreferenceText.value = `索引 ${index} → ${payload.detected_iso}（已验证，构建匹配）`
+      fm27PreferenceText.value = `索引 ${index} → ${payload.detected_iso}（已验证，构建匹配：${payload.game_build ?? '未知'}）`
     } else {
       const reason = payload.mapping_resolution?.reason ?? '索引未校准'
       fm27PreferenceText.value = `索引 ${index} · 不自动换算：${reason}`
     }
   } catch {
     fm27PreferenceText.value = '无法读取游戏内货币偏好'
+  }
+}
+
+/** 切换货币模式；切回跟随模式时后端立即重读游戏货币。 */
+async function onCurrencyModeChange(value: string | number | boolean | undefined): Promise<void> {
+  const mode = value === 'independent' ? 'independent' : 'follow_fm27'
+  switchingCurrencyMode.value = true
+  try {
+    const response = await fetch('/api/v1/currency/preference', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    })
+    if (!response.ok) throw new Error('切换失败')
+    const payload = (await response.json()) as {
+      display_currency?: string
+      mode?: 'follow_fm27' | 'independent'
+      currency_status?: string
+    }
+    if (payload.mode) currencyMode.value = payload.mode
+    currencyStatusText.value = payload.currency_status ?? currencyStatusText.value
+    if (payload.display_currency && (CURRENCY_CODES as readonly string[]).includes(payload.display_currency)) {
+      currency.value = payload.display_currency as CurrencyCode
+      setDisplayCurrency(currency.value)
+    }
+    ElMessage.success(
+      mode === 'follow_fm27' ? '已切换到跟随 FM27：所有页面使用游戏内货币' : '已切换到独立显示模式',
+    )
+    void loadFm27Preference()
+  } catch {
+    ElMessage.warning('货币模式切换失败，请确认后端已启动')
+    void loadFm27Preference()
+  } finally {
+    switchingCurrencyMode.value = false
   }
 }
 
@@ -388,6 +433,22 @@ onMounted(() => {
 
       <SectionCard title="货币与汇率" subtitle="统一决定所有页面的金额显示，原始金额不会被修改">
         <dl class="kv">
+          <div>
+            <dt>货币模式</dt>
+            <dd>
+              <el-radio-group
+                v-model="currencyMode"
+                size="small"
+                data-testid="currency-mode"
+                :disabled="switchingCurrencyMode"
+                @change="onCurrencyModeChange"
+              >
+                <el-radio-button value="follow_fm27">跟随 FM27（推荐）</el-radio-button>
+                <el-radio-button value="independent">独立显示</el-radio-button>
+              </el-radio-group>
+              <span class="sm-text-2xs sm-text-faint">{{ currencyStatusText }}</span>
+            </dd>
+          </div>
           <div>
             <dt>显示货币</dt>
             <dd>
