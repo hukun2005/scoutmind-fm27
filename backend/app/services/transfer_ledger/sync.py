@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
@@ -99,7 +99,34 @@ class TransferIncrementalSyncEngine:
         updated = 0
         clauses = 0
         installments = 0
+        identity_collisions = 0
+        # 同一批内可能有两笔不同原始行生成相同 source_record_id
+        # （同球员/同双方/同日/同费用/同类型）。它们不是同一笔交易，
+        # 必须派生区分 ID，禁止静默合并覆盖。
+        seen_rows: dict[str, str] = {}
         for record in result.records:
+            row_sha = str(record.raw_payload.get("row_sha256") or "")
+            previous_sha = seen_rows.get(record.source_record_id)
+            if previous_sha is not None and row_sha and previous_sha != row_sha:
+                identity_collisions += 1
+                base_id = record.source_record_id
+                candidate = f"{base_id}-r{row_sha[:8]}"
+                serial = 1
+                while candidate in seen_rows and seen_rows[candidate] != row_sha:
+                    serial += 1
+                    candidate = f"{base_id}-r{row_sha[:8]}-{serial}"
+                # 条款/分期的 dedupe_key 由 source_record_id 派生，必须同步改写，
+                # 否则两笔不同交易的同类型条款仍会互相覆盖。
+                record.source_record_id = candidate
+                record.clauses = [
+                    replace(item, dedupe_key=item.dedupe_key.replace(base_id, candidate, 1))
+                    for item in record.clauses
+                ]
+                record.installments = [
+                    replace(item, dedupe_key=item.dedupe_key.replace(base_id, candidate, 1))
+                    for item in record.installments
+                ]
+            seen_rows[record.source_record_id] = row_sha
             if record.source_record_id in existing:
                 updated += 1
                 transfer, _ = self.repository.upsert_record(
@@ -117,6 +144,7 @@ class TransferIncrementalSyncEngine:
             "existing": updated,
             "clauses": clauses,
             "installments": installments,
+            "identity_collisions": identity_collisions,
         }
 
 

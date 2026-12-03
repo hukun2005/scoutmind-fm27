@@ -152,7 +152,10 @@ class TransferLedgerRepository:
         transfer.confidence = (
             1.0 if record.verification == VERIFIED else 0.6 if record.verification.startswith("PARTIAL") else 0.2
         )
-        transfer.currency = "UNKNOWN"
+        # 账本本身不声明币种；只在没有更可靠来源时标记 UNKNOWN，
+        # 不覆盖其他导入器/人工验证已经写入的币种。
+        if not transfer.currency:
+            transfer.currency = "UNKNOWN"
         if record.record_kind == 2:
             if record.fee_raw is not None and record.fee_raw > 0:
                 transfer.base_fee = float(record.fee_raw)
@@ -202,7 +205,7 @@ class TransferLedgerRepository:
             row.clause_type = clause.clause_type
             row.amount = clause.amount
             row.percentage = clause.percentage
-            row.currency = None
+            # 条款币种在 FM27 存档中不可读；保留已有可靠币种，不被重新扫描清空。
             row.trigger_condition = clause.trigger_condition
             row.mandatory = clause.mandatory
             row.conditional = clause.conditional
@@ -243,7 +246,7 @@ class TransferLedgerRepository:
             row.installment_count = item.installment_count
             row.interval_months = item.interval_months
             row.amount = item.amount
-            row.currency = None
+            # 分期币种同样不可读；保留已有可靠值。
             row.due_date = None
             row.paid_amount = None
             row.paid_date = None

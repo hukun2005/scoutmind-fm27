@@ -60,6 +60,15 @@
 - 说明：Draft PR 创建后 GitHub 未立即生成 `refs/pull/59/merge`，导致首轮 CI 未触发；
   在补齐合并引用后 CI 正常运行。
 
+## 四之二、任务二补充（全球转会数据完整性）
+
+- 同一批次内不同原始行生成相同 `source_record_id` 时，自动派生区分 ID，禁止覆盖；
+  条款/分期 dedupe key 同步改写；真实存档复验 `identity_collisions = 0`。
+- 账本 `pending → completed` 状态变化按原行更新；重扫不清空已验证币种。
+- 同名存档按作用域隔离：不同目录的同名存档使用 `名称 #<scope>` 建立独立存档，
+  防止转会/条款/学习数据跨存档污染。
+- 新增测试：`tests/test_v455_global_integrity.py`（状态更新、币种保留、碰撞拆分、同名隔离）。
+
 ## 五、尚未完成 / 限制
 
 见 [GAPS_AND_LIMITATIONS.md](./GAPS_AND_LIMITATIONS.md)。核心限制：
