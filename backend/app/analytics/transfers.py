@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..localization import resolve_player_name_zh
@@ -81,7 +81,8 @@ def _filter_conditions(filters: TransferFilter) -> list:
     if filters.status != "all":
         conditions.append(Transfer.status == filters.status)
     if filters.transfer_type:
-        conditions.append(Transfer.transfer_type == filters.transfer_type)
+        # 前端/协议使用小写枚举；历史数据可能是大写，比较必须大小写无关。
+        conditions.append(func.lower(Transfer.transfer_type) == filters.transfer_type.strip().lower())
     if filters.from_date:
         conditions.append(Transfer.transfer_date >= filters.from_date)
     if filters.to_date:
@@ -288,7 +289,7 @@ def transfer_price_stats(session: Session, save_id: int, filters: TransferFilter
         .where(Transfer.fm_save_id == save_id, *_filter_conditions(all_filters))
         .where(
             Transfer.status == "completed",
-            Transfer.transfer_type.not_in(NON_STAT_TYPES),
+            func.lower(Transfer.transfer_type).not_in(NON_STAT_TYPES),
         )
     )
     # Fetch tuples through the driver cursor: 500k rows are common and ORM Row objects add
@@ -400,7 +401,7 @@ def _column_coverage(session: Session, base, column, denominator: int) -> float:
     present = session.scalar(
         base.with_only_columns(sql_func.count(column)).where(
             Transfer.status == "completed",
-            Transfer.transfer_type.not_in(_non_stat_types()),
+            sql_func.lower(Transfer.transfer_type).not_in(_non_stat_types()),
             column.is_not(None),
         )
     )
@@ -557,8 +558,16 @@ def club_transfer_profile(session: Session, club_id: int) -> dict[str, object]:
         "net_spend": fee_round(sum(bought_values) - sum(sold_values)),
         "avg_profit_per_sale": fee_round(sum(realised) / len(realised)) if realised else None,
         "young_signing_ratio": round(len(young) / len(bought), 4) if bought else None,
-        "loan_in_count": sum(1 for row in rows if row.to_club_id == club_id and row.transfer_type == "loan"),
-        "loan_out_count": sum(1 for row in rows if row.from_club_id == club_id and row.transfer_type == "loan"),
+        "loan_in_count": sum(
+            1
+            for row in rows
+            if row.to_club_id == club_id and (row.transfer_type or "").lower() == "loan"
+        ),
+        "loan_out_count": sum(
+            1
+            for row in rows
+            if row.from_club_id == club_id and (row.transfer_type or "").lower() == "loan"
+        ),
         "top_transfers": [serialize_transfer(row, clubs) for row in top],
         "sample_size": total_relevant,
         "coverage": {

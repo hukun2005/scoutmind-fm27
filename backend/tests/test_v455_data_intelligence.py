@@ -123,3 +123,15 @@ def test_runtime_single_flight_returns_busy(db: Session) -> None:
         rt._tick_lock.release()
     assert result["phase"] == "BUSY"
     assert result["next_interval_seconds"] == rt.config.min_interval_seconds
+
+
+def test_runtime_stop_invalidates_old_thread_generation(db: Session) -> None:
+    """停止后再启动，旧线程代次必须失效，不能在后台继续 tick。"""
+    rt = sync_runtime.BackgroundSyncRuntime()
+    old_event = rt._stop
+    rt._generation = 3
+    rt.stop()
+    assert rt._generation == 4
+    assert old_event.is_set() is True
+    # 旧线程即使还在等待，也只会退出，不会进入下一次 tick。
+    assert rt._generation != 3

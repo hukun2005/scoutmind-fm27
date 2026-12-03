@@ -117,19 +117,21 @@ def category_of(transfer: Transfer) -> str:
         return "cancelled"
     if transfer.status == "failed":
         return "failed"
-    if transfer.transfer_type == "loan_buyout":
+    # 历史数据/账本可能写入大写类型；分类必须大小写无关，否则自由转会被当成正式转会。
+    transfer_type = (transfer.transfer_type or "").strip().lower()
+    if transfer_type == "loan_buyout":
         return "loan_buyout"
-    if transfer.transfer_type == "loan_with_option":
+    if transfer_type == "loan_with_option":
         return "loan_with_option"
-    if transfer.transfer_type == "loan":
+    if transfer_type == "loan":
         return "loan"
-    if transfer.transfer_type in {"free", "end_of_contract"}:
+    if transfer_type in {"free", "end_of_contract"}:
         return "free"
-    if transfer.transfer_type == "clause_release":
+    if transfer_type == "clause_release":
         return "clause_release"
-    if transfer.transfer_type == "swap":
+    if transfer_type == "swap":
         return "swap"
-    if transfer.transfer_type == "youth_promotion":
+    if transfer_type == "youth_promotion":
         return "youth_promotion"
     return "completed_permanent"
 

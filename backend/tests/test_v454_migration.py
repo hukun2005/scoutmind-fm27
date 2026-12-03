@@ -55,7 +55,8 @@ def test_v454_upgrade_downgrade_upgrade(tmp_path) -> None:
         )
     engine.dispose()
 
-    _alembic(database_url, "downgrade", "-1")
+    # 回滚到 V4.5.4 迁移之前（后续新增迁移也要一并回滚，不能只回滚 -1 步）。
+    _alembic(database_url, "downgrade", "d3f1a2b4c5e6")
     engine = create_engine(database_url, future=True)
     remaining = set(inspect(engine).get_table_names())
     assert NEW_TABLES.isdisjoint(remaining)

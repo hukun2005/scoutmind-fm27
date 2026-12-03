@@ -104,6 +104,22 @@ def test_pending_transfer_is_not_counted_as_completed(save: FmSave, db: Session)
     assert normalized["transfers"] == 1  # 只有已完成交易进入归一化
 
 
+def test_normalization_pages_through_all_transfers(save: FmSave, db: Session) -> None:
+    """分页参数是单批大小，不是总量上限：超过 5,000 条也要全部覆盖。"""
+    _import(
+        db,
+        save,
+        [
+            _row(source_record_id=f"page-{index}", player_name=f"Player {index}")
+            for index in range(5)
+        ],
+    )
+    result = transfer_integrity.normalize_save_amounts(db, save.id, limit=2)
+    assert result["transfers"] == 5
+    assert result["pages"] == 3
+    assert result["records"] == 5
+
+
 def test_incomplete_record_is_rejected(save: FmSave, db: Session) -> None:
     row = _row(source_record_id="bad-1")
     row.pop("currency")

@@ -351,3 +351,125 @@ def test_same_scope_same_name_reuses_save(db: Session) -> None:
     db.commit()
     assert second.id == first.id
     assert second.game_build == "27.1.0+2"
+
+
+def test_ledger_persists_canonical_lowercase_transfer_type(
+    db: Session, save: FmSave
+) -> None:
+    """账本内部常量是大写，但落库/接口协议必须统一为小写枚举。"""
+    repo = TransferLedgerRepository(db)
+    free, _ = repo.upsert_record(
+        save.id,
+        _record(
+            source_record_id="tm-free-1",
+            transfer_type="FREE",
+            seller_team_id=0xFFFFFFFF,
+            seller_club_uid=None,
+            seller_club_name=None,
+            seller_nation_id=None,
+            fee_raw=0,
+        ),
+        game_date=date(2026, 7, 2),
+        schema=36,
+    )
+    loan, _ = repo.upsert_record(
+        save.id,
+        _record(
+            source_record_id="tm-loan-1",
+            transfer_type="LOAN",
+            record_kind=3,
+            fee_raw=None,
+        ),
+        game_date=date(2026, 7, 2),
+        schema=36,
+    )
+    db.commit()
+
+    assert free.transfer_type == "free"
+    assert free.base_fee == 0.0
+    assert loan.transfer_type == "loan"
+
+
+def test_legacy_uppercase_types_stay_out_of_price_stats(
+    db: Session, save: FmSave
+) -> None:
+    """历史大写 FREE/LOAN 行必须被识别为非成交价格类型，不能计入选价统计。"""
+    from app.analytics.deals import category_of
+    from app.analytics.transfers import TransferFilter, transfer_price_stats
+
+    db.add_all(
+        [
+            Transfer(
+                fm_save_id=save.id,
+                source_record_id="legacy-free",
+                player_name="Legacy Free",
+                transfer_type="FREE",
+                status="completed",
+                transfer_date=date(2026, 6, 1),
+                source="fm27_transfer_man",
+                currency="EUR",
+                base_fee=0.0,
+                effective_fee=0.0,
+            ),
+            Transfer(
+                fm_save_id=save.id,
+                source_record_id="legacy-loan",
+                player_name="Legacy Loan",
+                transfer_type="LOAN",
+                status="completed",
+                transfer_date=date(2026, 6, 1),
+                source="fm27_transfer_man",
+                currency="EUR",
+                base_fee=0.0,
+                effective_fee=0.0,
+            ),
+            Transfer(
+                fm_save_id=save.id,
+                source_record_id="legacy-permanent",
+                player_name="Legacy Permanent",
+                transfer_type="PERMANENT",
+                status="completed",
+                transfer_date=date(2026, 6, 2),
+                source="fm27_transfer_man",
+                currency="EUR",
+                base_fee=10_000_000.0,
+                effective_fee=10_000_000.0,
+            ),
+        ]
+    )
+    db.commit()
+
+    assert category_of(Transfer(status="completed", transfer_type="FREE")) == "free"
+    assert category_of(Transfer(status="completed", transfer_type="LOAN")) == "loan"
+
+    stats = transfer_price_stats(db, save.id, TransferFilter())
+    assert stats["sample_size"] == 1
+    assert stats["median"] == 10_000_000.0
+    assert stats["excluded"]["by_category"].get("free") == 1
+    assert stats["excluded"]["by_category"].get("loan") == 1
+
+
+def test_loan_ledger_record_learns_as_loan_event(db: Session, save: FmSave) -> None:
+    """LOAN 记录必须生成 LOAN_COMPLETED 事件，而不是被当成永久转会。"""
+    TransferIncrementalSyncEngine(db).apply(
+        save.id,
+        _extraction(
+            _record(
+                source_record_id="tm-loan-2",
+                transfer_type="LOAN",
+                record_kind=3,
+                fee_raw=None,
+            )
+        ),
+        game_date=date(2026, 7, 2),
+        schema=36,
+    )
+    db.commit()
+
+    transfer_learning.process_incremental(db, save.id)
+
+    event = db.scalar(select(TransferLearningEvent))
+    assert event is not None
+    assert event.event_type == "LOAN_COMPLETED"
+    assert event.transaction_type == "loan"
+

@@ -511,11 +511,13 @@ def _transfer_event(
     if currency is None:
         amount = None
     identity = _identity(instance)
+    # 历史数据可能把账本类型写成大写（FREE/LOAN），比较前统一小写。
+    transfer_type = (row.transfer_type or "").strip().lower()
     if row.status == "completed":
-        if row.transfer_type == "loan":
+        if transfer_type == "loan":
             event_type = "LOAN_COMPLETED"
             transaction_type = "loan"
-        elif row.transfer_type == "free":
+        elif transfer_type == "free":
             event_type = "TRANSFER_COMPLETED"
             transaction_type = "free"
         else:
@@ -525,7 +527,7 @@ def _transfer_event(
         eligible = True
     elif row.status == "agreed":
         event_type = "TRANSFER_CONFIRMED"
-        transaction_type = "loan" if row.transfer_type == "loan" else "permanent"
+        transaction_type = "loan" if transfer_type == "loan" else "permanent"
         verification = "CONFIRMED"
         eligible = False
     else:

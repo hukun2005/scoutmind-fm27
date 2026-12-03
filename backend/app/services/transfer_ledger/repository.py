@@ -165,6 +165,10 @@ class TransferLedgerRepository:
             )
         )
         created = transfer is None
+        # 账本内部使用大写常量（FREE/LOAN/PERMANENT），落库统一为小写，
+        # 与既有导入器、统计口径和前端枚举保持一致；否则 FREE/LOAN 会被
+        # 计入成交价格统计，并被前端当成未知类型。
+        wire_type = (record.transfer_type or "").strip().lower()
         if transfer is None:
             transfer = Transfer(
                 fm_save_id=fm_save_id,
@@ -172,14 +176,14 @@ class TransferLedgerRepository:
                 player_name=record.player_name or (
                     f"player-{record.player_uid}" if record.player_uid else "unknown-player"
                 ),
-                transfer_type=record.transfer_type,
+                transfer_type=wire_type,
                 status=record.transaction_status,
                 transfer_date=record.transfer_date or game_date or date(1900, 1, 1),
                 source=SOURCE_NAME,
             )
             self.db.add(transfer)
         transfer.player_name = record.player_name or transfer.player_name
-        transfer.transfer_type = record.transfer_type
+        transfer.transfer_type = wire_type
         transfer.status = record.transaction_status
         if record.transfer_date is not None:
             transfer.transfer_date = record.transfer_date

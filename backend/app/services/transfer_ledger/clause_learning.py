@@ -263,6 +263,7 @@ class TransferClauseLearningEngine:
         sides: dict[str, dict[int, ClubSideStats]] = {"buyer": {}, "seller": {}}
         for transfer in transfers:
             currency, currency_source = _amount_currency(transfer, profile_currency)
+            ledger_type = (transfer.transfer_type or "").strip().lower()
             for side, club_id in (
                 ("buyer", transfer.to_club_id),
                 ("seller", transfer.from_club_id),
@@ -273,9 +274,9 @@ class TransferClauseLearningEngine:
                 item.deals += 1
                 if transfer.status == "completed":
                     item.completed += 1
-                if transfer.transfer_type == "loan":
+                if ledger_type == "loan":
                     item.loans += 1
-                elif transfer.transfer_type == "free":
+                elif ledger_type == "free":
                     item.free += 1
                 amount = transfer.base_fee
                 if amount is not None:

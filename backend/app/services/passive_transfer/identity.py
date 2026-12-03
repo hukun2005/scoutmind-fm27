@@ -146,8 +146,14 @@ class CpuRateTracker:
 
 
 def file_fingerprint(path: str, size_bytes: int, modified_at: float) -> str:
-    """文件版本键：只用于判断“文件是否变化”，不能当作存档逻辑身份。"""
+    """文件版本键：只用于判断“文件是否变化”，不能当作存档逻辑身份。
+
+    使用微秒精度而不是整秒：同一秒内两次保存且大小相同的情况虽然罕见，
+    但秒级精度可能导致误判“未变化”而漏读存档。
+    """
     import hashlib
 
-    basis = f"{os.path.normcase(path)}|{size_bytes}|{int(modified_at)}"
-    return "fk:v1:" + hashlib.sha256(basis.encode("utf-8")).hexdigest()[:32]
+    basis = (
+        f"{os.path.normcase(path)}|{size_bytes}|{int(round(modified_at * 1_000_000))}"
+    )
+    return "fk:v2:" + hashlib.sha256(basis.encode("utf-8")).hexdigest()[:32]

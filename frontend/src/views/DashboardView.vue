@@ -51,6 +51,7 @@ import {
   formatDecimal,
   formatInt,
   formatMoney,
+  formatMoneyFor,
   formatPercent,
 } from '../utils/format'
 import PlayerName from '../components/PlayerName.vue'
@@ -365,7 +366,7 @@ const transferColumns: TableColumn<Transfer>[] = [
   { prop: 'transfer_type', label: '类型', width: 96, formatter: (row) => transferTypeLabel(row.transfer_type) },
   { prop: 'status', label: '状态', width: 88, formatter: (row) => transferStatusLabel(row.status) },
   { prop: 'transfer_date', label: '日期', width: 100, formatter: (row) => displayText(row.transfer_date) },
-  { prop: 'effective_fee', label: '费用', width: 96, align: 'right', formatter: (row) => formatMoney(row.effective_fee) },
+  { prop: 'effective_fee', label: '费用', width: 96, align: 'right', formatter: (row) => formatMoneyFor(row.effective_fee, row.currency) },
 ]
 
 /** 加载首页需要的全部真实数据。 */

@@ -123,15 +123,27 @@ def _derive_verification(transfer: Transfer, has_column: bool) -> str:
 
 
 def list_transfers(
-    db: Session, save_id: int, *, include_pending: bool = True, limit: int = 5000
+    db: Session,
+    save_id: int,
+    *,
+    include_pending: bool = True,
+    limit: int = 5000,
+    offset: int = 0,
 ) -> list[LedgerTransfer]:
-    """读取统一视图；不合并不同交易，也不把未完成交易当成成交。"""
+    """读取统一视图；不合并不同交易，也不把未完成交易当成成交。
+
+    ``offset`` 支持分页续读（超大存档不需要一次性加载全部交易）。
+    """
     columns = _table_columns(db, "transfer_history")
     has_verification = "verification_status" in columns
     stmt = select(Transfer).where(Transfer.fm_save_id == save_id)
     if not include_pending:
         stmt = stmt.where(Transfer.status == "completed")
-    rows = db.scalars(stmt.order_by(Transfer.transfer_date.desc(), Transfer.id.desc()).limit(limit))
+    rows = db.scalars(
+        stmt.order_by(Transfer.transfer_date.desc(), Transfer.id.desc())
+        .limit(limit)
+        .offset(max(0, int(offset)))
+    )
     result: list[LedgerTransfer] = []
     for row in rows:
         verification = _derive_verification(row, has_verification)
@@ -150,7 +162,7 @@ def list_transfers(
                 seller_club_name=row.from_club_name,
                 buyer_uid=getattr(row, "to_club_uid", None),
                 seller_uid=getattr(row, "from_club_uid", None),
-                transfer_type=row.transfer_type,
+                transfer_type=(row.transfer_type or "").strip().lower(),
                 status=row.status,
                 status_raw=(
                     None

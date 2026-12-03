@@ -167,56 +167,76 @@ def _effective_currency(
 def normalize_save_amounts(
     db: Session, save_id: int, *, target_currency: str = BASE_CURRENCY, limit: int = 5000
 ) -> dict[str, Any]:
-    """为真实交易金额建立可追溯归一化记录（幂等）；不修改 transfer_history。"""
-    transfers = list_transfers(db, save_id, include_pending=False, limit=limit)
+    """为真实交易金额建立可追溯归一化记录（幂等）；不修改 transfer_history。
+
+    ``limit`` 是**单批大小**而不是总量上限：按主键/日期稳定排序分页处理，
+    直到当前存档的交易全部覆盖，避免大存档永远只处理前 5,000 条。
+    """
     profile = detection.resolved_currency(db, save_id)
     created = 0
     converted = 0
     unavailable = 0
     unresolved_currency = 0
     currency_sources: Counter[str] = Counter()
-    by_transfer = {row.transfer_id: row for row in transfers}
-    for row in transfers:
-        currency, currency_source = _effective_currency(row.currency, profile)
-        if currency is None:
-            unresolved_currency += 1
-            continue
-        currency_sources[str(currency_source)] += 1
-        trust = _trust_for(row.verification_status)
-        if currency_source.startswith("save_profile") and trust == "VERIFIED":
-            # 币种来自存档级声明/识别而非记录字段：金额可信，但币种解释只是部分验证。
-            trust = TRUST_PARTIALLY_VERIFIED
-        fields = (
-            ("base_fee", row.base_fee),
-            ("fee_paid", row.fee_paid),
-            ("loan_fee", row.loan_fee),
-            ("addons_potential", row.addons_potential),
+    #: transfer_id → (交易日, 记录币种)，供条款归一化追溯来源。
+    transfer_context: dict[int, tuple[Any, str | None]] = {}
+    transfers_seen = 0
+    batches = 0
+    batch_size = max(1, int(limit))
+    offset = 0
+    while True:
+        batch = list_transfers(
+            db, save_id, include_pending=False, limit=batch_size, offset=offset
         )
-        for name, amount in fields:
-            if amount is None:
+        if not batch:
+            break
+        batches += 1
+        for row in batch:
+            transfers_seen += 1
+            transfer_context[row.transfer_id] = (row.transfer_date, row.currency)
+            currency, currency_source = _effective_currency(row.currency, profile)
+            if currency is None:
+                unresolved_currency += 1
                 continue
-            conversion = engine.record_normalization(
-                db,
-                save_id=save_id,
-                scope_type=f"transfer.{name}"[:24],
-                scope_id=row.transfer_id,
-                amount=amount,
-                currency=currency,
-                target_currency=target_currency,
-                on_date=row.transfer_date,
-                trust=trust,
-                evidence={
-                    "source": "transfer_history",
-                    "field": name,
-                    "source_record_id": row.source_record_id,
-                    "currency_source": currency_source,
-                },
+            currency_sources[str(currency_source)] += 1
+            trust = _trust_for(row.verification_status)
+            if currency_source.startswith("save_profile") and trust == "VERIFIED":
+                # 币种来自存档级声明/识别而非记录字段：金额可信，但币种解释只是部分验证。
+                trust = TRUST_PARTIALLY_VERIFIED
+            fields = (
+                ("base_fee", row.base_fee),
+                ("fee_paid", row.fee_paid),
+                ("loan_fee", row.loan_fee),
+                ("addons_potential", row.addons_potential),
             )
-            created += 1
-            if conversion.converted_amount is not None:
-                converted += 1
-            else:
-                unavailable += 1
+            for name, amount in fields:
+                if amount is None:
+                    continue
+                conversion = engine.record_normalization(
+                    db,
+                    save_id=save_id,
+                    scope_type=f"transfer.{name}"[:24],
+                    scope_id=row.transfer_id,
+                    amount=amount,
+                    currency=currency,
+                    target_currency=target_currency,
+                    on_date=row.transfer_date,
+                    trust=trust,
+                    evidence={
+                        "source": "transfer_history",
+                        "field": name,
+                        "source_record_id": row.source_record_id,
+                        "currency_source": currency_source,
+                    },
+                )
+                created += 1
+                if conversion.converted_amount is not None:
+                    converted += 1
+                else:
+                    unavailable += 1
+        if len(batch) < batch_size:
+            break
+        offset += batch_size
 
     clauses = db.scalars(
         select(TransferClause).where(
@@ -224,10 +244,11 @@ def normalize_save_amounts(
         )
     )
     for clause in clauses:
-        transfer = by_transfer.get(int(clause.transfer_id or 0))
-        trade_date = transfer.transfer_date if transfer else None
+        context = transfer_context.get(int(clause.transfer_id or 0))
+        trade_date = context[0] if context else None
+        fallback_currency = context[1] if context else None
         currency, currency_source = _effective_currency(
-            clause.currency or (transfer.currency if transfer else None), profile
+            clause.currency or fallback_currency, profile
         )
         if currency is None:
             unresolved_currency += 1
@@ -267,7 +288,8 @@ def normalize_save_amounts(
         "unresolved_currency": unresolved_currency,
         "currency_sources": dict(currency_sources),
         "save_currency": profile,
-        "transfers": len(transfers),
+        "transfers": transfers_seen,
+        "pages": batches,
         "note": (
             "换算失败时保留原始金额并记录 RATE_UNAVAILABLE；未使用今日汇率回填历史交易。"
             "存档币种未确认时，未标注币种的金额不参与换算，也不按 EUR/USD 处理。"

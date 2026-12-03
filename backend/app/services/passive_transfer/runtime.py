@@ -41,6 +41,8 @@ class BackgroundSyncRuntime:
     _engine_factory: Callable[[Any], BackgroundTransferIntelligenceEngine] | None = None
     _last_result: dict[str, Any] | None = field(default=None, repr=False)
     _interval: float = DEFAULT_INTERVAL_SECONDS
+    #: 线程代次：stop/pause/start 都会递增，旧线程即使尚未退出也不会再执行 tick。
+    _generation: int = field(default=0, repr=False)
 
     # ------------------------------------------------------------------ 生命周期
     def _new_engine(self, db: Any) -> BackgroundTransferIntelligenceEngine:
@@ -53,9 +55,15 @@ class BackgroundSyncRuntime:
             if self._thread is not None and self._thread.is_alive():
                 return self.status()
             self._set_enabled(True)
-            self._stop = threading.Event()
+            self._generation += 1
+            generation = self._generation
+            stop_event = threading.Event()
+            self._stop = stop_event
             self._thread = threading.Thread(
-                target=self._loop, name="scoutmind-passive-sync", daemon=True
+                target=self._loop,
+                args=(generation, stop_event),
+                name="scoutmind-passive-sync",
+                daemon=True,
             )
             self._thread.start()
             return self.status()
@@ -75,8 +83,10 @@ class BackgroundSyncRuntime:
         finally:
             self._tick_lock.release()
 
-    def _loop(self) -> None:
-        while not self._stop.is_set():
+    def _loop(self, generation: int, stop_event: threading.Event) -> None:
+        # 使用本线程启动时捕获的 event，而不是每次读取 self._stop：
+        # 否则 stop 后立刻 start 会把旧线程的等待绑定到新 event 上，导致两个线程共存。
+        while not stop_event.is_set() and generation == self._generation:
             interval = self.config.idle_interval_seconds
             try:
                 result = self._run_tick()
@@ -91,22 +101,26 @@ class BackgroundSyncRuntime:
                 }
                 interval = self.config.max_interval_seconds
             self._interval = interval
-            self._stop.wait(interval)
+            stop_event.wait(interval)
 
     def stop(self) -> dict[str, Any]:
         with self._lock:
             self._stop.set()
+            self._generation += 1
             thread = self._thread
             self._thread = None
+        self._set_phase("STOPPING", "用户请求停止后台同步")
         if thread is not None and thread.is_alive():
             thread.join(timeout=10)
         self._set_enabled(False)
+        self._set_phase("STOPPED", "后台同步已停止")
         return self.status()
 
     def pause(self, reason: str = "user_paused") -> dict[str, Any]:
         """暂停：停止线程但保留检查点；恢复后从断点继续。"""
         with self._lock:
             self._stop.set()
+            self._generation += 1
             thread = self._thread
             self._thread = None
         if thread is not None and thread.is_alive():
@@ -128,6 +142,7 @@ class BackgroundSyncRuntime:
         payload: dict[str, Any] = {
             "engine_version": ENGINE_VERSION,
             "running": running,
+            "generation": self._generation,
             "interval_seconds": self._interval,
             "active_save_configured": bool(self.config.active_save_path),
         }

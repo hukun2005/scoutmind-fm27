@@ -226,14 +226,16 @@ class PassiveTransferSyncSupervisor:
     ) -> LedgerSyncOutcome:
         path = Path(save_path)
         stat = path.stat()
+        # 毫秒/纳秒级 mtime：秒级精度在同一秒内两次保存且大小相同时会误判“未变化”。
+        mtime_ns = int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1_000_000_000)))
         scope = save_scope_key or hashlib.sha256(
-            f"{path.resolve()}|{stat.st_size}|{int(stat.st_mtime)}".encode("utf-8")
+            f"{path.resolve()}|{stat.st_size}|{mtime_ns}".encode("utf-8")
         ).hexdigest()[:24]
         if write and save_scope_key:
             checkpoint = self.checkpoints.load(self.db, save_scope_key)
             if (
                 checkpoint.get("file_size") == stat.st_size
-                and int(checkpoint.get("mtime") or 0) == int(stat.st_mtime)
+                and int(checkpoint.get("mtime_ns") or 0) == mtime_ns
             ):
                 return LedgerSyncOutcome(
                     status="UNCHANGED",
@@ -245,7 +247,7 @@ class PassiveTransferSyncSupervisor:
                 )
         result = self.reader.read(path)
         run_key = hashlib.sha256(
-            f"{scope}|{result.schema}|{stat.st_size}|{int(stat.st_mtime)}".encode("utf-8")
+            f"{scope}|{result.schema}|{stat.st_size}|{mtime_ns}".encode("utf-8")
         ).hexdigest()[:24]
         outcome = LedgerSyncOutcome(
             status="OK",
@@ -314,6 +316,7 @@ class PassiveTransferSyncSupervisor:
                 "section_schema": result.schema,
                 "game_date": str(result.game_date) if result.game_date else None,
                 "file_size": stat.st_size,
+                "mtime_ns": mtime_ns,
                 "mtime": int(stat.st_mtime),
                 "counts": outcome.counts,
                 "at": utcnow().isoformat(),

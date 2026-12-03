@@ -93,6 +93,32 @@
 | 俱乐部关系 | 2,381（样本 ≥3 的 17 条） |
 | 含金额的学习事件 | 0（币种 `UNKNOWN`） |
 
+## 四之四、任务四补充（数据口径、规模与后台稳定性）
+
+本轮审计针对“自由转会误判、金额归一化规模、后台生命周期、前端金额入口”逐项核对并修复：
+
+| 问题 | 修复 |
+| --- | --- |
+| 账本把 `transfer_type` 写成大写（FREE/LOAN/PERMANENT），而价格统计口径、学习事件与前端枚举都是小写 | 落库统一小写；新增迁移 `e5f6a7b8c9d0` 修正历史行；统计 SQL 使用 `lower()`，学习/分类读取统一小写比较 |
+| 自由转会判定 | 严格限定“卖方缺失（0 / 0xFFFFFFFF）且费用为 0”；“卖方存在但费用为 0”（869 条）保持费用未知，不标记为 FREE |
+| `normalize_save_amounts` 只处理前 5,000 条，重复调用无法前进 | `list_transfers` 增加 `offset`；归一化按稳定排序分页，直到覆盖全部交易 |
+| 后台线程 stop 后立即 start 可能留下两个线程 | 引入线程代次与线程专属 stop event；stop 写入 `STOPPING` → `STOPPED` |
+| 文件变化检测使用秒级 mtime，存在同秒同大小碰撞 | 指纹提升为微秒精度（`fk:v2`）；账本检查点改用 `st_mtime_ns` |
+| 前端 `formatMoney` 默认按 EUR 换算，未知币种会被错误换算 | 新增 `formatMoneyFor`：非 EUR/未知币种只显示原币并标注，不套用 EUR 汇率 |
+
+新增/更新测试：`test_v455_global_integrity.py`（类型小写、历史大写分类、价格统计排除、租借学习事件）、
+`test_v454_transfer_integrity.py`（归一化分页）、`test_v455_data_intelligence.py`（后台代次）。
+
+真实存档复验（同一埃弗顿存档，临时数据库）：
+
+| 指标 | 真实值 |
+| --- | --- |
+| 落库类型 | free 8,915 / loan 788 / permanent 2,076（全部小写） |
+| 学习事件 | `LOAN_COMPLETED` 788 / `TRANSFER_COMPLETED` 9,871 |
+| 价格统计 | 样本 1,203；排除 free 8,849 / loan 788 / pending 73 |
+| 归一化 | 11,706 条、3 页；未知币种全部未换算（0 条数字） |
+| 重复同步 | 0.0 秒，`UNCHANGED` |
+
 ## 五、尚未完成 / 限制
 
 见 [GAPS_AND_LIMITATIONS.md](./GAPS_AND_LIMITATIONS.md)。核心限制：
