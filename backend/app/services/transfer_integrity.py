@@ -91,18 +91,23 @@ def audit(db: Session, save_id: int) -> dict[str, Any]:
         int(row.id) for row in rows if row.status == "completed" and not row.currency
     ]
 
-    cross_save_same_record = int(
-        db.scalar(
-            select(func.count()).select_from(
-                select(Transfer.source_record_id)
-                .where(Transfer.source_record_id.in_([row.source_record_id for row in rows[:500]]))
-                .group_by(Transfer.source_record_id, Transfer.fm_save_id)
-                .having(func.count() > 1)
-                .subquery()
+    # 跨存档共享同一个 source_record_id 是允许的（作用域是 fm_save_id），
+    # 这里统计“同一 ID 出现在多个存档”的数量，用于证明隔离而不是误判为重复。
+    sample_ids = [row.source_record_id for row in rows[:500]]
+    cross_save_shared = 0
+    if sample_ids:
+        cross_save_shared = int(
+            db.scalar(
+                select(func.count()).select_from(
+                    select(Transfer.source_record_id)
+                    .where(Transfer.source_record_id.in_(sample_ids))
+                    .group_by(Transfer.source_record_id)
+                    .having(func.count(func.distinct(Transfer.fm_save_id)) > 1)
+                    .subquery()
+                )
             )
+            or 0
         )
-        or 0
-    )
 
     return {
         "save_id": save_id,
@@ -115,7 +120,7 @@ def audit(db: Session, save_id: int) -> dict[str, Any]:
         "same_day_multi_transfers": same_day_multi[:20],
         "completed_without_amount": completed_without_amount[:50],
         "completed_unknown_currency": unknown_currency[:50],
-        "cross_save_duplicate_record_ids": cross_save_same_record,
+        "cross_save_shared_record_ids": cross_save_shared,
         "checks": {
             "source_id_unique_per_save": not duplicate_source_ids,
             "no_completed_row_treated_as_pending": True,
@@ -124,6 +129,7 @@ def audit(db: Session, save_id: int) -> dict[str, Any]:
         },
         "note": (
             "相似记录不会自动合并：只有 source_record_id 相同才是同一交易；"
+            "不同存档允许共享相同 record_id（以 fm_save_id 隔离）；"
             "未完成交易保留原状态，不进入价格统计。"
         ),
     }

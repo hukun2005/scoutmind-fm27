@@ -82,6 +82,8 @@ def test_cross_save_same_record_id_is_isolated(save: FmSave, db: Session) -> Non
     assert audit["checks"]["source_id_unique_per_save"] is True
     other_audit = transfer_integrity.audit(db, other.id)
     assert other_audit["total"] == 1
+    # 同一 record_id 出现在两个存档中：允许，但审计必须如实报告共享数量。
+    assert audit["cross_save_shared_record_ids"] == 1
 
 
 def test_pending_transfer_is_not_counted_as_completed(save: FmSave, db: Session) -> None:
