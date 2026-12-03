@@ -10,8 +10,6 @@ from pathlib import Path
 from ..fm27_transfer_forensics.constants import (
     KIND_LOAN,
     KIND_PERMANENT,
-    TERMS_INACCESSIBLE,
-    TERMS_NOT_STORED,
     status_semantics,
 )
 from ..fm27_transfer_forensics.save_section_scanner import read_section, section_schema
@@ -215,9 +213,12 @@ def _assess(
 
 
 def _terms_status(row: RawTransferRow) -> str:
-    if row.kind == KIND_LOAN:
-        return TERMS_INACCESSIBLE
-    return row.terms.status if row.terms.present else TERMS_NOT_STORED
+    """条款读取状态以行内真实解析结果为准。
+
+    V4.5.6 起租借行（kind=3）也解析条款块，因此不再对租借统一标记 INACCESSIBLE；
+    无条款块的行返回 NOT_STORED（不代表没有条款）。
+    """
+    return row.terms.status
 
 
 def extract_from_save(save_path: str | Path) -> ExtractionResult:
@@ -346,6 +347,12 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                             "registration_team_id": row.registration_team_id,
                             "terms_status": terms_status,
                             "terms_error": row.terms.error,
+                            "terms_parsed_lists": list(row.terms.parsed_lists),
+                            "terms_extra_bonus_items": len(row.terms.extra_bonuses),
+                            "terms_dated_bonus_items": len(row.terms.dated_bonus_terms),
+                            "terms_extra_31_items": len(row.terms.extra_terms_31),
+                            "terms_extended_items": len(row.terms.extended_terms),
+                            "loan_future_term_blocks": len(row.terms.loan_future_terms),
                             "fee_unit": "raw",
                             "currency": "UNKNOWN",
                         },

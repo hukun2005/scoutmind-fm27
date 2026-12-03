@@ -9,10 +9,10 @@
 * ``negative_currency_format.xml``：整数（负数金额格式，不是币种）
 * ``last_saved_game.xml``：最近载入的存档路径（用于区分存档归属）
 
-限制（必须显式说明）：整数索引到 ISO 代码的映射属于游戏数据库内部编号，
-目前没有可验证的官方/社区对照表。本模块只返回**原始索引与文件指纹**，
-不做任何猜测映射；在映射被真实校准前，``detected_iso`` 恒为 ``None``。
-这样既不会伪造自动识别结果，也能在游戏内切换货币时可靠地检测到变化。
+限制（必须显式说明）：整数索引到 ISO 代码的映射只使用 ``calibration`` 中
+**有真实证据**的校准记录，并且必须匹配存档构建；构建未知或索引未校准时
+``detected_iso`` 保持 ``None``。这样既不会伪造自动识别结果，也能在游戏内切换
+货币时可靠地检测到变化。
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import calibration
+
 #: 允许外部显式指定偏好目录（测试/便携环境）。
 ENV_PREFERENCES_DIR = "SCOUTMIND_FM27_PREFERENCES_DIR"
 
@@ -32,8 +34,12 @@ GAME_FOLDER_NAMES: tuple[str, ...] = (
     "Football Manager 26",
 )
 
-#: 索引 → ISO 的已验证映射。为空表示尚未校准，禁止猜测。
-CURRENCY_INDEX_TO_ISO: dict[int, str] = {}
+#: 索引 → ISO 的已验证映射（来自真实校准，禁止猜测）。
+CURRENCY_INDEX_TO_ISO: dict[int, str] = {
+    item.index: item.iso
+    for item in calibration.BUILTIN_CALIBRATIONS
+    if item.verification == calibration.MAPPING_VERIFIED and item.iso
+}
 
 MAPPING_UNRESOLVED = "UNRESOLVED"
 MAPPING_VERIFIED = "VERIFIED"
@@ -57,6 +63,7 @@ class CurrencyPreferenceSnapshot:
     mapping_status: str
     mapping_reason: str | None
     detected_iso: str | None
+    mapping_resolution: dict[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -132,8 +139,14 @@ def _fingerprint(
     return "curpref:v1:" + hashlib.sha256(basis.encode("utf-8")).hexdigest()[:32]
 
 
-def read_currency_preference() -> CurrencyPreferenceSnapshot:
-    """读取 FM27 偏好中的货币索引；不修改任何文件，也不猜测币种。"""
+def read_currency_preference(
+    *, game_build: str | None = None, db: object | None = None
+) -> CurrencyPreferenceSnapshot:
+    """读取 FM27 偏好中的货币索引；不修改任何文件，也不猜测币种。
+
+    ``game_build`` 用于校验校准记录是否适用于当前存档；只有构建匹配且
+    ``VERIFIED_MAPPING`` 的索引才会返回 ``detected_iso``。
+    """
     directory = _choose_directory()
     if directory is None:
         return CurrencyPreferenceSnapshot(
@@ -173,16 +186,14 @@ def read_currency_preference() -> CurrencyPreferenceSnapshot:
     )
 
     index = selected if selected is not None else currency
-    detected = CURRENCY_INDEX_TO_ISO.get(index) if index is not None else None
-    if detected is None:
-        mapping_status = MAPPING_UNRESOLVED
-        mapping_reason = (
-            "已读取游戏偏好中的货币索引，但索引→ISO 映射缺少可验证对照表；"
-            "为避免伪造识别结果，暂不自动切换币种。"
-        )
-    else:
+    resolution = calibration.resolve_index(index, game_build=game_build, db=db)
+    detected = resolution.iso if resolution.verified else None
+    if resolution.verified:
         mapping_status = MAPPING_VERIFIED
         mapping_reason = None
+    else:
+        mapping_status = MAPPING_UNRESOLVED
+        mapping_reason = resolution.reason
 
     return CurrencyPreferenceSnapshot(
         available=True,
@@ -198,6 +209,7 @@ def read_currency_preference() -> CurrencyPreferenceSnapshot:
         mapping_status=mapping_status,
         mapping_reason=mapping_reason,
         detected_iso=detected,
+        mapping_resolution=resolution.to_dict(),
     )
 
 

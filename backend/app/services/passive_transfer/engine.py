@@ -41,6 +41,7 @@ from ...models import (
 )
 from ...utils import utcnow
 from ..save_discovery import SaveDiscoveryService
+from ..currency.monitor import get_currency_monitor
 from ..save_identity_binding import RuntimeSaveMatcher, RuntimeSessionIdentity
 from ..save_snapshot import SaveSnapshotService
 from . import identity as identity_probe
@@ -130,6 +131,7 @@ class BackgroundTransferIntelligenceEngine:
         process_lister: Callable[[], list[dict[str, Any]]] | None = None,
         cpu_tracker: Any | None = None,
         monotonic: Callable[[], float] = time.monotonic,
+        currency_monitor: Any | None = None,
     ) -> None:
         self.db = db
         self.config = config or BackgroundSyncConfig.from_env()
@@ -143,11 +145,24 @@ class BackgroundTransferIntelligenceEngine:
         self._process_lister = process_lister or identity_probe.find_game_processes
         self._cpu = cpu_tracker or identity_probe.CpuRateTracker()
         self._monotonic = monotonic
+        self._currency_monitor = currency_monitor or get_currency_monitor()
 
     # ------------------------------------------------------------------ tick
     def tick(self) -> dict[str, Any]:
         started = self._monotonic()
         notes: list[str] = []
+        # 低频轮询游戏内货币偏好：只读文件，不干扰游戏；仅记录变化，稍后按存档应用。
+        currency_poll: dict[str, Any] | None = None
+        try:
+            currency_poll = self._currency_monitor.poll()
+            if currency_poll.get("changed"):
+                notes.append(
+                    "检测到 FM27 货币偏好变化："
+                    f"selected_currency_index={currency_poll.get('selected_currency_index')}"
+                )
+        except Exception as exc:  # noqa: BLE001 - 监测失败不能影响同步
+            notes.append(f"货币偏好监测失败：{type(exc).__name__}: {exc}")
+            currency_poll = {"changed": False}
         processes = self._process_lister()
         game_running = bool(processes)
         pid = processes[0]["pid"] if processes else None
@@ -273,6 +288,13 @@ class BackgroundTransferIntelligenceEngine:
             state.fm_save_id = save.id
             state.game_build = facts.game_build
             state.game_date = facts.game_date
+            currency_apply = self._apply_currency_preference(save)
+            if currency_apply.get("applied"):
+                notes.append(
+                    f"游戏内货币已识别为 {currency_apply.get('currency')}（构建匹配的校准）"
+                )
+            elif currency_apply.get("reason"):
+                notes.append(f"货币偏好未应用：{currency_apply['reason']}")
             capture_result = GlobalTransferEventCaptureEngine(self.db).capture(
                 fm_save_id=save.id,
                 scope_key=state.save_scope_key,
@@ -290,9 +312,9 @@ class BackgroundTransferIntelligenceEngine:
                 save_name=save.name,
             )
             if ledger is not None:
-                payload_extra = {"ledger": ledger}
+                payload_extra = {"ledger": ledger, "currency": currency_apply}
             else:
-                payload_extra = {}
+                payload_extra = {"currency": currency_apply}
             self._record_source_health(
                 save.id,
                 "fmsave",
@@ -552,6 +574,16 @@ class BackgroundTransferIntelligenceEngine:
             self.db.rollback()
 
     # ------------------------------------------------------------------ 状态面板
+    def _apply_currency_preference(self, save: FmSave) -> dict[str, Any]:
+        """按存档作用域应用已验证的游戏内货币偏好；任何异常都只记录不抛出。"""
+        try:
+            return self._currency_monitor.apply_to_save(self.db, save)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "applied": False,
+                "reason": f"货币偏好应用失败：{type(exc).__name__}: {exc}",
+            }
+
     def _status_payload(
         self,
         state: PassiveSyncState,
@@ -604,6 +636,7 @@ class BackgroundTransferIntelligenceEngine:
             "counts": counts,
             "sources": sources,
             "notes": notes,
+            "currency_preference": self._currency_monitor.snapshot(),
             "metrics": _loads(state.metrics_json),
         }
 

@@ -173,6 +173,8 @@ def normalize_save_amounts(
     直到当前存档的交易全部覆盖，避免大存档永远只处理前 5,000 条。
     """
     profile = detection.resolved_currency(db, save_id)
+    # 批量预加载历史汇率快照：避免每笔交易/条款都查询数据库。
+    rate_series = engine.load_snapshot_series(db, target_currency)
     created = 0
     converted = 0
     unavailable = 0
@@ -245,6 +247,7 @@ def normalize_save_amounts(
                     },
                     flush=False,
                     existing=existing,
+                    rate_series=rate_series,
                 )
                 created += 1
                 if conversion.converted_amount is not None:
@@ -292,6 +295,7 @@ def normalize_save_amounts(
             },
             flush=False,
             existing=existing,
+            rate_series=rate_series,
         )
         created += 1
         if conversion.converted_amount is not None:

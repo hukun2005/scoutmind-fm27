@@ -3151,6 +3151,35 @@ class SaveCurrencyProfile(TimestampMixin, Base):
     detected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
 
+class CurrencyIndexCalibration(TimestampMixin, Base):
+    """FM27 偏好文件“货币索引 → ISO 4217”的真实校准记录（全局、非按存档）。
+
+    只有 ``verification=VERIFIED_MAPPING`` 且 ``game_build`` 与存档构建一致的记录
+    才允许自动应用；构建未知或未校准时保持 UNKNOWN，绝不猜测。
+    """
+
+    __tablename__ = "currency_index_calibrations"
+    __table_args__ = (
+        UniqueConstraint(
+            "game_build", "currency_index", name="uq_currency_calibration_build_index"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    game_build: Mapped[str | None] = mapped_column(String(64), index=True)
+    currency_index: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    iso_code: Mapped[str] = mapped_column(String(8), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(64))
+    symbol: Mapped[str | None] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    method: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    verification: Mapped[str] = mapped_column(
+        String(24), default="UNVERIFIED_MAPPING", nullable=False
+    )
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
 class CurrencyConversion(TimestampMixin, Base):
     """一次金额归一化的可追溯记录（AI 标准化币种）。
 

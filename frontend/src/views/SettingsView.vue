@@ -60,6 +60,37 @@ const saveCurrency = ref<CurrencyCode>('EUR')
 const saveCurrencyStatus = ref('UNKNOWN')
 const saveCurrencyStatusText = ref('尚未识别')
 const declaringSaveCurrency = ref(false)
+/** 游戏内货币偏好（只读）：只有已验证且构建匹配的索引才会自动应用。 */
+const fm27PreferenceText = ref('只读偏好：尚未读取')
+
+async function loadFm27Preference(): Promise<void> {
+  try {
+    const response = await fetch('/api/v1/currency/fm27-preferences', { cache: 'no-store' })
+    if (!response.ok) {
+      fm27PreferenceText.value = '无法读取游戏内货币偏好'
+      return
+    }
+    const payload = (await response.json()) as {
+      available?: boolean
+      selected_currency_index?: number | null
+      detected_iso?: string | null
+      mapping_resolution?: { status?: string; reason?: string } | null
+    }
+    if (!payload.available) {
+      fm27PreferenceText.value = '未找到 FM27 偏好文件（游戏可能尚未运行）'
+      return
+    }
+    const index = payload.selected_currency_index
+    if (payload.detected_iso) {
+      fm27PreferenceText.value = `索引 ${index} → ${payload.detected_iso}（已验证，构建匹配）`
+    } else {
+      const reason = payload.mapping_resolution?.reason ?? '索引未校准'
+      fm27PreferenceText.value = `索引 ${index} · 不自动换算：${reason}`
+    }
+  } catch {
+    fm27PreferenceText.value = '无法读取游戏内货币偏好'
+  }
+}
 
 async function loadSaveCurrency(): Promise<void> {
   try {
@@ -269,6 +300,7 @@ onMounted(() => {
   void load()
   void loadDesktop()
   void loadSaveCurrency()
+  void loadFm27Preference()
   if (autoRefreshRates.value) {
     refreshRates()
       .then(() => {
@@ -384,6 +416,13 @@ onMounted(() => {
               </el-select>
               <el-button size="small" :loading="declaringSaveCurrency" @click="declareSaveCurrency">声明</el-button>
               <span class="sm-text-2xs sm-text-faint">{{ saveCurrencyStatusText }}</span>
+            </dd>
+          </div>
+          <div>
+            <dt>游戏内货币</dt>
+            <dd>
+              <span class="sm-text-2xs sm-text-faint">{{ fm27PreferenceText }}</span>
+              <span class="sm-text-2xs sm-text-faint">只读偏好文件，不改游戏设置；未校准不换算。</span>
             </dd>
           </div>
           <div>

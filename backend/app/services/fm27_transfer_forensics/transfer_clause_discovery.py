@@ -10,9 +10,12 @@ from dataclasses import dataclass
 
 from .constants import (
     CLAUSE_APPEARANCE,
+    CLAUSE_EXTRA_BONUS,
     CLAUSE_INSTALLMENT,
     CLAUSE_INTERNATIONAL_APPEARANCE,
+    CLAUSE_LOAN_MONTHLY_FEE,
     CLAUSE_SELL_ON_PROFIT,
+    KIND_LOAN,
     TERMS_READ_COMPLETE,
 )
 from .transfer_record_discovery import RawTerms, RawTransferRow
@@ -50,23 +53,31 @@ def _key(source_record_id: str, clause_type: str, index: int) -> str:
 
 
 def discover_clauses(row: RawTransferRow, source_record_id: str) -> list[DiscoveredClause]:
-    """从一行真实记录提取条款。没有条款块时返回空列表（不代表没有条款）。"""
+    """从一行真实记录提取条款。没有条款块时返回空列表（不代表没有条款）。
+
+    租借行（kind=3）与永久转会行使用同一套条款块结构，但金额语义不同：
+    租借的 ``installments`` 是租借费分期，``appearance`` 是租借期间出场奖励。
+    """
 
     terms: RawTerms = row.terms
     if not terms.present or terms.status != TERMS_READ_COMPLETE:
         return []
+    is_loan = row.kind == KIND_LOAN
+    fee_label = "租借费" if is_loan else "转会费"
+    appearance_label = "租借期间联赛出场" if is_loan else "联赛出场"
+    international_label = "租借期间国家队出场" if is_loan else "国家队出场"
     clauses: list[DiscoveredClause] = []
     for index, (total, count, interval) in enumerate(terms.installments):
         clauses.append(
             DiscoveredClause(
                 clause_type=CLAUSE_INSTALLMENT,
                 amount=float(total),
-                trigger_condition=f"分 {count} 期，每 {interval} 个月一期（总额语义未验证）",
+                trigger_condition=f"{fee_label}分 {count} 期，每 {interval} 个月一期（总额语义未验证）",
                 mandatory=True,
                 conditional=False,
                 raw_value=(
                     f"total={total};count={count};interval_months={interval};"
-                    "basis=UNVERIFIED_TOTAL"
+                    f"basis=UNVERIFIED_TOTAL;row_kind={'loan' if is_loan else 'permanent'}"
                 ),
                 verification_status="PARTIALLY_VERIFIED",
                 dedupe_key=_key(source_record_id, CLAUSE_INSTALLMENT, index),
@@ -77,7 +88,7 @@ def discover_clauses(row: RawTransferRow, source_record_id: str) -> list[Discove
             DiscoveredClause(
                 clause_type=CLAUSE_APPEARANCE,
                 amount=float(fee),
-                trigger_condition=f"联赛出场达到 {appearances} 次",
+                trigger_condition=f"{appearance_label}达到 {appearances} 次",
                 raw_value=f"fee={fee};appearances={appearances}",
                 dedupe_key=_key(source_record_id, CLAUSE_APPEARANCE, index),
             )
@@ -87,9 +98,11 @@ def discover_clauses(row: RawTransferRow, source_record_id: str) -> list[Discove
             DiscoveredClause(
                 clause_type=CLAUSE_INTERNATIONAL_APPEARANCE,
                 amount=float(fee),
-                trigger_condition=f"国家队出场达到 {appearances} 次",
+                trigger_condition=f"{international_label}达到 {appearances} 次",
                 raw_value=f"fee={fee};appearances={appearances}",
-                dedupe_key=_key(source_record_id, CLAUSE_INTERNATIONAL_APPEARANCE, index),
+                dedupe_key=_key(
+                    source_record_id, CLAUSE_INTERNATIONAL_APPEARANCE, index
+                ),
             )
         )
     if terms.sell_on_profit_percent:
@@ -101,6 +114,49 @@ def discover_clauses(row: RawTransferRow, source_record_id: str) -> list[Discove
                 conditional=True,
                 raw_value=f"profit_percent={terms.sell_on_profit_percent}",
                 dedupe_key=_key(source_record_id, CLAUSE_SELL_ON_PROFIT, 0),
+            )
+        )
+    # list4/list5：结构与出场费一致，但 fmsave 未公开语义。保存真实原值，
+    # 以 UNVERIFIED 进入数据库，绝不当作已确认的进球/奖杯奖金。
+    for index, item in enumerate(terms.extra_bonuses):
+        clauses.append(
+            DiscoveredClause(
+                clause_type=CLAUSE_EXTRA_BONUS,
+                amount=float(item.fee),
+                trigger_condition=(
+                    f"附加奖励阈值 {item.threshold}（{item.list_key}，语义未校准）"
+                ),
+                conditional=True,
+                verification_status="UNVERIFIED",
+                raw_value=(
+                    f"list={item.list_key};fee={item.fee};threshold={item.threshold};"
+                    f"raw={item.raw_hex}"
+                ),
+                dedupe_key=_key(source_record_id, CLAUSE_EXTRA_BONUS, index),
+            )
+        )
+    # 租借 schema 36 月费：语义来自 fmsave loan_offers() 文档，未在游戏界面复核。
+    monthly_items = (
+        ("playing_monthly_fee", terms.monthly_fee_playing),
+        ("unused_monthly_fee", terms.monthly_fee_unused),
+    )
+    for index, (field, value) in enumerate(monthly_items):
+        if not value:
+            continue
+        clauses.append(
+            DiscoveredClause(
+                clause_type=CLAUSE_LOAN_MONTHLY_FEE,
+                amount=float(value),
+                trigger_condition=(
+                    "租借期间每月"
+                    + ("出场费" if field == "playing_monthly_fee" else "未出场费")
+                    + "（schema 36 字段，未在游戏界面复核）"
+                ),
+                mandatory=True,
+                conditional=False,
+                verification_status="PARTIALLY_VERIFIED",
+                raw_value=f"field={field};value={value}",
+                dedupe_key=_key(source_record_id, CLAUSE_LOAN_MONTHLY_FEE, index),
             )
         )
     return clauses
