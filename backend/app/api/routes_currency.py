@@ -31,28 +31,49 @@ def _ensure_rates(db: Session) -> None:
         db.rollback()
 
 
+def _derive_currency_status(mode: str, snapshot) -> str:
+    """统一货币状态：独立模式优先，其次按偏好文件/校准/构建判定。"""
+    if mode == engine.CURRENCY_MODE_INDEPENDENT:
+        return engine.CURRENCY_STATUS_USER_OVERRIDE
+    if not snapshot.available:
+        return engine.CURRENCY_STATUS_PREFERENCE_UNAVAILABLE
+    resolution = snapshot.mapping_resolution or {}
+    if resolution.get("status") == "BUILD_MISMATCH":
+        return engine.CURRENCY_STATUS_BUILD_MISMATCH
+    if snapshot.detected_iso:
+        return engine.CURRENCY_STATUS_FM27_DETECTED
+    return engine.CURRENCY_STATUS_UNRESOLVED
+
+
 @router.get("/currency/config", summary="货币系统配置（基准币种、支持列表、显示偏好、汇率状态）")
 def currency_config(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
     _ensure_rates(db)
     preference = engine.get_display_preference(db, user.id)
+    snapshot = fm_preferences.read_currency_preference(game_build=save.game_build, db=db)
     db.commit()
     return {
         "base_currency": BASE_CURRENCY,
         "supported": engine.supported_catalog(),
         "preference": {
             "display_currency": preference.display_currency,
+            "mode": preference.mode,
+            "source": preference.source,
             "show_original": preference.show_original,
             "show_rate_source": preference.show_rate_source,
         },
+        "currency_status": _derive_currency_status(preference.mode, snapshot),
+        "game_build": save.game_build,
         "rates": engine.rates_summary(db),
         "rules": {
             "original_amount_immutable": True,
             "historical_rate_required": True,
             "unknown_currency_never_assumed": True,
             "decimal_math": True,
+            "default_mode": engine.CURRENCY_MODE_FOLLOW,
         },
     }
 
@@ -118,12 +139,18 @@ def manual_rates(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict
 
 @router.get("/currency/preference", summary="读取全局显示币种偏好")
 def get_preference(
-    db: Session = Depends(get_db), user: User = Depends(get_current_user)
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
     row = engine.get_display_preference(db, user.id)
+    snapshot = fm_preferences.read_currency_preference(game_build=save.game_build, db=db)
     db.commit()
     return {
         "display_currency": row.display_currency,
+        "mode": row.mode,
+        "source": row.source,
+        "currency_status": _derive_currency_status(row.mode, snapshot),
         "show_original": row.show_original,
         "show_rate_source": row.show_rate_source,
     }
@@ -134,25 +161,49 @@ def update_preference(
     payload: dict[str, Any],
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
     display = payload.get("display_currency")
-    if display is None:
+    mode = payload.get("mode")
+    if display is None and mode is None:
         raise HTTPException(
-            status_code=422, detail={"code": "invalid_currency", "message": "缺少 display_currency"}
+            status_code=422,
+            detail={"code": "invalid_preference", "message": "缺少 display_currency 或 mode"},
+        )
+    if mode is not None and mode not in engine.CURRENCY_MODES:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_mode", "message": f"不支持的货币模式 {mode!r}"},
         )
     try:
-        row = engine.set_display_preference(
-            db,
-            user.id,
-            display_currency=str(display),
-            show_original=payload.get("show_original"),
-            show_rate_source=payload.get("show_rate_source"),
-        )
+        if display is None:
+            row = engine.set_currency_mode(db, user.id, str(mode))
+        else:
+            row = engine.set_display_preference(
+                db,
+                user.id,
+                display_currency=str(display),
+                mode=str(mode) if mode is not None else None,
+                show_original=payload.get("show_original"),
+                show_rate_source=payload.get("show_rate_source"),
+            )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail={"code": "invalid_currency", "message": str(exc)}) from exc
+
+    # 切回“跟随 FM27”时立即读取游戏当前货币并同步，用户无需逐页重选。
+    if row.mode == engine.CURRENCY_MODE_FOLLOW:
+        snapshot = fm_preferences.read_currency_preference(game_build=save.game_build, db=db)
+        if snapshot.detected_iso:
+            engine.sync_display_currency_from_save(
+                db, user_id=user.id, currency=snapshot.detected_iso
+            )
+    snapshot = fm_preferences.read_currency_preference(game_build=save.game_build, db=db)
     db.commit()
     return {
         "display_currency": row.display_currency,
+        "mode": row.mode,
+        "source": row.source,
+        "currency_status": _derive_currency_status(row.mode, snapshot),
         "show_original": row.show_original,
         "show_rate_source": row.show_rate_source,
     }
@@ -191,17 +242,25 @@ def save_currency(
 
 @router.get("/currency/fm27-preferences", summary="FM27 游戏内货币偏好（只读、原始索引 + 校准结果）")
 def fm27_currency_preferences(
-    game_build: str | None = Query(default=None, max_length=64),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
     """返回游戏偏好中的货币索引、文件指纹与**真实校准结果**。
 
-    只有与 ``game_build`` 匹配的 VERIFIED 校准才会返回 ``detected_iso``；
-    未提供构建或未校准时保持 ``detected_iso=None``，绝不猜测。
+    游戏构建由后端从当前活动存档自动获取，前端不需要（也不应该）传构建号。
+    只有与存档构建匹配的 VERIFIED 校准才会返回 ``detected_iso``。
     """
-    snapshot = fm_preferences.read_currency_preference(game_build=game_build, db=db)
+    snapshot = fm_preferences.read_currency_preference(game_build=save.game_build, db=db)
+    preference = engine.get_display_preference(db, user.id)
+    db.commit()
     return {
         **snapshot.to_dict(),
+        "game_build": save.game_build,
+        "build_source": "active_save",
+        "currency_mode": preference.mode,
+        "display_currency": preference.display_currency,
+        "currency_status": _derive_currency_status(preference.mode, snapshot),
         "note": (
             "只读取游戏偏好文件，不修改游戏，不模拟点击；"
             "索引→ISO 只使用有真实证据且构建匹配的校准。"

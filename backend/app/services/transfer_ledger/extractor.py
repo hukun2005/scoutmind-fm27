@@ -134,6 +134,14 @@ class ExtractionResult:
     skipped_by_status: dict[int, int]
     clause_state_counts: dict[str, int]
     warnings: list[str] = field(default_factory=list)
+    #: V4.5.7 逐层审计：未入库原因必须可解释、可追溯。
+    non_transfer_rows: int = 0
+    unreadable_transfer_rows: int = 0
+    duplicate_source_ids: int = 0
+    missing_player_uid: int = 0
+    missing_buyer_uid: int = 0
+    missing_seller_uid: int = 0
+    learning_eligible_records: int = 0
 
     def summary(self) -> dict[str, object]:
         verified = sum(1 for r in self.records if r.verification == VERIFIED)
@@ -164,6 +172,13 @@ class ExtractionResult:
             "installments": sum(len(r.installments) for r in self.records),
             "clause_state_counts": dict(self.clause_state_counts),
             "skipped_by_status": dict(self.skipped_by_status),
+            "non_transfer_rows": self.non_transfer_rows,
+            "unreadable_transfer_rows": self.unreadable_transfer_rows,
+            "duplicate_source_ids": self.duplicate_source_ids,
+            "missing_player_uid": self.missing_player_uid,
+            "missing_buyer_uid": self.missing_buyer_uid,
+            "missing_seller_uid": self.missing_seller_uid,
+            "learning_eligible_records": self.learning_eligible_records,
             "warnings": list(self.warnings),
         }
 
@@ -362,6 +377,16 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
         for row in walk.rows:
             if row.status_code is not None:
                 counts[row.status_code] = counts.get(row.status_code, 0) + 1
+        duplicate_source_ids = len(records) - len({r.source_record_id for r in records})
+        missing_player_uid = sum(1 for r in records if not r.player_uid)
+        missing_buyer_uid = sum(1 for r in records if not r.buyer_club_uid)
+        missing_seller_uid = sum(
+            1
+            for r in records
+            if not r.seller_club_uid
+            and r.seller_team_id not in (0, MISSING_REFERENCE)
+        )
+        learning_eligible_records = sum(1 for r in records if r.learning_eligible)
         return ExtractionResult(
             build=resolver.build,
             game_date=resolver.game_date,
@@ -377,6 +402,13 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
             skipped_by_status=skipped_by_status,
             clause_state_counts=clause_state_counts,
             warnings=warnings,
+            non_transfer_rows=walk.non_transfer_rows,
+            unreadable_transfer_rows=walk.unreadable_transfer_rows,
+            duplicate_source_ids=duplicate_source_ids,
+            missing_player_uid=missing_player_uid,
+            missing_buyer_uid=missing_buyer_uid,
+            missing_seller_uid=missing_seller_uid,
+            learning_eligible_records=learning_eligible_records,
         )
     finally:
         resolver.close()

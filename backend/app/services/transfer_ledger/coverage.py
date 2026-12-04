@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
+from ..fm27_transfer_forensics.constants import status_semantics
 from .constants import PARTIALLY_VERIFIED, STATUS_COMPLETED, STATUS_PENDING, VERIFIED
 from .extractor import ExtractionResult
 
@@ -97,6 +98,36 @@ class SelectedLeagueTransferCoverageAuditor:
                 if record.clauses:
                     bucket["with_clauses"] += 1
 
+        skipped_named: Counter[str] = Counter()
+        for code, count in result.skipped_by_status.items():
+            skipped_named[status_semantics(int(code)).status] += int(count)
+        rows_not_walked = max(
+            0, result.rows_total - result.parsed_rows - result.empty_slots
+        )
+        layers = {
+            "save_declared_rows": result.rows_total,
+            "rows_boundary_parsed": result.parsed_rows,
+            "empty_slots": result.empty_slots,
+            "rows_not_walked": rows_not_walked,
+            "non_transfer_rows": result.non_transfer_rows,
+            "unreadable_transfer_rows": result.unreadable_transfer_rows,
+            "status_completed": completed,
+            "status_pending": pending,
+            "status_cancelled": skipped_named.get("CANCELLED", 0),
+            "status_rejected": skipped_named.get("REJECTED", 0),
+            "status_unrecognized": skipped_named.get("UNKNOWN", 0),
+            "records_stored": len(records),
+            "duplicate_source_ids": result.duplicate_source_ids,
+            "missing_player_uid": result.missing_player_uid,
+            "missing_buyer_uid": result.missing_buyer_uid,
+            "missing_seller_uid": result.missing_seller_uid,
+            "learning_eligible_records": result.learning_eligible_records,
+            "note": (
+                "声明行数 = 已遍历边界行 + 空槽 + 未遍历尾部；"
+                "类型非转会/字段不可读的行不会为了提升覆盖率而强行入库。"
+            ),
+        }
+
         return {
             "scope": {
                 "nation_ids": list(self.nation_ids) if self.nation_ids else None,
@@ -124,6 +155,7 @@ class SelectedLeagueTransferCoverageAuditor:
                 "partial_reasons": dict(partial_reasons.most_common(10)),
                 "skipped_by_status": {str(k): v for k, v in result.skipped_by_status.items()},
             },
+            "layers": layers,
             "clauses": {
                 "transactions_with_clause_records": clause_transactions,
                 "clauses_total": sum(clause_types.values()),

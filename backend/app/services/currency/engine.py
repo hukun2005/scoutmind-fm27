@@ -49,6 +49,18 @@ from .constants import (
 #: 进程内汇率缓存；写操作会显式失效。键包含快照 id，避免不同日期互相污染。
 _RATE_CACHE: dict[tuple[str, str, str, int], Decimal] = {}
 
+#: V4.5.7 货币模式：默认跟随 FM27；只有用户明确选择才进入独立显示。
+CURRENCY_MODE_FOLLOW = "follow_fm27"
+CURRENCY_MODE_INDEPENDENT = "independent"
+CURRENCY_MODES = (CURRENCY_MODE_FOLLOW, CURRENCY_MODE_INDEPENDENT)
+
+#: V4.5.7 统一货币状态字段。
+CURRENCY_STATUS_FM27_DETECTED = "FM27_DETECTED"
+CURRENCY_STATUS_USER_OVERRIDE = "USER_DISPLAY_OVERRIDE"
+CURRENCY_STATUS_UNRESOLVED = "UNRESOLVED"
+CURRENCY_STATUS_BUILD_MISMATCH = "BUILD_MISMATCH"
+CURRENCY_STATUS_PREFERENCE_UNAVAILABLE = "PREFERENCE_UNAVAILABLE"
+
 
 def invalidate_cache() -> None:
     """汇率快照写入/删除后调用。"""
@@ -460,6 +472,8 @@ def get_display_preference(db: Session, user_id: int) -> CurrencyDisplayPreferen
         row = CurrencyDisplayPreference(
             user_id=user_id,
             display_currency=BASE_CURRENCY,
+            source="default",
+            mode=CURRENCY_MODE_FOLLOW,
             show_original=True,
             show_rate_source=True,
         )
@@ -473,20 +487,111 @@ def set_display_preference(
     user_id: int,
     *,
     display_currency: str,
+    mode: str | None = None,
     show_original: bool | None = None,
     show_rate_source: bool | None = None,
 ) -> CurrencyDisplayPreference:
     code = normalize_currency(display_currency)
     if code not in SUPPORTED_CURRENCIES:
         raise ValueError(f"不支持的显示币种 {display_currency!r}")
+    if mode is not None and mode not in CURRENCY_MODES:
+        raise ValueError(f"不支持的货币模式 {mode!r}")
     row = get_display_preference(db, user_id)
     row.display_currency = code
+    if mode is not None:
+        row.mode = mode
+    # 只有“独立显示”模式下的手动选择才记为 user；跟随模式下由游戏检测接管。
+    row.source = "user" if row.mode == CURRENCY_MODE_INDEPENDENT else "save_detection"
     if show_original is not None:
         row.show_original = bool(show_original)
     if show_rate_source is not None:
         row.show_rate_source = bool(show_rate_source)
     db.flush()
     return row
+
+
+def set_currency_mode(
+    db: Session, user_id: int, mode: str
+) -> CurrencyDisplayPreference:
+    """切换货币模式；切回“跟随 FM27”时立即重新读取游戏当前货币。"""
+    if mode not in CURRENCY_MODES:
+        raise ValueError(f"不支持的货币模式 {mode!r}")
+    row = get_display_preference(db, user_id)
+    row.mode = mode
+    if mode == CURRENCY_MODE_INDEPENDENT:
+        row.source = "user"
+    else:
+        # 跟随模式：清掉旧的人工标记，交给下一次游戏检测覆盖。
+        row.source = "save_detection"
+    db.flush()
+    return row
+
+
+def sync_display_currency_from_save(
+    db: Session, *, user_id: int, currency: str | None
+) -> dict[str, Any]:
+    """把识别到的存档币种同步为全局显示币种（不修改任何原始金额）。
+
+    V4.5.7 规则：
+
+    * ``mode=follow_fm27``（默认）：FM27 当前货币优先，覆盖旧的 ``source=user``；
+    * ``mode=independent``：用户明确选择的独立显示模式，自动同步不得覆盖；
+    * 返回统一状态字段：``FM27_DETECTED`` / ``USER_DISPLAY_OVERRIDE`` /
+      ``UNRESOLVED`` / ``BUILD_MISMATCH`` / ``PREFERENCE_UNAVAILABLE``。
+    """
+    row = get_display_preference(db, user_id)
+    mode = getattr(row, "mode", None) or CURRENCY_MODE_FOLLOW
+    if not currency:
+        return {
+            "applied": False,
+            "status": CURRENCY_STATUS_UNRESOLVED,
+            "display_currency": row.display_currency,
+            "source": row.source,
+            "mode": mode,
+            "reason": "存档币种未知：保持当前显示币种",
+        }
+    code = normalize_currency(currency)
+    if code not in SUPPORTED_CURRENCIES:
+        return {
+            "applied": False,
+            "status": CURRENCY_STATUS_UNRESOLVED,
+            "display_currency": row.display_currency,
+            "source": row.source,
+            "mode": mode,
+            "reason": f"不支持的币种 {currency!r}：保持当前显示币种",
+        }
+    if mode == CURRENCY_MODE_INDEPENDENT:
+        return {
+            "applied": False,
+            "status": CURRENCY_STATUS_USER_OVERRIDE,
+            "display_currency": row.display_currency,
+            "source": row.source,
+            "mode": mode,
+            "reason": "用户已选择独立显示模式，自动同步不覆盖",
+        }
+    if row.display_currency == code and row.source == "save_detection":
+        return {
+            "applied": False,
+            "status": CURRENCY_STATUS_FM27_DETECTED,
+            "display_currency": code,
+            "source": row.source,
+            "mode": mode,
+            "reason": "显示币种已是 FM27 当前币种",
+        }
+    previous = row.display_currency
+    row.display_currency = code
+    row.source = "save_detection"
+    row.mode = CURRENCY_MODE_FOLLOW
+    db.flush()
+    return {
+        "applied": True,
+        "status": CURRENCY_STATUS_FM27_DETECTED,
+        "previous_display_currency": previous,
+        "display_currency": code,
+        "source": "save_detection",
+        "mode": CURRENCY_MODE_FOLLOW,
+        "note": "只更新全局展示设置；原始金额、币种与历史汇率均未修改。",
+    }
 
 
 def rates_summary(db: Session, base: str = BASE_CURRENCY) -> dict[str, Any]:
@@ -544,5 +649,6 @@ __all__ = [
     "set_display_preference",
     "snapshot_on_or_before",
     "supported_catalog",
+    "sync_display_currency_from_save",
     "upsert_snapshot",
 ]

@@ -25,6 +25,11 @@ from ...models import FmSave, SaveCurrencyProfile
 from ...utils import utcnow
 from . import calibration, fm_preferences
 from .constants import SAVE_CURRENCY_DETECTED
+from .engine import (
+    CURRENCY_STATUS_BUILD_MISMATCH,
+    CURRENCY_STATUS_FM27_DETECTED,
+    CURRENCY_STATUS_UNRESOLVED,
+)
 
 #: 最近变化历史最多保留多少条（内存态，不落库）。
 MAX_HISTORY = 20
@@ -124,12 +129,19 @@ class CurrencyPreferenceMonitor:
         build = save.game_build
         resolution = calibration.resolve_index(index, game_build=build, db=db)
         scope = self._scope_match(data.get("last_saved_game"), save)
+        if resolution.status == "BUILD_MISMATCH":
+            currency_status = CURRENCY_STATUS_BUILD_MISMATCH
+        elif resolution.verified:
+            currency_status = CURRENCY_STATUS_FM27_DETECTED
+        else:
+            currency_status = CURRENCY_STATUS_UNRESOLVED
         result: dict[str, Any] = {
             "save_id": save.id,
             "index": index,
             "game_build": build,
             "scope_match": scope,
             "resolution": resolution.to_dict(),
+            "currency_status": currency_status,
         }
         if not scope:
             return {
@@ -174,12 +186,28 @@ class CurrencyPreferenceMonitor:
         )
         profile.detected_at = utcnow()
         db.flush()
+        display_sync = self._sync_display_currency(db, save, resolution.iso)
         return {
             **result,
             "applied": True,
             "currency": resolution.iso,
+            "display_sync": display_sync,
             "note": "自动识别只解释币种，不修改任何原始金额或历史汇率。",
         }
+
+    @staticmethod
+    def _sync_display_currency(
+        db: Session, save: FmSave, currency: str | None
+    ) -> dict[str, Any]:
+        """把存档币种同步到全局显示币种；失败只记录，不影响存档识别。"""
+        try:
+            from . import engine
+
+            return engine.sync_display_currency_from_save(
+                db, user_id=save.user_id, currency=currency
+            )
+        except Exception as exc:  # noqa: BLE001 - 展示同步失败不能回滚存档识别
+            return {"applied": False, "reason": f"{type(exc).__name__}: {exc}"}
 
     @staticmethod
     def _scope_match(last_saved_game: str | None, save: FmSave) -> bool:

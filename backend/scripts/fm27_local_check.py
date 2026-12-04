@@ -33,7 +33,11 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.services.currency import calibration, fm_preferences  # noqa: E402
-from app.services.fm27_transfer_forensics.constants import KIND_LOAN, KIND_PERMANENT  # noqa: E402
+from app.services.fm27_transfer_forensics.constants import (  # noqa: E402
+    KIND_LOAN,
+    KIND_PERMANENT,
+    status_semantics,
+)
 from app.services.fm27_transfer_forensics.save_section_scanner import read_section  # noqa: E402
 from app.services.fm27_transfer_forensics.transfer_record_discovery import walk_transfer_rows  # noqa: E402
 
@@ -98,6 +102,7 @@ def _transfer_scan(path: Path) -> dict[str, object]:
         kinds = {KIND_PERMANENT: 0, KIND_LOAN: 0}
         loan_with_terms = 0
         loan_future_blocks = 0
+        status_named: dict[str, int] = {}
         for row in walk.rows:
             if row.kind in kinds:
                 kinds[row.kind] += 1
@@ -105,9 +110,19 @@ def _transfer_scan(path: Path) -> dict[str, object]:
                 if row.terms.present:
                     loan_with_terms += 1
                 loan_future_blocks += len(row.terms.loan_future_terms)
+            if row.status_code is not None:
+                label = status_semantics(row.status_code).status
+                status_named[label] = status_named.get(label, 0) + 1
         return {
             "readable": True,
             "declared_rows": declared,
+            "rows_boundary_parsed": walk.parsed_rows,
+            "empty_slots": walk.empty_slots,
+            "rows_not_walked": max(0, declared - walk.parsed_rows - walk.empty_slots),
+            "non_transfer_rows": walk.non_transfer_rows,
+            "unreadable_transfer_rows": walk.unreadable_transfer_rows,
+            "status_breakdown": status_named,
+            "walk_error": walk.error,
             "permanent_rows": kinds[KIND_PERMANENT],
             "loan_rows": kinds[KIND_LOAN],
             "loan_rows_with_terms": loan_with_terms,
@@ -197,7 +212,7 @@ def main() -> int:
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
-    print("ScoutMind FM27 V4.5.6 本机验收（只读）")
+    print("ScoutMind FM27 V4.5.7 本机验收（只读）")
     game = report["game"]  # type: ignore[index]
     print(f"- 游戏进程：{'运行中' if game.get('running') else '未检测到'}")
     pref = report["preferences"]  # type: ignore[index]
@@ -220,6 +235,13 @@ def main() -> int:
             f"永久 {transfers.get('permanent_rows')} / 租借 {transfers.get('loan_rows')} / "
             f"租借含条款 {transfers.get('loan_rows_with_terms')}"
         )
+        print(
+            f"  逐层：边界可解析 {transfers.get('rows_boundary_parsed')} / "
+            f"空槽 {transfers.get('empty_slots')} / 未遍历 {transfers.get('rows_not_walked')} / "
+            f"非转会行 {transfers.get('non_transfer_rows')} / "
+            f"字段不可读 {transfers.get('unreadable_transfer_rows')}"
+        )
+        print(f"  状态：{transfers.get('status_breakdown')}")
     db = report.get("database")
     if isinstance(db, dict) and db.get("save_count") is not None:
         print(f"- 数据库存档：{db.get('save_count')} 个（货币状态按存档隔离）")

@@ -3126,6 +3126,12 @@ class CurrencyDisplayPreference(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     display_currency: Mapped[str] = mapped_column(String(8), default="EUR", nullable=False)
+    #: default / user / save_detection；用户显式选择后自动同步不得覆盖。
+    source: Mapped[str] = mapped_column(String(24), default="default", nullable=False)
+    #: V4.5.7 货币模式：follow_fm27（默认，跟随游戏）/ independent（用户独立显示）。
+    mode: Mapped[str] = mapped_column(
+        String(24), default="follow_fm27", server_default="follow_fm27", nullable=False
+    )
     show_original: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     show_rate_source: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
