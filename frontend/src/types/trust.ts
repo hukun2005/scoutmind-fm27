@@ -2,10 +2,14 @@
 
 export type TrustState =
   | 'verified'
+  | 'partial'
+  | 'unverified'
   | 'computed'
   | 'rule'
+  | 'ai_inferred'
   | 'missing'
   | 'insufficient'
+  | 'demo'
   | 'anomaly'
   | 'unavailable'
 

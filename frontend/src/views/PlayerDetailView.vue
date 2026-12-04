@@ -872,6 +872,7 @@ void loadRoles()
                   年龄 <strong>{{ summary.age === null ? EMPTY : `${summary.age} 岁` }}</strong>
                 </span>
                 <span class="player-chip">国籍 <strong>{{ displayText(summary.nationality) }}</strong></span>
+                <span class="player-chip">身价 <strong>{{ formatMoney(summary.market_value) }}</strong></span>
                 <span class="player-chip">合同到期 <strong>{{ formatDate(summary.contract_end) }}</strong></span>
                 <ConfidenceTag :confidence="valuation?.confidence ?? null" />
               </div>

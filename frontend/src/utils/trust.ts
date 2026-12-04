@@ -16,6 +16,16 @@ export const TRUST_META: Record<TrustState, TrustDefinition> = {
     tone: 'success',
     description: '来源直接提供该字段，覆盖率达标，可以直接引用。',
   },
+  partial: {
+    label: '部分验证',
+    tone: 'brand',
+    description: '部分字段有直接来源，仍有字段缺失或未复核；结论只覆盖已提供的部分。',
+  },
+  unverified: {
+    label: '未验证',
+    tone: 'warning',
+    description: '有记录但缺少可追溯来源或置信度不足，引用前需要人工确认。',
+  },
   computed: {
     label: '已计算',
     tone: 'info',
@@ -26,10 +36,20 @@ export const TRUST_META: Record<TrustState, TrustDefinition> = {
     tone: 'brand',
     description: '由明确规则或阈值生成，是判断而不是预测事实。',
   },
+  ai_inferred: {
+    label: 'AI 推测',
+    tone: 'info',
+    description: '由模型基于样本推断，不是游戏内事实；不能当作真实成交或确定报价。',
+  },
   missing: {
     label: '数据缺失',
     tone: 'neutral',
     description: '来源没有提供该字段；未知值保持为空，不会用 0 补齐。',
+  },
+  demo: {
+    label: '演示数据',
+    tone: 'neutral',
+    description: '仅用于界面演示，不进入真实市场统计、报价或学习样本。',
   },
   insufficient: {
     label: '数据不足',
