@@ -14,7 +14,6 @@ from ..ingestion.attributes import position_group
 from ..localization import describe_player_name, dictionary, is_chinese_query, resolve_player_name_info, resolve_player_name_zh
 from ..models import (
     Club,
-    LoanRecord,
     Player,
     PlayerAttribute,
     PlayerAttributeValue,
