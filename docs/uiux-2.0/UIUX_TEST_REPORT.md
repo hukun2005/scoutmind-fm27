@@ -65,7 +65,18 @@ node scripts/uiux-2.0-screenshots.mjs   # 需先启动 npm run dev (127.0.0.1:51
 
 9 张 1440×900 截图见 `docs/uiux-2.0/screenshots/`，详见 `UIUX_SCREENSHOT_REPORT.md`。
 
-## 5. 未执行项与原因
+## 5. GitHub Actions（PR #66）
+
+| 检查 | 结果 |
+| --- | --- |
+| Frontend (typecheck + build) | ✅ pass（58s） |
+| Playwright (governance) | ✅ pass（3m58s） |
+| Upload / identity / agent isolation regressions | ✅ pass（3m35s） |
+| PostgreSQL migration compatibility | ✅ pass（52s） |
+| .NET readers and agent | ✅ pass（1m13s） |
+| Backend (pytest + migrations) | ⏳ 撰写时仍在运行（同一时段 `main` 的同一任务也在长时间运行，属仓库既有耗时，本次未改动后端） |
+
+## 6. 未执行项与原因
 
 | 项 | 状态 | 原因 |
 | --- | --- | --- |
