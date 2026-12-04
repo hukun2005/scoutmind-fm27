@@ -85,6 +85,9 @@ const isAdvancedRoute = computed(() => ADVANCED_ROUTE_KEYS.has(routeName.value))
 const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : '工作台'))
 const centerLabel = computed(() => (isAdvancedRoute.value ? '高级诊断' : activeCenter.value?.label ?? '工作台'))
 
+/** 中心名与页面名相同时不重复显示面包屑前缀。 */
+const showCenterCrumb = computed(() => centerLabel.value !== pageTitle.value)
+
 /** 顶栏下方的页签：当前中心的全部一级页面。 */
 const centerTabs = computed<NavLink[]>(() => activeCenter.value?.links ?? [])
 
@@ -288,11 +291,12 @@ onBeforeUnmount(() => {
           </IconButton>
           <div class="topbar__titles">
             <nav class="crumbs" aria-label="当前位置">
-              <span class="crumbs__center">{{ centerLabel }}</span>
-              <span class="crumbs__sep" aria-hidden="true">/</span>
+              <template v-if="showCenterCrumb">
+                <span class="crumbs__center">{{ centerLabel }}</span>
+                <span class="crumbs__sep" aria-hidden="true">/</span>
+              </template>
               <span class="crumbs__page">{{ pageTitle }}</span>
             </nav>
-            <span class="topbar__title">{{ pageTitle }}</span>
           </div>
         </div>
 
@@ -448,7 +452,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: var(--sm-space-1) var(--sm-space-2) var(--sm-space-4);
+  padding: var(--sm-space-1) var(--sm-space-2) var(--sm-space-3);
 }
 
 .brand__mark {
@@ -482,7 +486,7 @@ onBeforeUnmount(() => {
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -507,7 +511,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  padding: 5px var(--sm-space-2) 2px;
+  padding: 4px var(--sm-space-2) 1px;
   color: var(--sm-nav-muted);
 }
 
@@ -529,7 +533,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 5px var(--sm-space-2);
+  padding: 4px var(--sm-space-2);
   border-radius: var(--sm-radius-sm);
   color: var(--sm-nav-text);
   font-size: var(--sm-fs-sm);
@@ -600,7 +604,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 9px;
   width: 100%;
-  padding: 5px var(--sm-space-2);
+  padding: 4px var(--sm-space-2);
   border: 0;
   border-radius: var(--sm-radius-sm);
   background: none;
@@ -802,27 +806,28 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 5px;
   color: var(--sm-text-3);
-  font-size: var(--sm-fs-2xs);
+  font-size: var(--sm-fs-xs);
   white-space: nowrap;
+  min-width: 0;
 }
 
 .crumbs__center {
   color: var(--sm-accent-blue);
   font-weight: var(--sm-fw-medium);
+  font-size: var(--sm-fs-2xs);
 }
 
 .crumbs__sep {
   opacity: 0.6;
 }
 
-.topbar__title {
+.crumbs__page {
   color: var(--sm-text-primary);
   font-size: var(--sm-fs-md);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: 0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .topbar__right {
@@ -1162,10 +1167,6 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 430px) {
-  .topbar__title {
-    font-size: var(--sm-fs-sm);
-  }
-
   .topbar__save {
     width: 112px;
   }
