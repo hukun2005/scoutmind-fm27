@@ -41,6 +41,7 @@ def player_row(
     wage: int = 40_000,
     team_type: str | None = None,
     team_type_code: int | None = None,
+    ownership: dict | None = None,
 ) -> dict:
     """One player row for a scan."""
     birth = date(2026 - age, 5, 1)
@@ -69,6 +70,8 @@ def player_row(
         row["team_type"] = team_type
     if team_type_code is not None:
         row["team_type_code"] = team_type_code
+    if ownership is not None:
+        row["ownership"] = ownership
     return row
 
 

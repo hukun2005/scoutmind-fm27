@@ -145,6 +145,18 @@ export interface SuccessionRow {
   evidence: string[]
 }
 
+/** 一名外租球员：母俱乐部为本队，目前效力于 loan_club。 */
+export interface LoanOutEntry {
+  instance_id: number
+  name: string | null
+  name_zh?: string | null
+  loan_club_id?: number | null
+  loan_club?: string | null
+  start_date?: string | null
+  end_date?: string | null
+  status?: string | null
+}
+
 /** `GET /squad/overview` payload. */
 export interface SquadOverview {
   save_id: number
@@ -161,6 +173,8 @@ export interface SquadOverview {
   succession: SuccessionRow[]
   /** 阵容构成（一线队/预备队/青年队/外租/租入/未知），来自阵容名单。 */
   composition: SquadComposition
+  /** 外租球员：注册归属本队、目前效力其他俱乐部（来自真实租借记录）。 */
+  loans_out?: LoanOutEntry[]
   algorithm_version: string
   data_gaps?: string[]
   computed_at?: string

@@ -757,8 +757,20 @@ void loadClubs()
               <div class="pw-cell pw-cell--num pw-col--age">{{ row.age ?? '—' }}</div>
               <div class="pw-cell pw-col--club">
                 <div class="pw-cell__stack">
-                  <span class="pw-ellipsis" :title="displayText(row.club)">{{ displayText(row.club) }}</span>
-                  <span class="pw-sub pw-ellipsis">{{ row.club_id ? clubById.get(row.club_id)?.league ?? '' : '' }}</span>
+                  <span class="pw-ellipsis" :title="displayText(row.current_club ?? row.club)">
+                    {{ displayText(row.current_club ?? row.club) }}
+                    <span v-if="row.loan_status === 'on_loan'" class="pw-sub">（租借）</span>
+                    <span v-else-if="row.loan_status === 'free_agent'" class="pw-sub">（自由球员）</span>
+                  </span>
+                  <span class="pw-sub pw-ellipsis">
+                    {{
+                      row.loan_status === 'on_loan' && row.registered_club
+                        ? `注册：${row.registered_club}`
+                        : row.club_id
+                          ? clubById.get(row.club_id)?.league ?? ''
+                          : ''
+                    }}
+                  </span>
                 </div>
               </div>
               <div class="pw-cell pw-cell--num pw-cell--strong">{{ formatInt(row.ca) }}</div>
@@ -818,9 +830,19 @@ void loadClubs()
               </div>
               <span class="pw-pos">{{ shortPosition(row.position) }}</span>
             </header>
-            <p class="pw-card__club" :title="displayText(row.club)">
-              {{ displayText(row.club) }}
-              <span class="pw-sub">{{ row.club_id ? clubById.get(row.club_id)?.league ?? '' : '' }}</span>
+            <p class="pw-card__club" :title="displayText(row.current_club ?? row.club)">
+              {{ displayText(row.current_club ?? row.club) }}
+              <span v-if="row.loan_status === 'on_loan'" class="pw-sub">（租借）</span>
+              <span v-else-if="row.loan_status === 'free_agent'" class="pw-sub">（自由球员）</span>
+              <span class="pw-sub">
+                {{
+                  row.loan_status === 'on_loan' && row.registered_club
+                    ? `注册：${row.registered_club}`
+                    : row.club_id
+                      ? clubById.get(row.club_id)?.league ?? ''
+                      : ''
+                }}
+              </span>
             </p>
             <dl class="pw-card__stats">
               <div><dt>CA</dt><dd>{{ formatInt(row.ca) }}</dd></div>

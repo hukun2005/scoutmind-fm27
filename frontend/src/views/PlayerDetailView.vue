@@ -884,7 +884,11 @@ void loadRoles()
               <h2 class="player-hero__name"><PlayerName :name="summary.name" :name-zh="summary.name_zh" :name-status="summary.name_status" size="lg" show-original /></h2>
               <p class="player-hero__sub">
                 {{ positionLabel(summary.position) }} · {{ positionGroupLabel(summary.position_group) }} ·
-                {{ displayText(summary.club) }}
+                {{ displayText(summary.current_club ?? summary.club) }}
+                <template v-if="summary.loan_status === 'on_loan'">
+                  （租借{{ summary.registered_club ? ` · 注册归属：${summary.registered_club}` : '' }}）
+                </template>
+                <template v-else-if="summary.loan_status === 'free_agent'">（自由球员）</template>
               </p>
               <div class="player-hero__chips">
                 <span class="player-chip">

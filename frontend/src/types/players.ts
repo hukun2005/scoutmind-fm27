@@ -23,6 +23,16 @@ export interface PlayerSummary {
   position_group: string | null
   club: string | null
   club_id: number | null
+  /** 目前实际效力的俱乐部（租借期间为租借目的俱乐部）。 */
+  current_club?: string | null
+  current_club_id?: number | null
+  /** 注册归属（母俱乐部）；没有 ownership 数据时与当前俱乐部一致。 */
+  registered_club?: string | null
+  registered_club_id?: number | null
+  /** permanent / on_loan / free_agent；缺失表示来源未提供归属信息。 */
+  loan_status?: 'permanent' | 'on_loan' | 'free_agent' | null
+  loan_club?: string | null
+  loan_club_id?: number | null
   ca: number | null
   pa: number | null
   market_value: number | null

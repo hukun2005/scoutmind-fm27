@@ -1010,6 +1010,16 @@ onMounted(async () => {
               <ul v-if="composition.gaps && composition.gaps.length" class="composition__gaps">
                 <li v-for="gap in composition.gaps" :key="gap">{{ gap }}</li>
               </ul>
+              <div v-if="overview.loans_out && overview.loans_out.length" class="composition__loans">
+                <p class="composition__loans-title">外租球员（注册归属本队，目前效力其他俱乐部）</p>
+                <ul>
+                  <li v-for="loan in overview.loans_out" :key="loan.instance_id">
+                    <strong>{{ loan.name_zh || loan.name }}</strong>
+                    <span v-if="loan.name_zh" class="pw-sub">（{{ loan.name }}）</span>
+                    → {{ displayText(loan.loan_club) }}
+                  </li>
+                </ul>
+              </div>
             </template>
             <EmptyState
               v-else
@@ -1708,6 +1718,24 @@ onMounted(async () => {
   color: var(--sm-text-2);
   font-size: var(--sm-fs-2xs);
   line-height: 1.6;
+}
+
+.composition__loans {
+  margin-top: var(--sm-space-4);
+  font-size: var(--sm-fs-2xs);
+}
+
+.composition__loans-title {
+  margin: 0 0 var(--sm-space-2);
+  color: var(--sm-text-2);
+}
+
+.composition__loans ul {
+  margin: 0;
+  padding-left: var(--sm-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 /* ---------- 年龄结构 / 工资 / 合同 ---------- */
