@@ -6,6 +6,7 @@ import type { UploadRequestOptions } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
 import {
+  getAutoScanStatus,
   getBuildValidationStatus,
   getDataHubStatus,
   getLiveScanStatus,
@@ -43,6 +44,7 @@ import type {
 } from '../types/fmscout'
 import type { ValidationResponse } from '../types/status'
 import type {
+  AutoScanStatus,
   BuildValidationJob,
   DataHubImportResponse,
   DataHubStatus,
@@ -347,6 +349,41 @@ async function initLiveScan(): Promise<void> {
 
 onUnmounted(stopLiveScanPolling)
 
+// ---------- V4.5.7：自动扫描（游戏重启 / 存档载入后后端自动触发） ----------
+const autoScan = ref<AutoScanStatus | null>(null)
+let autoScanTimer: ReturnType<typeof setInterval> | null = null
+let autoScanPolling = false
+
+async function pollAutoScan(): Promise<void> {
+  if (autoScanPolling) return
+  autoScanPolling = true
+  try {
+    const previous = autoScan.value?.phase
+    const status = await getAutoScanStatus()
+    autoScan.value = status
+    if (previous !== 'done' && status.phase === 'done') {
+      await Promise.all([loadHubStatus(), loadDataset(), loadDataHealth(), session.load()])
+      const players = status.last_success?.players
+      if (players) ElMessage.success(`自动同步完成：${formatInt(players)} 名球员`)
+    }
+  } catch {
+    // 旧后端没有该接口时保持静默，不影响手动同步
+  } finally {
+    autoScanPolling = false
+  }
+}
+
+const AUTO_SCAN_VISIBLE = ['scanning', 'importing', 'retrying', 'awaiting_confirmation', 'failed']
+
+function stopAutoScanPolling(): void {
+  if (autoScanTimer) {
+    clearInterval(autoScanTimer)
+    autoScanTimer = null
+  }
+}
+
+onUnmounted(stopAutoScanPolling)
+
 // ---------- V4.5.7：构建兼容性自动验证 ----------
 const buildValidation = ref<BuildValidationJob | null>(null)
 let buildValidationTimer: ReturnType<typeof setInterval> | null = null
@@ -416,6 +453,10 @@ onUnmounted(stopBuildValidationPolling)
 
 void loadHubStatus()
 void initLiveScan()
+void pollAutoScan()
+autoScanTimer = setInterval(() => {
+  void pollAutoScan()
+}, 5000)
 void getBuildValidationStatus()
   .then((job) => {
     buildValidation.value = job
@@ -1190,6 +1231,12 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
           </p>
           <p v-else class="sm-text-2xs sm-text-faint">
             同步会用本机读取器扫描当前存档并自动导入；也可以点右侧「导入数据」手动选择扫描文件。
+          </p>
+          <p
+            v-if="autoScan && AUTO_SCAN_VISIBLE.includes(autoScan.phase)"
+            class="sm-text-2xs sm-text-faint"
+          >
+            自动同步：{{ autoScan.message }}
           </p>
         </template>
       </SectionCard>

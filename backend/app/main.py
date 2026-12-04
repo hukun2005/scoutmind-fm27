@@ -289,6 +289,15 @@ def create_app() -> FastAPI:
                 logger.info("被动后台同步已启动（只读，等待存档变化）")
             except Exception as exc:  # noqa: BLE001 - 同步不可用不能阻塞后端启动
                 logger.warning("被动后台同步启动失败：%s", exc)
+        # V4.5.7：自动扫描监督器——用户重启 FM27 / 载入存档后无需再点「同步游戏数据」。
+        # 打包后的桌面端默认开启；源码与测试环境默认关闭，可用 SCOUTMIND_AUTO_SCAN=1 显式开启。
+        try:
+            from .datahub import auto_scan
+
+            if auto_scan.start():
+                logger.info("自动扫描监督器已启动（等待 FM27 启动或存档载入）")
+        except Exception as exc:  # noqa: BLE001 - 自动扫描不可用不能阻塞后端启动
+            logger.warning("自动扫描监督器启动失败：%s", exc)
         # V3.3.3-01：重启后中断的 Agent 任务安全标记；等待确认的任务保留可恢复。
         try:
             from .agent_runtime import get_runtime
@@ -307,6 +316,12 @@ def create_app() -> FastAPI:
 
         collection_scheduler.stop()
         background_scan.shutdown_executor()
+        try:
+            from .datahub import auto_scan
+
+            auto_scan.stop()
+        except Exception:  # noqa: BLE001 - 关闭失败不影响进程退出
+            pass
         try:
             from .services.passive_transfer import get_background_sync_runtime
 
