@@ -37,8 +37,8 @@ loan_status        = free_agent   (current_club_id 为空)
 }
 ```
 
-租借球员示例（真实数据）：Rodrigo González 目前效力埃弗顿，注册归属为母俱乐部，
-`loan_status = "on_loan"`。
+租借球员示例（真实存档）：Jesse Lingard 目前效力拉普拉塔大学生，注册归属科林蒂安保利斯塔，
+`loan_status = "on_loan"`。本队埃弗顿当前没有租借加盟球员（`loaned_in = 0`），有 3 名外租球员。
 
 ## 4. 前端展示
 
