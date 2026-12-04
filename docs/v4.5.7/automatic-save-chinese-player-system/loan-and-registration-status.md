@@ -40,8 +40,10 @@ return "unknown"
 ## 4. 实测
 
 - 真实存档中 `ownerClub` 条目 558 条，全部落库为 `loaned_in` = 558、`loan_records` = 558。
-- 本队（埃弗顿）当前外租 3 人（如 Reuben Gokah），不出现在 23 人一线队名单内。
-- 租借加盟 1 人（Rodrigo González）计入阵容并标记租借。
+- 本队（埃弗顿）当前外租 3 人：Reuben Gokah（剑桥联）、Amari Moses（弗利特伍德镇）、
+  Justin Clarke（卢顿镇），不出现在 23 人一线队名单内。
+- 本队当前没有租借加盟球员（`loaned_in = 0`）；全局 `loaned_in` 558 条分布在其他俱乐部，
+  例如 Jesse Lingard（注册归属科林蒂安保利斯塔，目前效力拉普拉塔大学生）。
 
 ## 5. 限制
 
