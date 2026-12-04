@@ -5,6 +5,7 @@
  */
 
 import type {
+  AutoScanStatus,
   BuildCompatibilityDetail,
   BuildValidationJob,
   DataHubCapabilities,
@@ -84,6 +85,15 @@ export function getSaveFiles(): Promise<{ items: SaveFileEntry[] }> {
  */
 export function getLiveScanStatus(): Promise<LiveScanJob> {
   return apiGet<LiveScanJob>('/data-hub/live-scan')
+}
+
+/**
+ * `GET /data-hub/auto-scan` — 自动扫描监督器状态。
+ *
+ * 游戏重启或存档载入后由后端自动触发，不需要用户在页面上点「同步游戏数据」。
+ */
+export function getAutoScanStatus(): Promise<AutoScanStatus> {
+  return apiGet<AutoScanStatus>('/data-hub/auto-scan')
 }
 
 /**

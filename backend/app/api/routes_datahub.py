@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..datahub import AutomaticDataImportEngine, live_scan
+from ..datahub import AutomaticDataImportEngine, auto_scan, live_scan
 from ..datahub.audit import list_repairs, repair_summary
 from ..datahub.detection import SUPPORTED_MAJOR, DetectionError
 from ..datahub.game_detection import detect_game
@@ -325,6 +325,12 @@ def start_live_scan(
 def live_scan_status() -> dict[str, Any]:
     """前端轮询：idle / starting / scanning / importing / done / failed。"""
     return live_scan.status()
+
+
+@router.get("/data-hub/auto-scan", summary="自动扫描状态（游戏重启 / 存档载入后自动同步）")
+def auto_scan_status() -> dict[str, Any]:
+    """后台监督器状态：等待游戏、等待存档、扫描中、已完成或需要用户确认。"""
+    return auto_scan.status()
 
 
 @router.post("/data-hub/import", status_code=201, summary="一键导入（自动识别 / 校验 / 修复 / 去重 / 验证）")

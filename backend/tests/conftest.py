@@ -15,6 +15,8 @@ os.environ["SCOUTMIND_AGENT_LLM_ENABLED"] = "false"
 os.environ["SCOUTMIND_AGENT_LLM_API_KEY"] = ""
 # V3.3.2-08：测试直接调用学习服务，避免导入接口在后台线程争用测试数据库。
 os.environ.setdefault("SCOUTMIND_LEARNING_AUTO_START", "0")
+# V4.5.7：测试进程不得启动自动扫描线程（它会读取真实 FM27 内存）。
+os.environ.pop("SCOUTMIND_AUTO_SCAN", None)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
