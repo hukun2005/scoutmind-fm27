@@ -145,6 +145,24 @@ public static class CliParserTests
             Assert.False(CliCommandParser.Parse(Array.Empty<string>()).Ok, "缺少子命令必须失败");
         });
 
+        harness.Case("validate-build 解析构建号，非法格式必须失败", () =>
+        {
+            var parsed = CliCommandParser.Parse(new[] { "validate-build", "--build", "26797085", "--json" });
+            Assert.True(parsed.Ok, "合法构建号应解析成功");
+            Assert.Equal(CliCommand.ValidateBuild, parsed.Options!.Command, "子命令应为 validate-build");
+            Assert.Equal("26797085", parsed.Options.BuildId, "构建号应被解析");
+            Assert.True(parsed.Options.Json, "应识别 --json");
+
+            Assert.True(CliCommandParser.Parse(new[] { "validate-build", "--json" }).Ok,
+                "不带 --build 时应验证本机检测到的构建");
+            Assert.False(CliCommandParser.Parse(new[] { "validate-build", "--build" }).Ok,
+                "--build 缺少值必须失败");
+            Assert.False(CliCommandParser.Parse(new[] { "validate-build", "--build", "27.1.0" }).Ok,
+                "带点的版本号不能当构建号");
+            Assert.False(CliCommandParser.Parse(new[] { "validate-build", "--build", "123" }).Ok,
+                "过短的构建号必须失败");
+        });
+
         harness.Case("pointer-scan 与 date-locate 的参数校验", () =>
         {
             var scan = CliCommandParser.Parse(new[] { "pointer-scan", "--target", "0x24F9F1840F0" });
@@ -231,6 +249,65 @@ public static class CliParserTests
             Assert.Equal(ExitCodes.Success, code, "帮助应返回 0");
             Assert.Contains(stdout.ToString(), "status", "用法应列出 status 子命令");
             Assert.Contains(stdout.ToString(), "64", "用法应列出退出码");
+        }).ConfigureAwait(false);
+
+        await harness.CaseAsync("运行期覆盖清单会合并进 compatibility list", async () =>
+        {
+            using var workspace = new TempWorkspace();
+            var manifestPath = workspace.Combine("compatibility.json");
+            File.WriteAllText(manifestPath, """
+                {
+                  "schemaVersion": 1,
+                  "entries": [
+                    {
+                      "appId": "4530370",
+                      "buildId": "26620374",
+                      "pluginProductVersion": "27.1.0+2505117",
+                      "status": "verified",
+                      "notes": "静态清单",
+                      "verifiedAt": "2026-11-19T05:00:00Z"
+                    }
+                  ]
+                }
+                """);
+
+            var overlayPath = workspace.Combine("compatibility-overlay.json");
+            File.WriteAllText(overlayPath, """
+                {
+                  "schemaVersion": 1,
+                  "entries": [
+                    {
+                      "build": "26797085",
+                      "appId": "4530370",
+                      "layout": "FM27_1",
+                      "pluginVersion": "27.1.0+2505117",
+                      "status": "verified",
+                      "verifiedFields": ["PERO_DOB"],
+                      "readerVersion": "0.1.0",
+                      "validationRulesVersion": "1",
+                      "verifiedAt": "2026-12-04T00:00:00Z",
+                      "evidence": ["validate-build"],
+                      "note": "自动验证"
+                    }
+                  ]
+                }
+                """);
+
+            var previous = Environment.GetEnvironmentVariable("SCOUTMIND_COMPAT_OVERLAY");
+            Environment.SetEnvironmentVariable("SCOUTMIND_COMPAT_OVERLAY", overlayPath);
+            try
+            {
+                var stdout = new StringWriter();
+                var cli = new Cli(stdout, new StringWriter(), workspace.Root);
+                var code = await cli.RunAsync(new[] { "compatibility", "list", "--json" }, CancellationToken.None)
+                    .ConfigureAwait(false);
+                Assert.Equal(ExitCodes.Success, code, "兼容清单应可读取");
+                Assert.Contains(stdout.ToString(), "26797085", "运行期验证通过的构建应出现在清单中");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("SCOUTMIND_COMPAT_OVERLAY", previous);
+            }
         }).ConfigureAwait(false);
 
         harness.Case("状态到退出码的映射", () =>

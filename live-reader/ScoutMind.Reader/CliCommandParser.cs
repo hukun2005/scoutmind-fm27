@@ -46,6 +46,9 @@ public enum CliCommand
 
     /// <summary>列出兼容清单条目。</summary>
     CompatibilityList,
+
+    /// <summary>在未登记的构建上执行自动兼容性验证。</summary>
+    ValidateBuild,
 }
 
 /// <summary>
@@ -71,6 +74,7 @@ public enum CliCommand
 /// <param name="ResetSession">是否清除上一次会话键（仅 save-identity）。</param>
 /// <param name="SaveFilePath">显式指定的存档文件（仅 save-identity）。</param>
 /// <param name="NoOcr">是否禁用游戏界面 OCR（仅 world-date）。</param>
+/// <param name="BuildId">要验证的 Steam 构建号（仅 validate-build）。</param>
 public sealed record CliOptions(
     CliCommand Command,
     bool Json,
@@ -91,7 +95,8 @@ public sealed record CliOptions(
     bool Verify = false,
     bool ResetSession = false,
     string? SaveFilePath = null,
-    bool NoOcr = false);
+    bool NoOcr = false,
+    string? BuildId = null);
 
 /// <summary>
 /// 命令行解析结果。失败时 <see cref="Error"/> 为面向用户的中文说明，调用方应以退出码 64 结束。
@@ -145,6 +150,7 @@ public static class CliCommandParser
         var resetSession = false;
         string? saveFilePath = null;
         var noOcr = false;
+        string? buildId = null;
         var index = 0;
 
         while (index < args.Count)
@@ -227,6 +233,10 @@ public static class CliCommandParser
 
                         command = CliCommand.CompatibilityList;
                         index += 2;
+                        break;
+                    case "validate-build":
+                        command = CliCommand.ValidateBuild;
+                        index++;
                         break;
                     default:
                         return CliParseResult.Failure(
@@ -570,6 +580,29 @@ public static class CliCommandParser
                 index += 2;
                 continue;
             }
+            if (command == CliCommand.ValidateBuild && argument == "--build")
+            {
+                if (buildId is not null)
+                {
+                    return CliParseResult.Failure("选项 --build 重复指定。");
+                }
+
+                if (index + 1 >= args.Count)
+                {
+                    return CliParseResult.Failure("选项 --build 需要一个 Steam 构建号（纯数字）。");
+                }
+
+                var buildText = args[index + 1].Trim();
+                if (buildText.Length is < 6 or > 12 || !buildText.All(char.IsAsciiDigit))
+                {
+                    return CliParseResult.Failure($"选项 --build 需要 6..12 位纯数字构建号，实际为：{args[index + 1]}。");
+                }
+
+                buildId = buildText;
+                index += 2;
+                continue;
+            }
+
             if (command == CliCommand.Scan)
             {
                 switch (argument)
@@ -647,7 +680,7 @@ public static class CliCommandParser
         }
 
         return CliParseResult.Success(
-            new CliOptions(command.Value, json, outputDirectory, timeoutSeconds, engine, reportPath, expectedDate, maxScanMb, targetAddress, windowBytes, maxDepth, rva, fieldOffset, diagnostics, statePath, verificationDate, verify, resetSession, saveFilePath, noOcr));
+            new CliOptions(command.Value, json, outputDirectory, timeoutSeconds, engine, reportPath, expectedDate, maxScanMb, targetAddress, windowBytes, maxDepth, rva, fieldOffset, diagnostics, statePath, verificationDate, verify, resetSession, saveFilePath, noOcr, buildId));
     }
 
     private static string ToDisplayName(CliCommand command) => command switch
@@ -665,6 +698,7 @@ public static class CliCommandParser
         CliCommand.WorldDate => "world-date",
         CliCommand.SaveIdentity => "save-identity",
         CliCommand.CompatibilityList => "compatibility list",
+        CliCommand.ValidateBuild => "validate-build",
         _ => "help",
     };
 }

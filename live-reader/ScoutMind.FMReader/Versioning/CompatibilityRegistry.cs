@@ -101,13 +101,19 @@ public sealed class CompatibilityRegistry
         var assembly = typeof(CompatibilityRegistry).Assembly;
         var name = assembly.GetManifestResourceNames()
             .FirstOrDefault(item => item.EndsWith("compatibility-registry.json", StringComparison.Ordinal));
-        if (name is null)
+        var entries = new List<BuildRegistration>();
+        if (name is not null)
         {
-            return Array.Empty<BuildRegistration>();
+            using var stream = assembly.GetManifestResourceStream(name);
+            if (stream is not null)
+            {
+                entries.AddRange(Parse(stream));
+            }
         }
 
-        using var stream = assembly.GetManifestResourceStream(name);
-        return stream is null ? Array.Empty<BuildRegistration>() : Parse(stream);
+        // 本机自动验证通过的新构建：字段级验证结果同样合并。
+        entries.AddRange(CompatibilityOverlay.VerifiedRegistrations());
+        return entries;
     }
 
     /// <summary>解析注册表 JSON（测试复用）。</summary>

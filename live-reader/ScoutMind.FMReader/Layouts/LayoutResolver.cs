@@ -1,3 +1,5 @@
+using ScoutMind.FMReader.Versioning;
+
 namespace ScoutMind.FMReader.Layouts;
 
 /// <summary>
@@ -34,14 +36,63 @@ public sealed class LayoutResolver
             return cached;
         }
 
-        if (!KnownBuilds.TryGetValue(build, out var factory))
+        if (KnownBuilds.TryGetValue(build, out var factory))
+        {
+            var known = factory();
+            _cache[build] = known;
+            return known;
+        }
+
+        // 运行期自动验证通过的构建：使用验证时登记的布局。
+        if (Versioning.CompatibilityOverlay.TryResolveLayout(build, out var overlayLayout)
+            && CreateByName(overlayLayout) is { } runtime)
+        {
+            _cache[build] = runtime;
+            return runtime;
+        }
+
+        return null;
+    }
+
+    /// <summary>按布局名创建布局对象。</summary>
+    /// <param name="name">布局名，例如 <c>FM27_1</c>。</param>
+    /// <returns>布局；未知名称为 <c>null</c>。</returns>
+    public static ILayout? CreateByName(string? name) => name switch
+    {
+        "FM27_0" => new FM27_0_Layout(),
+        "FM27_1" => new FM27_1_Layout(),
+        _ => null,
+    };
+
+    /// <summary>
+    /// 按插件版本定位候选布局（仅用于自动验证，不用于放行）。
+    /// 例如 <c>27.1.0+2505117</c> → <c>FM27_1</c>；主次版本未知时返回 <c>null</c>。
+    /// </summary>
+    /// <param name="pluginVersion">插件版本。</param>
+    /// <returns>候选布局；无法判断时为 <c>null</c>。</returns>
+    public static ILayout? ResolveByPluginVersion(string? pluginVersion)
+    {
+        if (string.IsNullOrWhiteSpace(pluginVersion))
         {
             return null;
         }
 
-        var layout = factory();
-        _cache[build] = layout;
-        return layout;
+        var text = pluginVersion.Trim().Split('+', 2)[0];
+        var parts = text.Split('.');
+        if (parts.Length < 2
+            || !int.TryParse(parts[0], out var major)
+            || !int.TryParse(parts[1], out var minor)
+            || major != 27)
+        {
+            return null;
+        }
+
+        return minor switch
+        {
+            0 => new FM27_0_Layout(),
+            1 => new FM27_1_Layout(),
+            _ => null,
+        };
     }
 
     /// <summary>列出已知构建（诊断用）。</summary>

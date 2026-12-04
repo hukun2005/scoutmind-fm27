@@ -1,0 +1,23 @@
+{
+  "generated": "2026-12-04T14:33:43",
+  "gameDate": "2027-08-21",
+  "gameDateSource": "memory",
+  "gameYear": 2027,
+  "dealRecords": 4533,
+  "dealShapeHits": 20616,
+  "dealAgreed": 6,
+  "dealTableStatus": "DATA_FOUND",
+  "pluginVersion": "1.0.0",
+  "host": "scoutmind-scanner",
+  "game": "FM27",
+  "gameVersion": "27.1.1",
+  "supportedVersion": "27.1",
+  "versionOk": true,
+  "manager": "kun hu",
+  "managerUid": 2002090505,
+  "myClub": "埃弗顿足球俱乐部",
+  "myClubUid": 650,
+  "myClubRep": 7364,
+  "currency": "GBP",
+  "source": "FMSuperScout scoutmind-scanner v1.0.0"
+}

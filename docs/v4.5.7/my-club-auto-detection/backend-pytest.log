@@ -1,0 +1,336 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.15, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\hukun\Desktop\FM27\backend
+configfile: pytest.ini
+plugins: anyio-4.16.0, langsmith-0.16.3, timeout-2.4.0
+timeout: 120.0s
+timeout method: thread
+timeout func_only: False
+collected 1332 items
+
+backend\tests\test_agent.py ..........                                   [  0%]
+backend\tests\test_analytics.py .......                                  [  1%]
+backend\tests\test_api.py ...........                                    [  2%]
+backend\tests\test_background_scan.py ...........                        [  2%]
+backend\tests\test_capture_date_provenance.py ......                     [  3%]
+backend\tests\test_club_link_import.py .......                           [  3%]
+backend\tests\test_club_linkage.py .............                         [  4%]
+backend\tests\test_club_resolution.py .................                  [  6%]
+backend\tests\test_data_coverage_report.py ....                          [  6%]
+backend\tests\test_datahub_api.py .........                              [  7%]
+backend\tests\test_datahub_detection.py ........                         [  7%]
+backend\tests\test_datahub_engine.py ........                            [  8%]
+backend\tests\test_datahub_repair.py ...........                         [  9%]
+backend\tests\test_fixture_integrity.py .........                        [  9%]
+backend\tests\test_fmscout_adapter.py ............                       [ 10%]
+backend\tests\test_fmscout_real_data.py ............                     [ 11%]
+backend\tests\test_identity_switch_regression.py ..                      [ 11%]
+backend\tests\test_import_concurrency.py ....                            [ 12%]
+backend\tests\test_import_jobs_api.py ......                             [ 12%]
+backend\tests\test_import_transaction_safety.py ....                     [ 12%]
+backend\tests\test_ingestion.py ..........                               [ 13%]
+backend\tests\test_intelligence.py .....................                 [ 15%]
+backend\tests\test_mapper_sentinel_uid.py ...                            [ 15%]
+backend\tests\test_operation_conflicts.py ....                           [ 15%]
+backend\tests\test_p1_security.py ..................                     [ 17%]
+backend\tests\test_p2_data_quality.py ............                       [ 17%]
+backend\tests\test_pg_migrations.py sss                                  [ 18%]
+backend\tests\test_save_identity_api.py .....................            [ 19%]
+backend\tests\test_save_identity_migration.py .....                      [ 20%]
+backend\tests\test_save_isolation.py ...............                     [ 21%]
+backend\tests\test_saves_resolve.py ....                                 [ 21%]
+backend\tests\test_session_epoch.py .....                                [ 21%]
+backend\tests\test_sm004_compatibility.py .....                          [ 22%]
+backend\tests\test_sm005_transfer_perf.py ....                           [ 22%]
+backend\tests\test_sm007_sm009_agent.py ..............                   [ 23%]
+backend\tests\test_sm010_upload_hardening.py .........                   [ 24%]
+backend\tests\test_sm011_identity_center.py ........                     [ 24%]
+backend\tests\test_sm013_transfer_history.py ..........                  [ 25%]
+backend\tests\test_sm014_sm016_career_intel.py .......                   [ 26%]
+backend\tests\test_sm017_sm020_decision.py ...........                   [ 27%]
+backend\tests\test_sm021_save_ownership.py ..........                    [ 27%]
+backend\tests\test_sm022_amounts.py .............                        [ 28%]
+backend\tests\test_sm023_roi_history.py .....                            [ 29%]
+backend\tests\test_sm024_forecast_evidence.py .......                    [ 29%]
+backend\tests\test_sm025_recruitment_permissions.py ..........           [ 30%]
+backend\tests\test_sm026_amount_roi.py .....................             [ 31%]
+backend\tests\test_sm027_identity_scope.py ..                            [ 32%]
+backend\tests\test_sm028_backtest_quality.py .....                       [ 32%]
+backend\tests\test_sm029_recruitment_performance.py ....                 [ 32%]
+backend\tests\test_sm030_candidate_ownership.py .......                  [ 33%]
+backend\tests\test_sm031_identity_match_isolation.py ..                  [ 33%]
+backend\tests\test_sm032_api_ownership_audit.py ..............           [ 34%]
+backend\tests\test_sm034_migration_safety.py ......                      [ 34%]
+backend\tests\test_sm046_llm_runtime.py .....                            [ 35%]
+backend\tests\test_sm050_ai_tool_isolation.py .....                      [ 35%]
+backend\tests\test_sm051_tool_schema_validation.py .......               [ 36%]
+backend\tests\test_sm058_longitudinal.py .......                         [ 36%]
+backend\tests\test_sm061a_field_evidence_capture.py .......              [ 37%]
+backend\tests\test_sm061b_canonical_governance.py .....                  [ 37%]
+backend\tests\test_sm061c_canonical_timeline.py ..........               [ 38%]
+backend\tests\test_sm061d_content_signature.py ......                    [ 38%]
+backend\tests\test_sm061e_review.py ........                             [ 39%]
+backend\tests\test_sm066a_quality_rules.py .........                     [ 40%]
+backend\tests\test_sm067_capture.py ....                                 [ 40%]
+backend\tests\test_sm070_transfer_events.py ..                           [ 40%]
+backend\tests\test_sm_phase1.py ..........................               [ 42%]
+backend\tests\test_status_and_events.py ............                     [ 43%]
+backend\tests\test_transfer_radar_batch.py ......                        [ 43%]
+backend\tests\test_transfers_list_api.py .............                   [ 44%]
+backend\tests\test_unified_import_identity.py .........                  [ 45%]
+backend\tests\test_unresolved_api_auth.py ............                   [ 46%]
+backend\tests\test_unresolved_canonical_isolation.py ......              [ 46%]
+backend\tests\test_unresolved_idempotency.py .......                     [ 47%]
+backend\tests\test_unresolved_persistence.py ......                      [ 47%]
+backend\tests\test_unresolved_protocol.py .......................        [ 49%]
+backend\tests\test_unresolved_redaction.py ....                          [ 49%]
+backend\tests\test_unresolved_restart.py ..                              [ 50%]
+backend\tests\test_unresolved_save_isolation.py ..                       [ 50%]
+backend\tests\test_v3292_identity_review_concurrency.py .............    [ 51%]
+backend\tests\test_v329_cross_save_api.py .......                        [ 51%]
+backend\tests\test_v329_identity_review.py ........                      [ 52%]
+backend\tests\test_v329_migration.py F.                                  [ 52%]
+backend\tests\test_v329_reconciliation.py ........                       [ 53%]
+backend\tests\test_v329_transfer_identity.py .........                   [ 53%]
+backend\tests\test_v329_uid_scope.py ......                              [ 54%]
+backend\tests\test_v331_night_features.py ...                            [ 54%]
+backend\tests\test_v331_search.py ........                               [ 55%]
+backend\tests\test_v331_visualization.py .....                           [ 55%]
+backend\tests\test_v331_watchlist_workflow.py ..                         [ 55%]
+backend\tests\test_v332_05_2_migration.py F                              [ 55%]
+backend\tests\test_v332_05_radar_strategy.py ..............              [ 56%]
+backend\tests\test_v332_05_transfer_director.py ..............           [ 57%]
+backend\tests\test_v332_07_feedback.py ......                            [ 58%]
+backend\tests\test_v332_07_learning.py ............                      [ 59%]
+backend\tests\test_v332_07_migration_roundtrip.py .                      [ 59%]
+backend\tests\test_v332_07_quotes.py ...........                         [ 59%]
+backend\tests\test_v332_07_ux.py ........                                [ 60%]
+backend\tests\test_v332_08_migration_roundtrip.py .                      [ 60%]
+backend\tests\test_v332_08_online_learning.py ..................         [ 62%]
+backend\tests\test_v332_cache.py ..                                      [ 62%]
+backend\tests\test_v332_director.py .........                            [ 62%]
+backend\tests\test_v332_latest_snapshot.py ....                          [ 63%]
+backend\tests\test_v332_search.py .....                                  [ 63%]
+backend\tests\test_v333_llm_provider.py ...                              [ 63%]
+backend\tests\test_v333_runtime_api.py .....                             [ 64%]
+backend\tests\test_v333_runtime_checkpoint.py ...                        [ 64%]
+backend\tests\test_v333_runtime_core.py ............                     [ 65%]
+backend\tests\test_v333_runtime_migration.py .                           [ 65%]
+backend\tests\test_v421_ai_boundary.py .                                 [ 65%]
+backend\tests\test_v421_data_trust.py .....                              [ 65%]
+backend\tests\test_v421_development_board.py ......                      [ 66%]
+backend\tests\test_v421_migration_head_sync.py ..                        [ 66%]
+backend\tests\test_v422_game_clock.py .......                            [ 66%]
+backend\tests\test_v422_history_pipeline.py ....                         [ 67%]
+backend\tests\test_v425_live_scan.py ......                              [ 67%]
+backend\tests\test_v429_player_name_zh.py .....                          [ 68%]
+backend\tests\test_v42_p10_development_board.py ..                       [ 68%]
+backend\tests\test_v431_identity_and_diagnostics.py ...................  [ 69%]
+backend\tests\test_v432_context_and_fencing.py ........                  [ 70%]
+backend\tests\test_v432_data_trust.py ....s.                             [ 70%]
+backend\tests\test_v432_market_knowledge.py ....                         [ 70%]
+backend\tests\test_v432_release_scenarios.py ..........                  [ 71%]
+backend\tests\test_v432_squad_development.py .....                       [ 72%]
+backend\tests\test_v432_transfer_intelligence.py ......                  [ 72%]
+backend\tests\test_v434_deal_table.py .......                            [ 73%]
+backend\tests\test_v434_player_snapshot.py ....                          [ 73%]
+backend\tests\test_v435_save_game_metadata.py ..                         [ 73%]
+backend\tests\test_v436_contract_fields.py ......                        [ 73%]
+backend\tests\test_v436_game_date_and_transfers.py ..........            [ 74%]
+backend\tests\test_v436_player_names.py .....                            [ 75%]
+backend\tests\test_v437_game_date_trust.py .........                     [ 75%]
+backend\tests\test_v43_decision_learning.py .......                      [ 76%]
+backend\tests\test_v43_diagnostics.py .....                              [ 76%]
+backend\tests\test_v43_manager_career.py ......                          [ 77%]
+backend\tests\test_v43_market_knowledge.py ......                        [ 77%]
+backend\tests\test_v43_orchestrator.py .......                           [ 78%]
+backend\tests\test_v43_specialists.py .....                              [ 78%]
+backend\tests\test_v440_market_learning.py ............                  [ 79%]
+backend\tests\test_v446_integrity.py ........                            [ 79%]
+backend\tests\test_v450_real_save_pipeline.py ................           [ 81%]
+backend\tests\test_v451_real_save_identity.py .......................... [ 83%]
+                                                                         [ 83%]
+backend\tests\test_v452_game_transfer_capture.py ....................... [ 84%]
+.................                                                        [ 86%]
+backend\tests\test_v453_passive_transfer.py ...........                  [ 86%]
+backend\tests\test_v453r1_transfer_ledger.py .......s......              [ 87%]
+backend\tests\test_v454_bidirectional_learning.py .....                  [ 88%]
+backend\tests\test_v454_currency.py .............                        [ 89%]
+backend\tests\test_v454_currency_api.py ..........                       [ 90%]
+backend\tests\test_v454_migration.py .                                   [ 90%]
+backend\tests\test_v454_transfer_integrity.py ............               [ 91%]
+backend\tests\test_v455_currency_preferences.py ...                      [ 91%]
+backend\tests\test_v455_data_intelligence.py .......                     [ 91%]
+backend\tests\test_v455_global_integrity.py ..............               [ 92%]
+backend\tests\test_v456_background_lifecycle.py ......                   [ 93%]
+backend\tests\test_v456_currency_calibration.py ........                 [ 93%]
+backend\tests\test_v456_ledger_coverage.py ..                            [ 94%]
+backend\tests\test_v456_loan_terms.py .ss                                [ 94%]
+backend\tests\test_v457_build_compatibility.py .......................   [ 96%]
+backend\tests\test_v457_currency_mode.py ..................              [ 97%]
+backend\tests\test_v457_my_club_auto_detection.py .......                [ 97%]
+backend\tests\test_v457_path_security.py ...........                     [ 98%]
+backend\tests\test_v457_release_hardening.py .....                       [ 99%]
+backend\tests\test_worker_cancellation.py .......                        [ 99%]
+backend\tests\test_write_fencing.py .....                                [100%]
+
+================================== FAILURES ===================================
+___________ test_upgrade_downgrade_upgrade_preserves_existing_data ____________
+
+tmp_path = WindowsPath('C:/Users/hukun/AppData/Local/Temp/pytest-of-hukun/pytest-608/test_upgrade_downgrade_upgrade0')
+
+    def test_upgrade_downgrade_upgrade_preserves_existing_data(tmp_path) -> None:
+        database_url = f"sqlite:///{(tmp_path / 'v329.db').as_posix()}"
+        _alembic(database_url, "upgrade", PREVIOUS_REVISION)
+        _seed_existing_identity(database_url)
+    
+        _alembic(database_url, "upgrade", "head")
+        engine = create_engine(database_url, future=True)
+        tables = set(inspect(engine).get_table_names())
+        assert NEW_TABLES <= tables
+        with engine.connect() as connection:
+            assert connection.execute(text("select count(*) from players")).scalar_one() == 1
+            assert connection.execute(text("select save_local_uid from player_instances")).scalar_one() == "EXIST-1"
+            version = connection.execute(text("select version_num from alembic_version")).scalar_one()
+>       assert version == _head_revision()
+                          ^^^^^^^^^^^^^^^^
+
+backend\tests\test_v329_migration.py:101: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+backend\tests\test_v329_migration.py:21: in _head_revision
+    return ScriptDirectory.from_config(Config(str(BACKEND_DIR / "alembic.ini"))).get_current_head()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.build-venv\Lib\site-packages\alembic\script\base.py:180: in from_config
+    return ScriptDirectory(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <alembic.script.base.ScriptDirectory object at 0x0000021EF6130050>
+dir = WindowsPath('alembic'), file_template = '%(rev)s_%(slug)s'
+truncate_slug_length = None, version_locations = None, sourceless = False
+output_encoding = 'utf-8', timezone = None, hooks = []
+recursive_version_locations = False
+messaging_opts = immutabledict({'quiet': False})
+
+    def __init__(
+        self,
+        dir: str | os.PathLike[str],  # noqa: A002
+        file_template: str = _default_file_template,
+        truncate_slug_length: int | None = 40,
+        version_locations: None | (Sequence[str | os.PathLike[str]]) = None,
+        sourceless: bool = False,
+        output_encoding: str = "utf-8",
+        timezone: str | None = None,
+        hooks: list[PostWriteHookConfig] = [],
+        recursive_version_locations: bool = False,
+        messaging_opts: MessagingOptions = cast(
+            "MessagingOptions", util.EMPTY_DICT
+        ),
+    ) -> None:
+        self.dir = _preserving_path_as_str(dir)
+        self.version_locations = [
+            _preserving_path_as_str(p) for p in version_locations or ()
+        ]
+        self.file_template = file_template
+        self.truncate_slug_length = truncate_slug_length or 40
+        self.sourceless = sourceless
+        self.output_encoding = output_encoding
+        self.revision_map = revision.RevisionMap(self._load_revisions)
+        self.timezone = timezone
+        self.hooks = hooks
+        self.recursive_version_locations = recursive_version_locations
+        self.messaging_opts = messaging_opts
+    
+        if not os.access(dir, os.F_OK):
+>           raise util.CommandError(
+                f"Path doesn't exist: {dir}.  Please use "
+                "the 'init' command to create a new "
+                "scripts folder."
+            )
+E           alembic.util.exc.CommandError: Path doesn't exist: alembic.  Please use the 'init' command to create a new scripts folder.
+
+.build-venv\Lib\site-packages\alembic\script\base.py:99: CommandError
+________________ test_upgrade_downgrade_upgrade_preserves_data ________________
+
+tmp_path = WindowsPath('C:/Users/hukun/AppData/Local/Temp/pytest-of-hukun/pytest-608/test_upgrade_downgrade_upgrade1')
+
+    def test_upgrade_downgrade_upgrade_preserves_data(tmp_path) -> None:
+        database_url = f"sqlite:///{(tmp_path / 'v332_05_2.db').as_posix()}"
+        _alembic(database_url, "upgrade", PREVIOUS_REVISION)
+        _seed_existing_data(database_url)
+    
+        _alembic(database_url, "upgrade", "head")
+        engine = create_engine(database_url, future=True)
+        tables = set(inspect(engine).get_table_names())
+        assert "background_tasks" in tables
+        assert {"club_link_source", "club_linked_at"} <= {
+            column["name"] for column in inspect(engine).get_columns("player_instances")
+        }
+        assert "club_uid" in {column["name"] for column in inspect(engine).get_columns("player_snapshots")}
+        assert "scan_token" in {
+            column["name"] for column in inspect(engine).get_columns("transfer_opportunities")
+        }
+        with engine.connect() as connection:
+            assert connection.execute(text("select count(*) from players")).scalar_one() == 1
+            assert connection.execute(text("select club_id from player_instances")).scalar_one() == 1
+            assert connection.execute(text("select scan_token from transfer_opportunities")).scalar_one() is None
+>           assert connection.execute(text("select version_num from alembic_version")).scalar_one() == _head_revision()
+                                                                                                       ^^^^^^^^^^^^^^^^
+
+backend\tests\test_v332_05_2_migration.py:117: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+backend\tests\test_v332_05_2_migration.py:23: in _head_revision
+    return ScriptDirectory.from_config(Config(str(BACKEND_DIR / "alembic.ini"))).get_current_head()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.build-venv\Lib\site-packages\alembic\script\base.py:180: in from_config
+    return ScriptDirectory(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <alembic.script.base.ScriptDirectory object at 0x0000021EF5DD2AD0>
+dir = WindowsPath('alembic'), file_template = '%(rev)s_%(slug)s'
+truncate_slug_length = None, version_locations = None, sourceless = False
+output_encoding = 'utf-8', timezone = None, hooks = []
+recursive_version_locations = False
+messaging_opts = immutabledict({'quiet': False})
+
+    def __init__(
+        self,
+        dir: str | os.PathLike[str],  # noqa: A002
+        file_template: str = _default_file_template,
+        truncate_slug_length: int | None = 40,
+        version_locations: None | (Sequence[str | os.PathLike[str]]) = None,
+        sourceless: bool = False,
+        output_encoding: str = "utf-8",
+        timezone: str | None = None,
+        hooks: list[PostWriteHookConfig] = [],
+        recursive_version_locations: bool = False,
+        messaging_opts: MessagingOptions = cast(
+            "MessagingOptions", util.EMPTY_DICT
+        ),
+    ) -> None:
+        self.dir = _preserving_path_as_str(dir)
+        self.version_locations = [
+            _preserving_path_as_str(p) for p in version_locations or ()
+        ]
+        self.file_template = file_template
+        self.truncate_slug_length = truncate_slug_length or 40
+        self.sourceless = sourceless
+        self.output_encoding = output_encoding
+        self.revision_map = revision.RevisionMap(self._load_revisions)
+        self.timezone = timezone
+        self.hooks = hooks
+        self.recursive_version_locations = recursive_version_locations
+        self.messaging_opts = messaging_opts
+    
+        if not os.access(dir, os.F_OK):
+>           raise util.CommandError(
+                f"Path doesn't exist: {dir}.  Please use "
+                "the 'init' command to create a new "
+                "scripts folder."
+            )
+E           alembic.util.exc.CommandError: Path doesn't exist: alembic.  Please use the 'init' command to create a new scripts folder.
+
+.build-venv\Lib\site-packages\alembic\script\base.py:99: CommandError
+=========================== short test summary info ===========================
+FAILED backend\tests\test_v329_migration.py::test_upgrade_downgrade_upgrade_preserves_existing_data - alembic.util.exc.CommandError: Path doesn't exist: alembic.  Please use the 'init' command to create a new scripts folder.
+FAILED backend\tests\test_v332_05_2_migration.py::test_upgrade_downgrade_upgrade_preserves_data - alembic.util.exc.CommandError: Path doesn't exist: alembic.  Please use the 'init' command to create a new scripts folder.
+=========== 2 failed, 1323 passed, 7 skipped in 1645.12s (0:27:25) ============

@@ -39,6 +39,7 @@ from ..models import (
     PlayerSnapshot,
     PlayerStatistic,
     RawDealRecord,
+    SquadAssignment,
     SaveEvidence,
     SaveIdentity,
     Transfer,
@@ -96,6 +97,8 @@ class ImportOutcome:
     statistics_created: int = 0
     statistics_updated: int = 0
     availability_created: int = 0
+    assignments_created: int = 0
+    assignments_updated: int = 0
     loans_created: int = 0
     loans_updated: int = 0
     pending_transfers_created: int = 0
@@ -1083,6 +1086,7 @@ class ScanImporter:
             self.session.execute(insert(PlayerAttributeValue), attribute_rows)
         outcome.snapshots_created += 1
         self._upsert_availability(job, payload, record, instance, clubs, outcome)
+        self._upsert_squad_assignment(job, payload, record, instance, clubs, outcome)
         self._upsert_loan(job, payload, record, instance, clubs, outcome)
         self._upsert_agreed_transfer(job, payload, record, instance, clubs, outcome)
 
@@ -1145,6 +1149,64 @@ class ScanImporter:
         )
         self.session.add(row)
         outcome.availability_created += 1
+
+    def _upsert_squad_assignment(
+        self,
+        job: ImportJob,
+        payload: ScanPayload,
+        record: PlayerRecord,
+        instance: PlayerInstance,
+        clubs: dict[str, Club],
+        outcome: ImportOutcome,
+    ) -> None:
+        """把读取器给出的球队层级写成阵容归属，供阵容构成/梯队统计使用。
+
+        只写数据源明确给出的梯队（``team_type``），并且必须能解析到同一存档里的俱乐部；
+        没有梯队代码或没有俱乐部的球员保持未知，不按自由球员/一线队处理。
+        """
+        tier = record.team_type
+        if tier not in ("senior", "reserve", "youth"):
+            ownership = record.ownership
+            tier = ownership.team_type if ownership is not None else None
+        if tier not in ("senior", "reserve", "youth"):
+            return
+        club = _club_by_name(clubs, record.club_uid)
+        if club is None:
+            return
+        existing = self.session.scalar(
+            select(SquadAssignment).where(
+                SquadAssignment.fm_save_id == job.fm_save_id,
+                SquadAssignment.player_instance_id == instance.id,
+                SquadAssignment.source == payload.source,
+            )
+        )
+        values = {
+            "import_job_id": job.id,
+            "club_id": club.id,
+            "club_name_raw": club.name,
+            "squad_type": tier,
+            "loan_status": "unknown",
+            "confidence": 0.9,
+            "observed_at": payload.scan.observed_at,
+            "raw_json": json.dumps(
+                {"team_type": tier, "team_type_code": record.team_type_code, "club_uid": record.club_uid},
+                ensure_ascii=False,
+            ),
+        }
+        if existing is None:
+            self.session.add(
+                SquadAssignment(
+                    fm_save_id=job.fm_save_id,
+                    player_instance_id=instance.id,
+                    source=payload.source,
+                    **values,
+                )
+            )
+            outcome.assignments_created += 1
+            return
+        for key, value in values.items():
+            setattr(existing, key, value)
+        outcome.assignments_updated += 1
 
     def _upsert_loan(
         self,

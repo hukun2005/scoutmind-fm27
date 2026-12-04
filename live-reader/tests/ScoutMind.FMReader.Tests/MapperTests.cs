@@ -174,7 +174,7 @@ internal static class MapperTests
             TestHarness.True(!coverage.GetProperty("transfers").GetBoolean(), "transfers 必须为 false");
             TestHarness.True(!coverage.GetProperty("loans").GetBoolean(), "loans 必须为 false");
             TestHarness.True(!coverage.GetProperty("ownership").GetBoolean(), "ownership 必须为 false");
-            TestHarness.True(!coverage.GetProperty("team_tiers").GetBoolean(), "team_tiers 必须为 false");
+            TestHarness.True(coverage.GetProperty("team_tiers").GetBoolean(), "样本含 teamType，team_tiers 应为 true");
         });
 
         harness.Run("告警：明确写出转会/租借/梯队缺失与未验证的 teamType", () =>
@@ -186,13 +186,41 @@ internal static class MapperTests
             TestHarness.Contains(warnings, "teamType", "应说明 teamType 未验证且未映射");
         });
 
-        harness.Run("梯队：不写任何梯队字段（teamType 语义未验证）", () =>
+        harness.Run("梯队：teamType 只按已验证代码映射，未提供的球员保持未知", () =>
         {
-            foreach (var item in players.Take(200))
+            using var source = JsonDocument.Parse(dump);
+            var sourcePlayers = source.RootElement.GetProperty("players").EnumerateArray().ToList();
+            for (var i = 0; i < players.Count; i++)
             {
-                TestHarness.True(!item.TryGetProperty("team_type", out _), "不得把未验证的 teamType 写成梯队");
-                TestHarness.True(!item.TryGetProperty("squad_type", out _), "不得伪造阵容类别");
+                var hasCode = sourcePlayers[i].TryGetProperty("teamType", out var code) && code.ValueKind == JsonValueKind.Number;
+                if (!hasCode)
+                {
+                    TestHarness.True(!players[i].TryGetProperty("team_type", out _), "没有 teamType 时不得写梯队");
+                    continue;
+                }
+                TestHarness.True(players[i].TryGetProperty("team_type", out var tier), "有 teamType 时应写梯队");
+                var expected = code.GetInt32() switch { 0 => "senior", <= 9 => "reserve", <= 20 => "youth", _ => null };
+                if (expected is null) TestHarness.True(!players[i].TryGetProperty("team_type", out _), "未知代码不归类");
+                else TestHarness.Equal(expected, tier.GetString()!, $"teamType={code.GetInt32()} 的梯队映射");
+                TestHarness.True(!players[i].TryGetProperty("squad_type", out _), "不得伪造阵容类别");
             }
+        });
+
+        harness.Run("梯队：一键映射 0/5/12/25 分别为一线队/预备/青年/未知", () =>
+        {
+            var node = JsonNode.Parse(dump)!;
+            node["players"]![0]!["teamType"] = 0;
+            node["players"]![1]!["teamType"] = 5;
+            node["players"]![2]!["teamType"] = 12;
+            node["players"]![3]!["teamType"] = 25;
+            var mappedTiers = mapper.Map(node.ToJsonString(), Game, "0.1.0");
+            using var document = JsonDocument.Parse(mappedTiers.Payload);
+            var rows = document.RootElement.GetProperty("players");
+            TestHarness.Equal("senior", rows[0].GetProperty("team_type").GetString()!, "0 = 一线队");
+            TestHarness.Equal("reserve", rows[1].GetProperty("team_type").GetString()!, "5 = 预备/其他");
+            TestHarness.Equal("youth", rows[2].GetProperty("team_type").GetString()!, "12 = 青年队");
+            TestHarness.True(!rows[3].TryGetProperty("team_type", out _), "25 不在已验证范围，不归类");
+            TestHarness.Equal(25, rows[3].GetProperty("team_type_code").GetInt32(), "原始代码仍保留");
         });
 
         harness.Run("租借：不写 ownership/agreed_transfer（上游没有这些字段）", () =>

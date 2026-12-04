@@ -383,11 +383,21 @@ public sealed class FMSuperScoutMemoryEngine : IFmScanEngine
     }
 
     /// <inheritdoc />
-    public Task<DiagnosticReport> DiagnoseAsync(CancellationToken cancellationToken)
+    public Task<DiagnosticReport> DiagnoseAsync(CancellationToken cancellationToken) =>
+        DiagnoseAsync(cancellationToken, layoutOverride: null);
+
+    /// <summary>
+    /// 诊断探测（可指定候选布局）。自动验证会在构建尚未登记时用本方法在候选布局上重新跑一遍探测；
+    /// 它只读内存、不写覆盖清单，也不放行扫描。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <param name="layoutOverride">候选布局；为 <c>null</c> 时按构建号解析。</param>
+    /// <returns>诊断报告。</returns>
+    public Task<DiagnosticReport> DiagnoseAsync(CancellationToken cancellationToken, ILayout? layoutOverride)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var detected = _detector.Detect();
-        var layout = _layouts.Resolve(detected.Build, detected.PluginVersion);
+        var layout = layoutOverride ?? _layouts.Resolve(detected.Build, detected.PluginVersion);
         if (layout is not null)
         {
             _registry.Apply(detected.Build, layout);

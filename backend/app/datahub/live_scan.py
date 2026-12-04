@@ -38,6 +38,16 @@ _DUMP_PATH_PATTERN = re.compile(r"([A-Za-z]:\\[^\r\n\"]*?fmreader\\[^\r\n\".]+)"
 _lock = threading.Lock()
 _state: dict[str, Any] = {}
 
+# 与 backend/app/services/build_compatibility.py 的 OVERLAY_ENV 保持一致：
+# validate-build 写入的自动验证结论必须被后续 scan 进程读到，否则会出现“验证通过但仍拒绝扫描”。
+COMPAT_OVERLAY_ENV = "SCOUTMIND_COMPAT_OVERLAY"
+
+
+def _reader_environment() -> dict[str, str]:
+    env = dict(os.environ)
+    env.setdefault(COMPAT_OVERLAY_ENV, str(settings.data_dir / "compatibility-overlay.json"))
+    return env
+
 
 class LiveScanError(RuntimeError):
     """一键扫描失败；消息直接展示给用户。"""
@@ -333,6 +343,11 @@ def _ensure_identity(session, save: FmSave, reader: Path, save_file: str | None)
             actor="user",
         ),
     )
+    # V4.5.7：把读取器检测到的真实构建号同步到存档，MyClubContext 才能展示兼容性状态。
+    detected_build = str(session_info.get("game_build") or "").strip()
+    if detected_build and save.game_build != detected_build:
+        save.game_build = detected_build
+        session.flush()
     session.commit()
     return row.id
 
@@ -371,6 +386,7 @@ def _run(save_id: int, save_file: str | None = None) -> None:
                 [str(reader), "scan", "--output", str(_DUMP_ROOT), "--json"],
                 capture_output=True,
                 timeout=SCAN_TIMEOUT_SECONDS,
+                env=_reader_environment(),
                 creationflags=0x08000000 if os.name == "nt" else 0,
             )
         except subprocess.TimeoutExpired as exc:

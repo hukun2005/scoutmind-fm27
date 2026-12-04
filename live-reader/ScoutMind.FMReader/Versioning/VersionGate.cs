@@ -167,19 +167,26 @@ public sealed class VersionGate
         var assembly = typeof(VersionGate).Assembly;
         var name = assembly.GetManifestResourceNames()
             .FirstOrDefault(item => item.EndsWith("verified-versions.json", StringComparison.Ordinal));
+        var entries = new List<BuildEntry>();
         if (name is null)
         {
-            return Array.Empty<BuildEntry>();
+            return CompatibilityOverlay.VerifiedGateEntries();
         }
 
         using var stream = assembly.GetManifestResourceStream(name);
         if (stream is null)
         {
-            return Array.Empty<BuildEntry>();
+            return CompatibilityOverlay.VerifiedGateEntries();
         }
 
-        using var document = JsonDocument.Parse(stream);
-        return Parse(document.RootElement);
+        using (var document = JsonDocument.Parse(stream))
+        {
+            entries.AddRange(Parse(document.RootElement));
+        }
+
+        // 本机自动验证通过的新构建：与静态清单合并，保证 scan 与 validate-build 结论一致。
+        entries.AddRange(CompatibilityOverlay.VerifiedGateEntries());
+        return entries;
     }
 
     /// <summary>解析清单 JSON（与嵌入资源同构，测试直接复用）。</summary>

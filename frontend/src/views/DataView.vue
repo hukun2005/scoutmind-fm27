@@ -5,7 +5,15 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import type { UploadRequestOptions } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
-import { getDataHubStatus, getLiveScanStatus, getSaveFiles, importDataFile, startLiveScan } from '../api/datahub'
+import {
+  getBuildValidationStatus,
+  getDataHubStatus,
+  getLiveScanStatus,
+  getSaveFiles,
+  importDataFile,
+  startBuildValidation,
+  startLiveScan,
+} from '../api/datahub'
 import { getCompatibility, getOverview } from '../api/analytics'
 import { listImports, uploadScan } from '../api/imports'
 import { getFmscoutAdapter, importFmscoutDump, previewFmscoutDump } from '../api/fmscout'
@@ -34,7 +42,13 @@ import type {
   FmscoutSamplePlayer,
 } from '../types/fmscout'
 import type { ValidationResponse } from '../types/status'
-import type { DataHubImportResponse, DataHubStatus, LiveScanJob, SaveFileEntry } from '../types/datahub'
+import type {
+  BuildValidationJob,
+  DataHubImportResponse,
+  DataHubStatus,
+  LiveScanJob,
+  SaveFileEntry,
+} from '../types/datahub'
 import type { SaveSummary } from '../types/bootstrap'
 import type { TableColumn } from '../types/table'
 import type { InsightItem, StatItem } from '../types/ui'
@@ -106,6 +120,15 @@ const COMPAT_LABELS: Record<string, string> = {
   supported: '已验证',
   unknown: '未验证',
   unsupported: '不支持',
+  UNKNOWN: '无法识别版本',
+  DETECTED: '已识别，等待验证',
+  PENDING_VALIDATION: '等待验证',
+  VALIDATING: '正在验证当前游戏版本',
+  COMPATIBLE: '已通过兼容性验证',
+  PARTIALLY_COMPATIBLE: '部分兼容',
+  INCOMPATIBLE: '暂不受支持',
+  VALIDATION_FAILED: '验证未完成',
+  BLOCKED: '存在安全阻塞',
 }
 
 const HUB_STATUS_LABELS: Record<string, string> = {
@@ -140,6 +163,7 @@ async function loadHubStatus(): Promise<void> {
   hubError.value = null
   try {
     hub.value = await getDataHubStatus()
+    void ensureBuildValidation()
   } catch (caught) {
     hubError.value = asApiError(caught)
     hub.value = null
@@ -210,8 +234,18 @@ async function runHubSync(): Promise<void> {
     ElMessage.warning(status.game.detected ? '请先启动 Football Manager 27' : '无法检测游戏进程，请确认 FM27 已启动')
     return
   }
-  if (status.game.compatibility === 'unsupported') {
-    ElMessage.error(status.game.compatibility_message || '当前 FM27 版本暂不支持同步，请等待兼容性更新')
+  const detail = status.game.compatibility_detail
+  if (detail && detail.state === 'VALIDATING') {
+    ElMessage.info(detail.message || '正在验证当前游戏版本，请稍候')
+    return
+  }
+  if (detail && detail.state === 'PENDING_VALIDATION') {
+    void ensureBuildValidation()
+    ElMessage.info('正在验证当前游戏版本，请稍候')
+    return
+  }
+  if (detail && detail.build && detail.state !== 'COMPATIBLE') {
+    ElMessage.error(detail.message || '当前 FM27 版本未通过兼容性验证')
     return
   }
   if (!status.save.can_sync) {
@@ -313,8 +347,83 @@ async function initLiveScan(): Promise<void> {
 
 onUnmounted(stopLiveScanPolling)
 
+// ---------- V4.5.7：构建兼容性自动验证 ----------
+const buildValidation = ref<BuildValidationJob | null>(null)
+let buildValidationTimer: ReturnType<typeof setInterval> | null = null
+let requestedValidationBuild: string | null = null
+
+const buildDetail = computed(() => hub.value?.game.compatibility_detail ?? null)
+const buildState = computed(() => buildDetail.value?.state ?? hub.value?.game.compatibility_state ?? '')
+
+function stopBuildValidationPolling(): void {
+  if (buildValidationTimer) {
+    clearInterval(buildValidationTimer)
+    buildValidationTimer = null
+  }
+}
+
+function startBuildValidationPolling(): void {
+  if (buildValidationTimer) return
+  buildValidationTimer = setInterval(() => {
+    void pollBuildValidation()
+  }, 2000)
+}
+
+async function pollBuildValidation(): Promise<void> {
+  const build = buildDetail.value?.build ?? undefined
+  try {
+    const job = await getBuildValidationStatus(build)
+    buildValidation.value = job
+    if (job.state === 'done') {
+      stopBuildValidationPolling()
+      if (job.verdict === 'compatible') {
+        ElMessage.success('当前游戏版本已通过兼容性验证')
+      } else if (job.verdict === 'partially_compatible') {
+        ElMessage.warning(job.message || '当前版本仅通过部分验证，未验证的数据不会写入正式库')
+      } else {
+        ElMessage.error(job.message || '当前游戏版本未通过兼容性验证')
+      }
+      await loadHubStatus()
+    } else if (job.state === 'failed') {
+      stopBuildValidationPolling()
+      ElMessage.error(job.message || '兼容性验证失败')
+      await loadHubStatus()
+    }
+  } catch {
+    stopBuildValidationPolling()
+  }
+}
+
+/** 识别到未验证构建时自动触发一次验证；同一构建不会重复触发。 */
+async function ensureBuildValidation(): Promise<void> {
+  const detail = buildDetail.value
+  if (!detail || !detail.build || !detail.needs_validation) return
+  if (!hub.value?.game.running) return
+  if (requestedValidationBuild === detail.build) return
+  if (buildValidation.value && ['queued', 'running'].includes(buildValidation.value.state)) return
+  requestedValidationBuild = detail.build
+  try {
+    buildValidation.value = await startBuildValidation(detail.build)
+    startBuildValidationPolling()
+  } catch (caught) {
+    const error = asApiError(caught)
+    ElMessage.warning(error.message || '暂时无法启动兼容性验证')
+    requestedValidationBuild = null
+  }
+}
+
+onUnmounted(stopBuildValidationPolling)
+
 void loadHubStatus()
 void initLiveScan()
+void getBuildValidationStatus()
+  .then((job) => {
+    buildValidation.value = job
+    if (['queued', 'running'].includes(job.state)) startBuildValidationPolling()
+  })
+  .catch(() => {
+    buildValidation.value = null
+  })
 
 // ---------- V3.3.2-07 数据健康卡片：概览、检查与安全修复 ----------
 
@@ -1038,7 +1147,19 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
             </div>
             <div>
               <dt>版本兼容</dt>
-              <dd>{{ COMPAT_LABELS[hub.game.compatibility] ?? hub.game.compatibility }}</dd>
+              <dd>
+                {{ buildDetail?.label ?? COMPAT_LABELS[buildState] ?? COMPAT_LABELS[hub.game.compatibility] ?? hub.game.compatibility }}
+                <span v-if="buildDetail?.build" class="sm-text-2xs sm-text-faint">构建 {{ buildDetail.build }}</span>
+              </dd>
+            </div>
+            <div v-if="buildDetail?.reader_version || buildDetail?.last_checked_at">
+              <dt>读取器</dt>
+              <dd>
+                <span v-if="buildDetail?.reader_version">{{ buildDetail.reader_version }}</span>
+                <span v-if="buildDetail?.last_checked_at" class="sm-text-2xs sm-text-faint">
+                  最后验证 {{ formatDateTime(buildDetail.last_checked_at) }}
+                </span>
+              </dd>
             </div>
             <div>
               <dt>当前存档</dt>
@@ -1063,6 +1184,9 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
               · 已用 {{ Math.round(liveScan.elapsed_seconds / 60) }} 分钟
             </span>
             <span v-else-if="liveScan.state === 'failed' && liveScan.message"> · {{ liveScan.message }}</span>
+          </p>
+          <p v-else-if="buildValidation && ['queued', 'running'].includes(buildValidation.state)" class="sm-text-2xs sm-text-faint">
+            兼容性验证：{{ buildValidation.stage || '正在验证当前游戏版本' }}
           </p>
           <p v-else class="sm-text-2xs sm-text-faint">
             同步会用本机读取器扫描当前存档并自动导入；也可以点右侧「导入数据」手动选择扫描文件。

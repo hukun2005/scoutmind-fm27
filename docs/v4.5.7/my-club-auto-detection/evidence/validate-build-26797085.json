@@ -1,0 +1,83 @@
+{
+  "build": "26797085",
+  "appId": "4530370",
+  "pluginVersion": "27.1.1+2511875",
+  "layout": "FM27_1",
+  "readerVersion": "0.1.0",
+  "validationRulesVersion": "1",
+  "generatedAt": "2026-12-04T07:56:08.6486402+00:00",
+  "verdict": "compatible",
+  "summary": "安全性检查与基础读取全部通过：当前构建可以安全同步基础数据。",
+  "capabilities": [
+    "players",
+    "player_ids",
+    "clubs",
+    "contracts",
+    "teams",
+    "positions",
+    "nationality"
+  ],
+  "failedChecks": [],
+  "checks": [
+    {
+      "id": "players",
+      "status": "passed",
+      "detail": "球员探测 Passed，样本 32（门槛 20）"
+    },
+    {
+      "id": "execution_layout",
+      "status": "passed",
+      "detail": "如果这里失败，说明 ScoutMind 的布局没有真正作用到 Dumper，读出来的数据会按旧布局解释——必须拒绝扫描。"
+    },
+    {
+      "id": "player_identity",
+      "status": "passed",
+      "detail": "样本 96，检查 7 通过 / 0 失败"
+    },
+    {
+      "id": "clubs",
+      "status": "passed",
+      "detail": "Passed"
+    },
+    {
+      "id": "contracts",
+      "status": "passed",
+      "detail": "Passed"
+    },
+    {
+      "id": "teams",
+      "status": "passed",
+      "detail": "Passed"
+    },
+    {
+      "id": "positions",
+      "status": "passed",
+      "detail": "Passed"
+    },
+    {
+      "id": "nationality",
+      "status": "passed",
+      "detail": "Passed"
+    },
+    {
+      "id": "transfers",
+      "status": "inconclusive",
+      "detail": "转会记录未在本次自动验证中逐条核对；同步前不会宣称转会数据兼容"
+    },
+    {
+      "id": "game_date",
+      "status": "inconclusive",
+      "detail": "游戏日期来源未在本次自动验证中核对；保持未验证"
+    }
+  ],
+  "overlayWritten": true,
+  "diagnostics": [
+    "选中 fm.exe pid 17816，安装目录 D:\\steam\\steamapps\\common\\Football Manager 27。",
+    "候选布局：FM27_1（来自插件版本 27.1.1+2511875，未继承任何已验证结论）。",
+    "选中 fm.exe pid 17816，安装目录 D:\\steam\\steamapps\\common\\Football Manager 27。",
+    "执行布局一致：FM27_1 与上游 Fields.FM27 的 50 个偏移全部相同。",
+    "定位候选 96 个，身份字段有效 96 个，跳过 0 个（姓名槽与合同槽都不可读）。",
+    "定位到球员对象 96 个、俱乐部对象 71 个。",
+    "已写入运行期兼容覆盖清单：C:\\Users\\hukun\\AppData\\Roaming\\ScoutMind FM27\\data\\compatibility-overlay.json"
+  ]
+}

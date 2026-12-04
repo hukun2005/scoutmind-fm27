@@ -1,0 +1,24 @@
+{
+  "manager_identification_status": "MANAGER_IDENTIFIED",
+  "club_identification_status": "CLUB_IDENTIFIED",
+  "squad_sync_status": "SQUAD_READY",
+  "squad_last_synced_at": "2026-12-05T14:33:43",
+  "squad": {
+    "total": 67,
+    "counts": {
+      "senior": 23,
+      "youth": 44
+    }
+  },
+  "compatibility_status": "COMPATIBLE",
+  "context_version": "8d76ae73b7862d54fa345e67aa7da8922628d85b1d6d9494fbde2cbec6eff7cd",
+  "club": {
+    "id": 1355,
+    "name": "埃弗顿足球俱乐部",
+    "league": "英格兰超级联赛"
+  },
+  "manager": {
+    "name": "kun hu",
+    "status": "known"
+  }
+}

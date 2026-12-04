@@ -18,6 +18,10 @@ internal static class Dumper
     internal static int ClubCount;
     internal static string MyClub;       // club van de human-manager
     internal static string ManagerName;  // naam van de human-manager
+    internal static uint ManagerUid;     // ScoutMind：当前用户经理的 DB UID（从 person+OBJ_DUNI 读取，缺失为 0）
+    internal static uint MyClubUid;      // ScoutMind：本队俱乐部的 DB UID（缺失为 0）
+    internal static ulong MyClubAddr;    // ScoutMind：本队俱乐部对象地址（仅内存内使用）
+    internal static readonly List<string> ManagerDiag = new();  // ScoutMind：经理链路诊断（SCOUTMIND_MANAGER_DIAG=1）
     internal static int MyClubRep;       // reputatie van jouw club (~0..10000)
     // Alle menselijke managers (netwerk-/multiplayer-save): de app laat dan kiezen wie jij bent.
     internal static List<(string name, string club, int rep)> HumanManagers = new();
@@ -183,7 +187,8 @@ internal static class Dumper
         // dan mogen badge, Mijn club-filter en historie niet stilletjes op de vorige
         // carrière blijven draaien.
         GameDate = null;   // niet de datum van een vorige dump/save laten doorwerken in AgeFrom
-        MyClub = null; ManagerName = null; MyClubRep = 0; HumanManagers = new();
+        MyClub = null; ManagerName = null; MyClubRep = 0; HumanManagers = new(); ManagerDiag.Clear();
+        ManagerUid = 0; MyClubUid = 0; MyClubAddr = 0;
         GameYear = 0; ClubCount = 0; LinkedViaSquad = 0; VtGp = 0;
         DiagMyTeam = 0; DateVotes = new(); AllOffHist = new();
         DiagStaffRaw = 0; DiagStaffAlsoPlayer = 0;
@@ -496,7 +501,7 @@ internal static class Dumper
                 // manager van dit team → is het jouw human-manager?
                 ulong mgr = mem.Ptr(team + F.TEAM_MANAGER);
                 if (mgr != 0 && mgrAddrs.Contains(mgr) && (MyClub == null || tt == 0))
-                { MyClub = cname; MyClubRep = trep; DiagMyTeam = team; }
+                { MyClub = cname; MyClubRep = trep; DiagMyTeam = team; MyClubAddr = club; }
                 // spelerslijst
                 ulong pb = mem.Ptr(team + F.TEAM_PLAYERS_BEGIN), pe = mem.Ptr(team + F.TEAM_PLAYERS_END);
                 if (pb == 0 || pe <= pb) continue;
@@ -606,6 +611,13 @@ internal static class Dumper
             break;
         }
 
+        // ScoutMind 诊断：SCOUTMIND_MANAGER_DIAG=1 时把经理→合同→球队→俱乐部链路的实测值
+        // 写进 diagnostics.txt，用于定位 FM27 上本队识别失败的真正字段（只读，不参与导出）。
+        if (Environment.GetEnvironmentVariable("SCOUTMIND_MANAGER_DIAG") == "1")
+        {
+            DiagnoseManagerChain(mem, managers, personToUid, clubObjs, clubAddrs);
+        }
+
         // Menselijke managers met naam en club, ontdubbeld (één persoon kan als meerdere
         // objecten voorkomen). Naam en club horen bij dezelfde manager: eerst die van de club
         // die de team-walk vond, anders de eerste met een club. Voorheen kwamen naam en club
@@ -613,15 +625,30 @@ internal static class Dumper
         HumanManagers = managers.Where(x => !string.IsNullOrEmpty(x.name) && !string.IsNullOrEmpty(x.club))
             .GroupBy(x => (x.name, x.club)).Select(g => (g.Key.name, g.Key.club, g.Max(x => x.rep)))
             .OrderBy(x => x.name, StringComparer.Ordinal).ThenBy(x => x.club, StringComparer.Ordinal).ToList();
-        // Netwerk-save: welke manager de team-walk als eerste raakt hangt af van de geheugen-
-        // volgorde en kan per dump verschillen (en daarmee de historie splitsen). Kies dan
-        // vast de eerste in naamvolgorde; de app laat de gebruiker zelf kiezen.
-        if (HumanManagers.Count > 1) { MyClub = HumanManagers[0].club; MyClubRep = HumanManagers[0].rep; }
-        var me = managers.FirstOrDefault(x => MyClub != null && x.club == MyClub && !string.IsNullOrEmpty(x.name));
+        // 网络存档里有多个人类经理时，不能按内存顺序随便挑一个当“当前用户经理”。
+        // 明确保持未识别（MyClub/Manager 为空），让后端显示“需要确认”，绝不写入错误本队。
+        bool ambiguousHumanManagers = HumanManagers.Count > 1;
+        if (HumanManagers.Count == 1) { MyClub = HumanManagers[0].club; MyClubRep = HumanManagers[0].rep; }
+        else if (ambiguousHumanManagers) { MyClub = null; MyClubRep = 0; MyClubAddr = 0; }
+        // 优先选“有本队 + 有真实姓名”的经理；其次有俱乐部的；再其次非占位名；最后才回退第一条。
+        // FM27 会把一些非用户经理记为占位名（"(260273002)"、"(emmahunt2791)"）且没有合同，
+        // 不能因为它们出现在 managers 列表里就把它们当作当前用户经理。
+        static bool PlaceholderName(string? n) => !string.IsNullOrEmpty(n) && n.Length > 2 && n[0] == '(' && n[^1] == ')';
+        var me = managers.FirstOrDefault(x => MyClub != null && x.club == MyClub && !string.IsNullOrEmpty(x.name) && !PlaceholderName(x.name));
+        if (me.obj == 0) me = managers.FirstOrDefault(x => !string.IsNullOrEmpty(x.club) && !PlaceholderName(x.name));
         if (me.obj == 0) me = managers.FirstOrDefault(x => !string.IsNullOrEmpty(x.club));
+        if (me.obj == 0) me = managers.FirstOrDefault(x => !PlaceholderName(x.name));
         if (me.obj == 0 && managers.Count > 0) me = managers[0];
-        ManagerName = me.name;
-        if (MyClub == null) { MyClub = me.club; MyClubRep = me.rep; }
+        ManagerName = ambiguousHumanManagers ? null : me.name;
+        if (!ambiguousHumanManagers && MyClub == null) { MyClub = me.club; MyClubRep = me.rep; }
+        // 稳定身份：经理 person UID 与本队俱乐部 UID。占位名不能当身份，但 UID 可以。
+        if (!ambiguousHumanManagers && me.obj != 0 && me.person != 0) ManagerUid = mem.U32(me.person + F.OBJ_DUNI);
+        if (!ambiguousHumanManagers && MyClubAddr == 0 && me.obj != 0)
+        {
+            ulong mt = mem.Ptr(mem.Ptr(me.person + (ulong)F.PERO_FULL_CONTRACT) + (ulong)F.CON_TEAM);
+            if (mt != 0) MyClubAddr = mem.Ptr(mt + (ulong)F.TEAM_CLUB);
+        }
+        if (MyClubAddr != 0) MyClubUid = mem.U32(MyClubAddr + F.OBJ_DUNI);
         if (HumanManagers.Count > 1)
             Host.Info($"Netwerk-save: {HumanManagers.Count} menselijke managers ({string.Join(", ", HumanManagers.Select(h => $"{h.name}/{h.club}"))}) — de app laat kiezen.");
         Host.Info($"Manager: {ManagerName ?? "?"} · club: {MyClub ?? "?"} (rep {MyClubRep}) · " +
@@ -999,20 +1026,27 @@ internal static class Dumper
         return PlausibleClub(name) ? name : null;
     }
 
-    // Alleen echte namen: overwegend Latijnse letters, geen Cyrillische/rare bytes.
-    // Accepteert het hele Latijnse Unicode-blok (t/m Latin Extended-A/B + Additional),
-    // anders vallen bv. Poolse (Lech Poznań, ł/ń/ś) en Turkse (ğ/ş/ı) clubnamen weg
-    // en toont de app "onbekende club" terwijl de reputatie wél gelezen is.
+    // 只接受“看起来像名称”的字符串：至少两个字母，不含控制字符/替换字符/内存乱码。
+    // 不能用“拉丁字母”作为条件：FM27 在中文、日文、韩文、俄文等语言下，俱乐部名与联赛名
+    // 都是本地文字（例如「埃弗顿足球俱乐部」「埃弗顿」），旧的 Latin-only 规则会把它们全部
+    // 判为非法，导致球员所属俱乐部、经理俱乐部和阵容链路全空。
     private static bool PlausibleClub(string s)
     {
-        if (string.IsNullOrEmpty(s) || s.Length is < 2 or > 48) return false;
-        int latin = 0, weird = 0;
+        if (string.IsNullOrEmpty(s)) return false;
+        s = s.Trim();
+        if (s.Length is < 2 or > 64) return false;
+        int letters = 0;
         foreach (char c in s)
         {
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) latin++;
-            else if (c > 0x7F && !(char.IsLetter(c) && (c <= 0x24F || (c >= 0x1E00 && c <= 0x1EFF)))) weird++;
+            if (c == '\uFFFD' || char.IsControl(c)) return false;
+            if (char.IsLetter(c)) { letters++; continue; }
+            if (char.IsDigit(c)) continue;
+            // 允许名称中常见的分隔/标点；其余符号（$ \ @ { } 等）视为内存乱码。
+            if (c is ' ' or '-' or '\'' or '’' or '.' or '&' or '/' or '(' or ')' or '+' or ',' or '·' or '：' or ':' or '！' or '!' or '？' or '?')
+                continue;
+            return false;
         }
-        return latin >= 2 && weird == 0;
+        return letters >= 2;
     }
 
     // Echte functie uit personJobTypes-enum (byte op contract+0x26).
@@ -1249,6 +1283,105 @@ internal static class Dumper
         catch (Exception e) { Host.Warn("Datum-bepaling mislukt: " + e.Message); }
     }
 
+    // ---------- ScoutMind：经理链路诊断 ----------
+    // 只读探测：经理人 → 合同 → 球队 → 俱乐部指针，以及球队球员向量的候选偏移。
+    // 输出到 diagnostics.txt，帮助把 FM27 的本队/阵容识别真正落到实测字段上。
+    private static void DiagnoseManagerChain(
+        MemScan m,
+        List<(ulong obj, ulong person, string name, string club, int rep)> managers,
+        Dictionary<ulong, uint> personToUid,
+        List<ulong> clubObjs,
+        HashSet<ulong> clubAddrs)
+    {
+        ManagerDiag.Add($"DIAG managers={managers.Count} clubObjs={clubObjs.Count} clubAddrs={clubAddrs.Count}");
+        var clubSet = new HashSet<ulong>(clubObjs);
+        clubSet.UnionWith(clubAddrs);
+        foreach (var mg in managers)
+        {
+            uint uid = m.U32(mg.person + F.OBJ_DUNI);
+            ManagerDiag.Add($"DIAG mgr obj=0x{mg.obj:X} person=0x{mg.person:X} uid={uid} name={mg.name ?? "-"} club={mg.club ?? "-"}");
+            ulong con = m.Ptr(mg.person + (ulong)F.PERO_FULL_CONTRACT);
+            ManagerDiag.Add($"DIAG   contract=0x{con:X}");
+            if (con == 0) continue;
+            for (ulong co = 0; co <= 0x100; co += 8)
+            {
+                ulong t = m.Ptr(con + co);
+                if (t == 0 || !m.InGp(t)) continue;
+                int tt = m.U8(t + (ulong)F.TEAM_TYPE);
+                int rep = m.U16(t + (ulong)F.TEAM_REP);
+                ulong clubPtr = m.Ptr(t + (ulong)F.TEAM_CLUB);
+                string cn = clubPtr == 0 ? null : ClubNameOf(m, clubPtr);
+                if (cn != null || (rep is > 0 and <= 12000))
+                    ManagerDiag.Add($"DIAG   con+0x{co:X} team=0x{t:X} tt={tt} rep={rep} club=0x{clubPtr:X} name={cn ?? "-"}");
+            }
+            ulong team = m.Ptr(con + (ulong)F.CON_TEAM);
+            if (team == 0) { ManagerDiag.Add("DIAG   TEAM 无（CON_TEAM=0）"); continue; }
+            ulong club30 = m.Ptr(team + (ulong)F.TEAM_CLUB);
+            ManagerDiag.Add($"DIAG   TEAM 0x{team:X} tt={m.U8(team + (ulong)F.TEAM_TYPE)} club30=0x{club30:X} name={(club30 == 0 ? "-" : ClubNameOf(m, club30) ?? "-")}");
+            DiagClubObject(m, club30, "club30");
+            DiagClubObject(m, m.Ptr(team + 0xE8), "team+E8");
+            DiagClubObject(m, clubObjs.FirstOrDefault(), "first clubObj");
+            for (ulong o = 0; o <= 0x200; o += 8)
+            {
+                ulong q = m.Ptr(team + o);
+                if (q != 0 && clubSet.Contains(q))
+                    ManagerDiag.Add($"DIAG   team+0x{o:X} -> CLUB 0x{q:X} name={ClubNameOf(m, q) ?? "-"}");
+            }
+            int clubHits = 0;
+            foreach (var c in clubSet)
+            {
+                ulong tb = m.Ptr(c + (ulong)F.CLUB_TEAMS_BEGIN), te = m.Ptr(c + (ulong)F.CLUB_TEAMS_END);
+                if (tb == 0 || te <= tb || (te - tb) % 8 != 0) continue;
+                ulong n = (te - tb) / 8;
+                if (n is 0 or > 64) continue;
+                for (ulong i = 0; i < n; i++)
+                {
+                    if (m.Ptr(tb + i * 8) != team) continue;
+                    clubHits++;
+                    if (clubHits <= 3) ManagerDiag.Add($"DIAG   team in club 0x{c:X} name={ClubNameOf(m, c) ?? "-"}");
+                    break;
+                }
+            }
+            ManagerDiag.Add($"DIAG   clubs containing team = {clubHits}");
+            for (ulong o = 0; o <= 0x180; o += 8)
+            {
+                ulong pb = m.Ptr(team + o), pe = m.Ptr(team + o + 8);
+                if (pb == 0 || pe <= pb || (pe - pb) % 8 != 0) continue;
+                ulong cnt = (pe - pb) / 8;
+                if (cnt is 0 or > 120) continue;
+                int direct = 0, nested = 0;
+                for (ulong i = 0; i < cnt; i++)
+                {
+                    ulong pp = m.Ptr(pb + i * 8);
+                    if (pp == 0) continue;
+                    if (personToUid.ContainsKey(pp)) { direct++; continue; }
+                    for (ulong x = 0; x <= 0x80; x += 8)
+                    {
+                        if (personToUid.ContainsKey(m.Ptr(pp + x))) { nested++; break; }
+                    }
+                }
+                if (direct > 0 || nested > 0)
+                    ManagerDiag.Add($"DIAG   team+0x{o:X} vec cnt={cnt} direct={direct} nested={nested}");
+            }
+        }
+    }
+
+    // 探测俱乐部对象的名称字段：间接字符串与嵌套字符串都试一遍，只打印可读文本。
+    private static void DiagClubObject(MemScan m, ulong club, string label)
+    {
+        if (club == 0) { ManagerDiag.Add($"DIAG   [{label}] club=0"); return; }
+        ManagerDiag.Add($"DIAG   [{label}] club=0x{club:X}");
+        for (ulong o = 0; o <= 0x1C0; o += 8)
+        {
+            string indirect = m.IndirectString(club + o);
+            string nested = m.NestedString(club + o);
+            string pick = indirect ?? nested;
+            if (string.IsNullOrEmpty(pick)) continue;
+            string kind = indirect != null ? "ind" : "nst";
+            ManagerDiag.Add($"DIAG     {label}+0x{o:X} {kind}=「{pick}」 plausible={PlausibleClub(pick)}");
+        }
+    }
+
     // ---------- output ----------
     private static void WriteJson(IEnumerable<Person> players, IEnumerable<Person> staff)
     {
@@ -1287,7 +1420,9 @@ internal static class Dumper
         j.Prop("supportedVersion", F.SupportedVersion);
         j.Prop("versionOk", VersionOk);
         j.Prop("manager", ManagerName);
+        j.Prop("managerUid", ManagerUid);
         j.Prop("myClub", MyClub);
+        j.Prop("myClubUid", MyClubUid);
         j.Prop("myClubRep", MyClubRep);
         if (HumanManagers.Count > 1)
         {
@@ -1488,6 +1623,12 @@ internal static class Dumper
             w.WriteLine();
             foreach (var line in m.ClassReport()) w.WriteLine(line);
             w.WriteLine($"Mijn club: {ManagerName} · {MyClub} · reputatie={MyClubRep}");
+            if (ManagerDiag.Count > 0)
+            {
+                w.WriteLine();
+                w.WriteLine("=== ScoutMind 经理链路诊断（SCOUTMIND_MANAGER_DIAG=1）===");
+                foreach (var line in ManagerDiag) w.WriteLine(line);
+            }
             w.WriteLine($"Clubs gedetecteerd: {ClubCount} · spelers via selectie gekoppeld: {LinkedViaSquad}");
             // NB: de "memory"-datum komt uit het team-wedstrijdschema (eerstvolgende speeldag),
             // dus hij kan enkele dagen vóórlopen op de echte in-game kalenderdag.

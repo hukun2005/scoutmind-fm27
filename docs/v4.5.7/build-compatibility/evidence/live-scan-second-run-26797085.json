@@ -1,0 +1,24 @@
+{
+  "state": "done",
+  "stage": "扫描与导入完成",
+  "message": null,
+  "save_id": 1,
+  "started_at": "2026-12-04T13:46:10.334764+08:00",
+  "finished_at": "2026-12-04T13:50:05.951509+08:00",
+  "status": "PASS",
+  "counts": {
+    "created": 0,
+    "updated": 57066,
+    "duplicates": 0,
+    "repaired": 0,
+    "quarantined": 0,
+    "rejected": 0,
+    "clubs": 44,
+    "players": 57066,
+    "transfers": 0
+  },
+  "dump_path": "C:\\Users\\hukun\\AppData\\Local\\Temp\\scoutmind\\fmreader\\20261204-054614-908\\dump.json",
+  "save_file": "C:\\Users\\hukun\\Documents\\Sports Interactive\\Football Manager 27\\games\\hu kun-埃弗顿.fm",
+  "identity_status": "verified",
+  "identity_fingerprint": "si:v1:file:d1ebf010cb83aeaf4acf36f491dff74d134ef97a204863727ad05440c1b0da81"
+}

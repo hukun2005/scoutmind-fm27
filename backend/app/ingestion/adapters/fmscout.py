@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -379,6 +380,7 @@ def convert_document(
         "loan_club": 0,
         "agreed_transfer": 0,
         "club": 0,
+        "team_type": 0,
     }
 
     for entry in players:
@@ -610,6 +612,17 @@ def _player_row(
         "ownership": ownership or None,
         "agreed_transfer": agreed,
     }
+    # V4.5.7：FM27 的 teamType 整数字段。实测样本（埃弗顿）0=一线队、10/12=青年队，
+    # 与上游字段说明一致：0=一线队，1-9=预备/其他，>=10=青年队。未知代码只保留原值。
+    team_type_code = _int(entry.get("teamType"))
+    if team_type_code is not None:
+        row["team_type_code"] = team_type_code
+        if team_type_code == 0:
+            row["team_type"] = "senior"
+        elif 1 <= team_type_code <= 9:
+            row["team_type"] = "reserve"
+        elif 10 <= team_type_code <= 20:
+            row["team_type"] = "youth"
     if identity.is_valid:
         row["save_local_uid"] = identity.raw_uid
         row["identity"] = {"kind": "save_local_uid", "value": identity.raw_uid}
@@ -644,6 +657,7 @@ def _player_row(
         "loan_club": bool(ownership.get("loan_club_uid")),
         "agreed_transfer": bool(agreed and agreed.get("to_club_uid")),
         "club": bool(club_uid),
+        "team_type": bool(row.get("team_type")),
     }
     return row, present, ignored
 
@@ -914,9 +928,20 @@ def _compatibility(game: str | None, meta: dict[str, object] | None = None) -> d
 
 
 def _club_uid(name: str) -> str:
-    """Stable club identifier derived from the club name the dump reports."""
-    slug = _SLUG_PATTERN.sub("-", name.strip().lower()).strip("-")
-    return f"fs-{slug}" if slug else "fs-unknown"
+    """Stable club identifier derived from the club name the dump reports.
+
+    V4.5.7：俱乐部名不一定是拉丁字母。FM27 在中文/日文/韩文/俄文等语言下，俱乐部名是本地文字；
+    旧的 Latin-only slug 会把这些名字全部压成 ``fs-unknown``，导致所有中文俱乐部共用一个 UID、
+    ``meta.myClub`` 永远匹配不上、阵容归属整体错乱。这里按 Unicode 字母/数字生成 slug，
+    并保留名称哈希作为空 slug 或过长时的稳定兜底。
+    """
+    normalized = unicodedata.normalize("NFKC", name).strip().casefold()
+    slug = re.sub(r"[^\w]+", "-", normalized, flags=re.UNICODE).strip("-_")
+    if not slug:
+        slug = hashlib.sha1(normalized.encode("utf-8")).hexdigest()[:16]
+    if len(slug) > 56:
+        slug = f"{slug[:40]}-{hashlib.sha1(normalized.encode('utf-8')).hexdigest()[:12]}"
+    return f"fs-{slug}"
 
 
 def _field_used(name: str, rows: list[dict[str, Any]], clubs: dict[str, dict[str, Any]]) -> bool:
