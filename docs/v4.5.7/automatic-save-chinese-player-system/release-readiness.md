@@ -19,7 +19,7 @@
 | 后台更新 | PASS（既有实现） | 增量导入、代次控制 |
 | 存档切换 | PARTIAL | 自动化覆盖，真实操作 NOT_RUN |
 | 性能 | PASS（可接受） | 见 `performance-report.md` |
-| CI | 运行中 | PR #63；前端/读取器/Playwright/PG/隔离回归已通过 |
+| CI | PASS | PR #63 全部 7 个 Job 通过（含 Quality Gate）；Backend 54m14s |
 | 真实 FM27 验收 | PARTIAL | 见下文未完成项 |
 
 ## 2. 可以发布的部分

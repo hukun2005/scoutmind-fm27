@@ -42,7 +42,21 @@
 - `npx vue-tsc --noEmit`：通过。
 - `npm run build`：通过。
 
-## 5. 未执行
+## 5. CI
+
+PR #63（run 47316449436）全部通过：
+
+| Job | 结果 |
+|---|---|
+| Backend (pytest + migrations) | pass（54m14s） |
+| .NET readers and agent | pass |
+| Frontend (typecheck + build) | pass |
+| Playwright (governance) | pass |
+| PostgreSQL migration compatibility | pass |
+| Upload / identity / agent isolation regressions | pass |
+| Quality Gate (required) | pass |
+
+## 6. 未执行
 
 - 真实游戏内转会后的增量同步测试。
 - 真实游戏退出/重启、真实双存档切换的端到端测试（NOT_RUN）。
