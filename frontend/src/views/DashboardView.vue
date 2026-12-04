@@ -496,7 +496,7 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 
 <template>
   <div class="sm-page dashboard">
-    <section class="welcome" aria-label="当前存档">
+    <section class="welcome" aria-label="当前存档" data-dark-surface>
       <div class="welcome__body">
         <p class="welcome__eyebrow">
           {{ displayText(session.activeSave?.name) }} · {{ displayText(session.activeSave?.game_version) }}
@@ -810,20 +810,37 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 /* ---------- 欢迎区 ---------- */
 
 .welcome {
+  position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--sm-space-5);
-  padding: var(--sm-space-5);
-  border: 1px solid var(--sm-border);
+  padding: var(--sm-space-6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--sm-radius-xl);
   background:
-    radial-gradient(520px 220px at 88% -30%, rgba(49, 95, 206, 0.08), transparent 70%),
-    var(--sm-surface);
-  box-shadow: var(--sm-shadow-1);
+    radial-gradient(720px 320px at 88% -40%, rgba(52, 120, 246, 0.42), transparent 68%),
+    radial-gradient(420px 260px at 8% 120%, rgba(52, 120, 246, 0.18), transparent 70%),
+    var(--sm-gradient-hero);
+  box-shadow: 0 18px 44px -30px rgba(20, 36, 58, 0.6);
+  overflow: hidden;
+}
+
+.welcome::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: linear-gradient(100deg, transparent 62%, rgba(0, 0, 0, 0.55));
+  pointer-events: none;
 }
 
 .welcome__body {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: var(--sm-space-2);
@@ -831,7 +848,7 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 }
 
 .welcome__title {
-  color: var(--sm-text-primary);
+  color: #ffffff;
   font-size: var(--sm-fs-2xl);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: -0.02em;
@@ -839,19 +856,16 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 }
 
 .welcome__name {
-  background: var(--sm-gradient-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #9dc0ff;
 }
 
 .welcome__subtitle {
-  color: var(--sm-text-2);
+  color: rgba(226, 235, 247, 0.76);
   font-size: var(--sm-fs-sm);
 }
 
 .welcome__eyebrow {
-  color: var(--sm-text-3);
+  color: rgba(201, 214, 232, 0.66);
   font-size: var(--sm-fs-2xs);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: var(--sm-tracking-label);
@@ -870,10 +884,10 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
   align-items: center;
   gap: 6px;
   padding: 3px var(--sm-space-2);
-  border: 1px solid var(--sm-border);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: var(--sm-radius-pill);
-  background: var(--sm-surface-2);
-  color: var(--sm-text-2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e4ecf7;
   font-size: var(--sm-fs-2xs);
   white-space: nowrap;
 }
@@ -882,30 +896,45 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--sm-text-3);
+  background: rgba(255, 255, 255, 0.5);
 }
 
 .chip--ok {
-  border-color: rgba(52, 211, 153, 0.36);
+  border-color: rgba(22, 163, 106, 0.5);
 }
 
 .chip--ok i {
-  background: var(--sm-success);
+  background: #3fd08f;
 }
 
 .chip--warn {
-  border-color: rgba(245, 181, 68, 0.4);
+  border-color: rgba(233, 162, 59, 0.5);
 }
 
 .chip--warn i {
-  background: var(--sm-warn);
+  background: #f0b45f;
 }
 
 .welcome__actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sm-space-2);
+}
+
+/* 深色英雄区上的次级按钮：保持可读对比。 */
+.welcome__actions :deep(.el-button:not(.el-button--primary)) {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.welcome__actions :deep(.el-button:not(.el-button--primary):hover) {
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
 /* ---------- AI 总监简报 ---------- */

@@ -1,6 +1,9 @@
 /**
- * 应用外壳：未来感侧栏、玻璃顶栏、存档选择与令牌设置，以及路由视图。
- * 导航结构按「指挥 → 分析 → 身份与数据 → 工具」分组；窄屏折叠为图标轨，移动端变为抽屉。
+ * 应用外壳（UIUX 2.0）：深色主导航 + 白色顶栏 + 中心页签 + 内容区。
+ *
+ * 导航按八大中心组织（总览 / 球员中心 / 阵容与发展 / 球探与引援 / 转会情报 /
+ * AI 转会总监 / 数据中心 / 设置）。身份、治理等技术页面收进默认折叠的「高级诊断」。
+ * 窄屏折叠为图标轨，移动端变为抽屉；全部入口保留键盘可达性。
  */
 
 <script setup lang="ts">
@@ -17,6 +20,14 @@ import { useOnboardingStore } from './stores/onboarding'
 import { useSessionStore } from './stores/session'
 import { formatInt } from './utils/format'
 import {
+  ADVANCED_LINKS,
+  ADVANCED_ROUTE_KEYS,
+  CENTERS,
+  centerOfRoute,
+  tabOfRoute,
+  type NavLink,
+} from './config/navigation'
+import {
   CURRENCY_CODES,
   CURRENCY_LABELS,
   CURRENCY_SYMBOLS,
@@ -26,92 +37,6 @@ import {
   setDisplayCurrency,
   type CurrencyCode,
 } from './utils/currency'
-
-type IconName =
-  | 'overview'
-  | 'players'
-  | 'watchlist'
-  | 'scouting'
-  | 'squad'
-  | 'development'
-  | 'performance'
-  | 'transfers'
-  | 'agent'
-  | 'data'
-  | 'alert'
-
-interface NavItem {
-  key: string
-  label: string
-  to: string
-  icon: IconName
-  hint: string
-}
-
-interface NavGroup {
-  key: string
-  label: string
-  items: NavItem[]
-}
-
-/**
- * 导航分组：按用户任务组织，而不是按后端模块组织。
- * 总览 → 球探工作台 → 转会中心 → 智能总监 → 游戏管理；
- * 转会总监归入「转会中心」，身份与治理类页面收进默认折叠的「高级诊断」。
- */
-const NAV_GROUPS: NavGroup[] = [
-  {
-    key: 'overview',
-    label: '总览',
-    items: [{ key: 'overview', label: '首页', to: '/', icon: 'overview', hint: '球队现状、风险与下一步' }],
-  },
-  {
-    key: 'scout',
-    label: '球探工作台',
-    items: [
-      { key: 'players', label: '球员探索', to: '/players', icon: 'players', hint: '搜索、筛选并查看球员档案' },
-      { key: 'watchlist', label: '关注名单', to: '/watchlist', icon: 'watchlist', hint: '跟踪目标与规则提醒' },
-      { key: 'compare', label: '球员对比', to: '/compare', icon: 'players', hint: '2–4 名球员横向比较' },
-      { key: 'squad', label: '阵容分析', to: '/squad', icon: 'squad', hint: '强项、短板与补强优先级' },
-      { key: 'development', label: '球员发展', to: '/development', icon: 'development', hint: '成长曲线与潜力区间' },
-      { key: 'performance', label: '表现分析', to: '/performance', icon: 'performance', hint: '分位置产出与效率' },
-    ],
-  },
-  {
-    key: 'transfer',
-    label: '转会中心',
-    items: [
-      { key: 'recruitment', label: '引援机会', to: '/recruitment', icon: 'scouting', hint: '推荐目标、理由与优先级' },
-      { key: 'transfers', label: '转会情报', to: '/transfers', icon: 'transfers', hint: '成交样本与俱乐部画像' },
-      { key: 'transfer-director', label: 'AI 转会总监', to: '/transfer-director', icon: 'transfers', hint: '合同、报价与谈判记录' },
-    ],
-  },
-  {
-    key: 'director',
-    label: '智能总监',
-    items: [
-      { key: 'director', label: 'AI 足球总监', to: '/director', icon: 'agent', hint: '阵容、引援与培养的一体化建议' },
-      { key: 'agent', label: 'AI 球探助手', to: '/agent', icon: 'agent', hint: '自然语言提问与证据回答' },
-    ],
-  },
-  {
-    key: 'game',
-    label: '游戏管理',
-    items: [
-      { key: 'data', label: '游戏数据', to: '/data', icon: 'data', hint: '同步状态、覆盖范围与修复' },
-      { key: 'save-identity', label: '存档管理', to: '/save-identity', icon: 'data', hint: '存档识别、切换与采集状态' },
-    ],
-  },
-]
-
-/** 高级诊断：面向排查与人工确认，默认折叠，不占用普通用户视线。 */
-const ADVANCED_ITEMS: NavItem[] = [
-  { key: 'scouting', label: '角色球探', to: '/scouting', icon: 'scouting', hint: '按战术角色筛选球员' },
-  { key: 'identity', label: '身份复核', to: '/identity', icon: 'players', hint: '球员身份冲突确认' },
-  { key: 'identity-center', label: '身份中心', to: '/identity-center', icon: 'players', hint: '身份证据与闸门' },
-  { key: 'unresolved', label: '待确认球员', to: '/unresolved', icon: 'alert', hint: '需要人工确认的身份' },
-  { key: 'governance', label: '数据治理', to: '/governance', icon: 'data', hint: '冲突队列与审核记录' },
-]
 
 const COLLAPSE_KEY = 'scoutmind.navCollapsed'
 
@@ -148,24 +73,22 @@ const navOpen = ref(false)
 const collapsed = ref(readCollapsed())
 const advancedOpen = ref(false)
 
-/** 当前路由对应的高亮项；详情页保持父级高亮。 */
-const activeKey = computed(() => {
-  const name = typeof route.name === 'string' ? route.name : ''
-  if (name === 'player-detail') return 'players'
-  return name
-})
+/** 当前路由名。 */
+const routeName = computed(() => (typeof route.name === 'string' ? route.name : ''))
 
-/** 收纳在「高级诊断」里的页面。 */
-const isAdvancedRoute = computed(() => ADVANCED_ITEMS.some((item) => item.key === activeKey.value))
+/** 当前路由所属中心与一级页签。 */
+const activeCenter = computed(() => centerOfRoute(routeName.value))
+const activeTab = computed(() => tabOfRoute(routeName.value))
+const isAdvancedRoute = computed(() => ADVANCED_ROUTE_KEYS.has(routeName.value))
 
-/** 顶栏所属模块名：设置等不在导航内的页面显示「系统」。 */
-const activeGroupLabel = computed(() => {
-  if (isAdvancedRoute.value) return '高级诊断'
-  const group = NAV_GROUPS.find((entry) => entry.items.some((item) => item.key === activeKey.value))
-  return group?.label ?? '系统'
-})
+/** 顶栏标题：优先使用路由 meta.title，保持与页面 H1 一致。 */
+const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : '工作台'))
+const centerLabel = computed(() => (isAdvancedRoute.value ? '高级诊断' : activeCenter.value?.label ?? '工作台'))
 
-/** 侧栏收起时进入图标轨，仅保留图标与提示。 */
+/** 顶栏下方的页签：当前中心的全部一级页面。 */
+const centerTabs = computed<NavLink[]>(() => activeCenter.value?.links ?? [])
+
+/** 侧栏是否处于折叠轨模式。 */
 function toggleCollapsed(): void {
   collapsed.value = !collapsed.value
   try {
@@ -174,9 +97,6 @@ function toggleCollapsed(): void {
     // 持久化失败时仅影响下次打开。
   }
 }
-
-/** 顶栏面包屑标题，与页面 H1 保持一致。 */
-const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : '工作台'))
 
 /** 存档选择器。 */
 const saveModel = computed<number | null>({
@@ -233,11 +153,12 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && navOpen.value) navOpen.value = false
 }
 
-// 路由变化后关闭移动抽屉，避免遮挡新页面。
+// 路由变化后关闭移动抽屉，避免遮挡新页面；进入高级诊断页面时自动展开分组。
 watch(
   () => route.fullPath,
   () => {
     navOpen.value = false
+    if (isAdvancedRoute.value) advancedOpen.value = true
   },
 )
 
@@ -245,6 +166,7 @@ onMounted(() => {
   void session.load()
   void onboarding.maybeOpen()
   void hydrateCurrencyFromBackend()
+  if (isAdvancedRoute.value) advancedOpen.value = true
   window.addEventListener('keydown', onKeydown)
 })
 
@@ -262,7 +184,7 @@ onBeforeUnmount(() => {
     <aside class="sidebar" :class="{ 'sidebar--open': navOpen }" aria-label="主导航栏">
       <div class="brand">
         <span class="brand__mark" aria-hidden="true">
-          <AppLogo variant="app" :size="34" decorative />
+          <AppLogo variant="app" :size="30" decorative />
         </span>
         <span class="brand__text">
           <span class="brand__name">SCOUTMIND</span>
@@ -271,54 +193,57 @@ onBeforeUnmount(() => {
       </div>
 
       <nav class="nav" aria-label="主导航">
-        <div v-for="group in NAV_GROUPS" :key="group.key" class="nav-group">
-          <p class="nav-group__label">{{ group.label }}</p>
+        <div v-for="center in CENTERS" :key="center.key" class="nav-center">
+          <p class="nav-center__label" :title="center.hint">
+            <span class="nav-center__index">{{ center.index }}</span>
+            <span class="nav-center__name">{{ center.label }}</span>
+          </p>
           <router-link
-            v-for="item in group.items"
-            :key="item.key"
-            :to="item.to"
+            v-for="link in center.links"
+            :key="link.key"
+            :to="link.to"
             class="nav__item"
-            :class="{ 'nav__item--active': activeKey === item.key }"
-            :aria-current="activeKey === item.key ? 'page' : undefined"
-            :title="item.hint"
+            :class="{ 'nav__item--active': activeTab?.key === link.key }"
+            :aria-current="activeTab?.key === link.key ? 'page' : undefined"
+            :title="link.hint"
           >
-            <span class="nav__icon"><AppIcon :name="item.icon" :size="17" /></span>
-            <span class="nav__label">{{ item.label }}</span>
-            <span class="nav__glow" aria-hidden="true" />
+            <span class="nav__icon"><AppIcon :name="link.icon" :size="16" /></span>
+            <span class="nav__label">{{ link.label }}</span>
           </router-link>
-        </div>
 
-        <div class="nav-group nav-group--advanced">
-          <button
-            type="button"
-            class="nav-advanced-toggle"
-            :class="{ 'nav-advanced-toggle--active': isAdvancedRoute }"
-            :aria-expanded="advancedOpen"
-            @click="advancedOpen = !advancedOpen"
-          >
-            <span class="nav__icon"><AppIcon name="alert" :size="17" /></span>
-            <span class="nav__label">高级诊断</span>
-            <AppIcon
-              class="nav-advanced-toggle__chevron"
-              name="chevron-down"
-              :size="14"
-              :class="{ 'nav-advanced-toggle__chevron--open': advancedOpen }"
-            />
-          </button>
-          <template v-if="advancedOpen">
-            <router-link
-              v-for="item in ADVANCED_ITEMS"
-              :key="item.key"
-              :to="item.to"
-              class="nav__item nav__item--advanced"
-              :class="{ 'nav__item--active': activeKey === item.key }"
-              :aria-current="activeKey === item.key ? 'page' : undefined"
-              :title="item.hint"
+          <!-- 高级诊断挂在数据中心之下，默认折叠。 -->
+          <div v-if="center.key === 'data'" class="nav-advanced">
+            <button
+              type="button"
+              class="nav-advanced__toggle"
+              :class="{ 'nav-advanced__toggle--active': isAdvancedRoute }"
+              :aria-expanded="advancedOpen"
+              @click="advancedOpen = !advancedOpen"
             >
-              <span class="nav__icon"><AppIcon :name="item.icon" :size="16" /></span>
-              <span class="nav__label">{{ item.label }}</span>
-            </router-link>
-          </template>
+              <span class="nav__icon"><AppIcon name="alert" :size="16" /></span>
+              <span class="nav__label">高级诊断</span>
+              <AppIcon
+                class="nav-advanced__chevron"
+                name="chevron-down"
+                :size="13"
+                :class="{ 'nav-advanced__chevron--open': advancedOpen }"
+              />
+            </button>
+            <template v-if="advancedOpen">
+              <router-link
+                v-for="link in ADVANCED_LINKS"
+                :key="link.key"
+                :to="link.to"
+                class="nav__item nav__item--sub"
+                :class="{ 'nav__item--active': routeName === link.key }"
+                :aria-current="routeName === link.key ? 'page' : undefined"
+                :title="link.hint"
+              >
+                <span class="nav__icon"><AppIcon :name="link.icon" :size="15" /></span>
+                <span class="nav__label">{{ link.label }}</span>
+              </router-link>
+            </template>
+          </div>
         </div>
       </nav>
 
@@ -336,16 +261,16 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="sidebar__actions">
-        <IconButton class="icon-btn sidebar__action" to="/settings" label="系统设置">
-          <AppIcon name="settings" :size="16" />
-        </IconButton>
-        <IconButton
-          class="icon-btn sidebar__action"
-          :label="collapsed ? '展开侧栏' : '收起侧栏'"
+        <button
+          type="button"
+          class="rail-btn"
+          :aria-label="collapsed ? '展开侧栏' : '收起侧栏'"
+          :title="collapsed ? '展开侧栏' : '收起侧栏'"
           @click="toggleCollapsed"
         >
-          <AppIcon :name="collapsed ? 'chevron-right' : 'chevron-left'" :size="16" />
-        </IconButton>
+          <AppIcon :name="collapsed ? 'chevron-right' : 'chevron-left'" :size="15" />
+          <span v-if="!collapsed" class="rail-btn__text">收起侧栏</span>
+        </button>
       </div>
     </aside>
 
@@ -362,7 +287,11 @@ onBeforeUnmount(() => {
             <AppIcon :name="navOpen ? 'close' : 'menu'" :size="16" />
           </IconButton>
           <div class="topbar__titles">
-            <span class="topbar__eyebrow">{{ activeGroupLabel }}</span>
+            <nav class="crumbs" aria-label="当前位置">
+              <span class="crumbs__center">{{ centerLabel }}</span>
+              <span class="crumbs__sep" aria-hidden="true">/</span>
+              <span class="crumbs__page">{{ pageTitle }}</span>
+            </nav>
             <span class="topbar__title">{{ pageTitle }}</span>
           </div>
         </div>
@@ -420,6 +349,21 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
+      <!-- 中心页签：同一中心内的一级页面，切换时保留页面状态由各页自行管理。 -->
+      <div v-if="centerTabs.length > 1" class="center-tabs" role="tablist" :aria-label="`${centerLabel}页签`">
+        <router-link
+          v-for="tab in centerTabs"
+          :key="tab.key"
+          :to="tab.to"
+          role="tab"
+          class="center-tab"
+          :class="{ 'center-tab--active': activeTab?.key === tab.key }"
+          :aria-selected="activeTab?.key === tab.key"
+        >
+          {{ tab.label }}
+        </router-link>
+      </div>
+
       <main id="main-content" class="content">
         <div class="content__inner">
           <el-alert
@@ -430,9 +374,7 @@ onBeforeUnmount(() => {
             :closable="false"
             title="后端要求 API 令牌"
           >
-            <p class="shell__alert-text">
-              请求返回 401。请在「系统设置 → 开发者选项」中填入访问令牌后重试。
-            </p>
+            <p class="shell__alert-text">请求返回 401。请在「系统设置 → 开发者选项」中填入访问令牌后重试。</p>
           </el-alert>
 
           <el-alert
@@ -489,41 +431,31 @@ onBeforeUnmount(() => {
   text-decoration: none;
 }
 
-/* ---------- 侧栏 ---------- */
+/* ---------- 深色侧栏 ---------- */
 
 .sidebar {
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: var(--sm-space-4) var(--sm-space-3);
-  background: var(--sm-surface);
-  border-right: 1px solid var(--sm-border);
-  color: var(--sm-sidebar-text);
-}
-
-/* 侧栏右缘的浅色分隔线，与白色内容区自然衔接。 */
-.sidebar::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: 1px;
-  background: var(--sm-border);
-  pointer-events: none;
+  padding: var(--sm-space-4) 10px var(--sm-space-3);
+  background: var(--sm-nav-bg);
+  border-right: 1px solid var(--sm-nav-border);
+  color: var(--sm-nav-text);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--sm-space-3);
-  padding: var(--sm-space-1) var(--sm-space-2) var(--sm-space-5);
+  gap: 10px;
+  padding: var(--sm-space-1) var(--sm-space-2) var(--sm-space-4);
 }
 
 .brand__mark {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   flex: 0 0 auto;
 }
 
@@ -535,52 +467,73 @@ onBeforeUnmount(() => {
 }
 
 .brand__name {
-  color: var(--sm-text-primary);
+  color: #ffffff;
   font-size: var(--sm-fs-sm);
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
 }
 
 .brand__sub {
-  color: var(--sm-text-3);
-  font-size: 9px;
-  letter-spacing: 0.16em;
+  color: var(--sm-nav-muted);
+  font-size: 10px;
+  letter-spacing: 0.06em;
 }
 
 .nav {
   display: flex;
   flex-direction: column;
-  gap: var(--sm-space-3);
+  gap: 6px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   padding-right: 2px;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
-.nav-group {
+.nav::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 8px;
+}
+
+.nav-center {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
-.nav-group__label {
-  padding: 0 var(--sm-space-3) var(--sm-space-1);
-  color: var(--sm-text-3);
+.nav-center__label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px var(--sm-space-2) 2px;
+  color: var(--sm-nav-muted);
+}
+
+.nav-center__index {
+  font-family: var(--sm-font-mono);
   font-size: 9px;
+  letter-spacing: 0.06em;
+  opacity: 0.75;
+}
+
+.nav-center__name {
+  font-size: 10px;
   font-weight: var(--sm-fw-semibold);
   letter-spacing: var(--sm-tracking-wide);
-  text-transform: uppercase;
 }
 
 .nav__item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--sm-space-3);
-  padding: 8px var(--sm-space-3);
+  gap: 9px;
+  padding: 5px var(--sm-space-2);
   border-radius: var(--sm-radius-sm);
-  color: var(--sm-sidebar-text);
+  color: var(--sm-nav-text);
   font-size: var(--sm-fs-sm);
+  line-height: 1.45;
   text-decoration: none;
   transition:
     color var(--sm-dur-1) var(--sm-ease-out),
@@ -588,24 +541,23 @@ onBeforeUnmount(() => {
 }
 
 .nav__item:hover {
-  background: var(--sm-accent-weak);
-  color: var(--sm-text-primary);
+  background: var(--sm-nav-hover);
+  color: var(--sm-nav-text-strong);
   text-decoration: none;
 }
 
 .nav__item--active {
-  background: var(--sm-accent-weak);
-  color: var(--sm-accent-blue);
+  background: var(--sm-nav-active);
+  color: var(--sm-nav-text-strong);
   font-weight: var(--sm-fw-medium);
-  box-shadow: inset 0 0 0 1px rgba(49, 95, 206, 0.16);
 }
 
 .nav__item--active::before {
   content: '';
   position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 0;
+  top: 7px;
+  bottom: 7px;
+  left: -10px;
   width: 2px;
   border-radius: 2px;
   background: var(--sm-accent-blue);
@@ -616,11 +568,11 @@ onBeforeUnmount(() => {
   place-items: center;
   width: 18px;
   color: inherit;
-  opacity: 0.9;
+  opacity: 0.86;
 }
 
 .nav__item--active .nav__icon {
-  color: var(--sm-accent-blue);
+  color: #8fb4ff;
   opacity: 1;
 }
 
@@ -630,29 +582,74 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.nav__glow {
-  display: none;
+.nav__item--sub {
+  padding-left: 30px;
+  font-size: var(--sm-fs-xs);
+}
+
+/* 高级诊断折叠区 */
+.nav-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 2px;
+}
+
+.nav-advanced__toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 5px var(--sm-space-2);
+  border: 0;
+  border-radius: var(--sm-radius-sm);
+  background: none;
+  color: var(--sm-nav-muted);
+  font: inherit;
+  font-size: var(--sm-fs-xs);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color var(--sm-dur-1) var(--sm-ease-out),
+    background-color var(--sm-dur-1) var(--sm-ease-out);
+}
+
+.nav-advanced__toggle:hover,
+.nav-advanced__toggle--active {
+  background: var(--sm-nav-hover);
+  color: var(--sm-nav-text-strong);
+}
+
+.nav-advanced__chevron {
+  margin-left: auto;
+  color: currentColor;
+  opacity: 0.8;
+  transition: transform var(--sm-dur-2) var(--sm-ease-out);
+}
+
+.nav-advanced__chevron--open {
+  transform: rotate(180deg);
 }
 
 .sidebar__foot {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-top: var(--sm-space-3);
-  padding: var(--sm-space-3);
-  border: 1px solid var(--sm-border);
+  gap: 1px;
+  margin-top: var(--sm-space-2);
+  padding: 9px 10px;
+  border: 1px solid var(--sm-nav-border);
   border-radius: var(--sm-radius-md);
-  background: var(--sm-surface-2);
+  background: var(--sm-nav-bg-2);
   font-size: var(--sm-fs-2xs);
-  color: var(--sm-text-3);
+  color: var(--sm-nav-muted);
 }
 
 .sidebar__status {
   display: flex;
   align-items: center;
-  gap: var(--sm-space-2);
+  gap: 6px;
   margin-bottom: 2px;
-  color: var(--sm-text-2);
+  color: #c9d5e4;
   font-size: var(--sm-fs-xs);
 }
 
@@ -669,7 +666,7 @@ onBeforeUnmount(() => {
 }
 
 .sidebar__dot--idle {
-  background: var(--sm-text-3);
+  background: var(--sm-nav-muted);
   animation: none;
 }
 
@@ -680,74 +677,43 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* ---------- 高级工具折叠区 ---------- */
-
-.nav-group--advanced {
+.sidebar__actions {
   margin-top: var(--sm-space-2);
-  padding-top: var(--sm-space-2);
-  border-top: 1px solid var(--sm-border);
 }
 
-.nav-advanced-toggle {
+.rail-btn {
   display: flex;
   align-items: center;
-  gap: var(--sm-space-3);
+  justify-content: center;
+  gap: 6px;
   width: 100%;
-  padding: 7px var(--sm-space-3);
-  border: 0;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--sm-nav-border);
   border-radius: var(--sm-radius-sm);
-  background: none;
-  color: var(--sm-text-3);
+  background: transparent;
+  color: var(--sm-nav-muted);
   font: inherit;
   font-size: var(--sm-fs-xs);
-  text-align: left;
   cursor: pointer;
   transition:
     color var(--sm-dur-1) var(--sm-ease-out),
     background-color var(--sm-dur-1) var(--sm-ease-out);
 }
 
-.nav-advanced-toggle:hover,
-.nav-advanced-toggle--active {
-  background: var(--sm-surface-2);
-  color: var(--sm-text-2);
+.rail-btn:hover {
+  background: var(--sm-nav-hover);
+  color: #ffffff;
 }
 
-.nav-advanced-toggle__chevron {
-  margin-left: auto;
-  color: currentColor;
-  transition: transform var(--sm-dur-2) var(--sm-ease-out);
-}
-
-.nav-advanced-toggle__chevron--open {
-  transform: rotate(180deg);
-}
-
-.nav__item--advanced {
-  padding-left: calc(var(--sm-space-3) + 2px);
-  font-size: var(--sm-fs-xs);
-}
-
-/* ---------- 侧栏底部操作 ---------- */
-
-.sidebar__actions {
-  display: flex;
-  gap: var(--sm-space-2);
-  margin-top: var(--sm-space-2);
-}
-
-.sidebar__action {
-  flex: 1 1 0;
-}
-
-/* ---------- 手动收起：图标轨 ---------- */
+/* ---------- 图标轨 ---------- */
 
 .shell--rail {
   grid-template-columns: var(--sm-sidebar-width-rail) minmax(0, 1fr);
 }
 
 .shell--rail .sidebar {
-  padding: var(--sm-space-4) var(--sm-space-2);
+  padding: var(--sm-space-4) 8px var(--sm-space-3);
 }
 
 .shell--rail .brand {
@@ -756,35 +722,37 @@ onBeforeUnmount(() => {
 }
 
 .shell--rail .brand__text,
-.shell--rail .nav-group__label,
+.shell--rail .nav-center__name,
 .shell--rail .nav__label,
-.shell--rail .nav__glow,
+.shell--rail .nav-advanced__chevron,
+.shell--rail .nav__item--sub,
 .shell--rail .sidebar__foot,
-.shell--rail .nav-group--advanced,
-.shell--rail .nav-advanced-toggle__chevron {
+.shell--rail .rail-btn__text {
   display: none;
 }
 
-.shell--rail .nav__item {
+.shell--rail .nav-center__label {
   justify-content: center;
-  padding: 9px;
+  padding: 6px 0 3px;
+}
+
+.shell--rail .nav-center__index {
+  font-size: 9px;
+  opacity: 1;
+}
+
+.shell--rail .nav__item,
+.shell--rail .nav-advanced__toggle {
+  justify-content: center;
+  padding: 8px;
+}
+
+.shell--rail .nav__item--active::before {
+  left: -8px;
 }
 
 .shell--rail .nav {
   gap: var(--sm-space-2);
-}
-
-.shell--rail .nav-group {
-  gap: var(--sm-space-1);
-}
-
-.shell--rail .sidebar__actions {
-  flex-direction: column;
-}
-
-.shell--rail .sidebar__action {
-  width: 100%;
-  height: 30px;
 }
 
 /* ---------- 主列 ---------- */
@@ -829,12 +797,22 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.topbar__eyebrow {
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   color: var(--sm-text-3);
-  font-size: 9px;
-  font-weight: var(--sm-fw-semibold);
-  letter-spacing: var(--sm-tracking-wide);
-  text-transform: uppercase;
+  font-size: var(--sm-fs-2xs);
+  white-space: nowrap;
+}
+
+.crumbs__center {
+  color: var(--sm-accent-blue);
+  font-weight: var(--sm-fw-medium);
+}
+
+.crumbs__sep {
+  opacity: 0.6;
 }
 
 .topbar__title {
@@ -859,7 +837,7 @@ onBeforeUnmount(() => {
 }
 
 .topbar__save {
-  width: 188px;
+  width: 176px;
 }
 
 .sync-chip {
@@ -918,23 +896,13 @@ onBeforeUnmount(() => {
   text-decoration: none;
 }
 
-.icon-btn--spin :deep(svg) {
-  animation: sm-spin 1s linear infinite;
-}
-
-@keyframes sm-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .avatar {
   display: inline-grid;
   place-items: center;
   width: 30px;
   height: 30px;
   padding: 0;
-  border: 1px solid rgba(49, 95, 206, 0.26);
+  border: 1px solid rgba(52, 120, 246, 0.26);
   border-radius: 50%;
   background: var(--sm-accent-weak);
   color: var(--sm-accent-blue);
@@ -944,19 +912,59 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.hamburger {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 14px;
+/* ---------- 中心页签 ---------- */
+
+.center-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sm-space-4);
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 var(--sm-space-5);
+  border-bottom: 1px solid var(--sm-border);
+  background: var(--sm-surface);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.hamburger i {
-  display: block;
-  height: 1.5px;
-  border-radius: 2px;
-  background: currentColor;
+.center-tabs::-webkit-scrollbar {
+  display: none;
 }
+
+.center-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 2px;
+  color: var(--sm-text-2);
+  font-size: var(--sm-fs-sm);
+  white-space: nowrap;
+  text-decoration: none;
+  transition: color var(--sm-dur-1) var(--sm-ease-out);
+}
+
+.center-tab:hover {
+  color: var(--sm-text-primary);
+  text-decoration: none;
+}
+
+.center-tab--active {
+  color: var(--sm-accent-blue);
+  font-weight: var(--sm-fw-semibold);
+}
+
+.center-tab--active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--sm-accent-blue);
+}
+
+/* ---------- 内容区 ---------- */
 
 .content {
   flex: 1 1 auto;
@@ -997,59 +1005,11 @@ onBeforeUnmount(() => {
   opacity: 0;
 }
 
-/* ---------- 设置弹层 ---------- */
-
-.settings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sm-space-2);
-}
-
-.settings__title {
-  color: var(--sm-text);
-  font-size: var(--sm-fs-sm);
-  font-weight: var(--sm-fw-semibold);
-}
-
-.settings__hint {
-  color: var(--sm-text-2);
-  font-size: var(--sm-fs-2xs);
-  line-height: 1.7;
-}
-
-.settings__hint code,
-.shell__alert-text code {
-  padding: 0 3px;
-  border-radius: 3px;
-  background: var(--sm-surface-3);
-  font-family: var(--sm-font-mono);
-  font-size: 0.95em;
-}
-
-.settings__row {
-  display: flex;
-  gap: var(--sm-space-2);
-}
-
-.settings__state {
-  color: var(--sm-text-2);
-  font-size: var(--sm-fs-2xs);
-}
-
-.settings__danger {
-  color: var(--sm-danger);
-}
-
-.settings__meta {
-  color: var(--sm-text-3);
-  font-size: var(--sm-fs-2xs);
-}
-
 .scrim {
   display: none;
 }
 
-/* ---------- 平板：图标轨 ---------- */
+/* ---------- 窄屏（桌面小窗）：图标轨 ---------- */
 
 @media (max-width: 1199px) {
   .shell {
@@ -1057,7 +1017,7 @@ onBeforeUnmount(() => {
   }
 
   .sidebar {
-    padding: var(--sm-space-4) var(--sm-space-2);
+    padding: var(--sm-space-4) 8px var(--sm-space-3);
   }
 
   .brand {
@@ -1066,23 +1026,28 @@ onBeforeUnmount(() => {
   }
 
   .brand__text,
-  .nav-group__label,
+  .nav-center__name,
   .nav__label,
-  .sidebar__foot {
+  .nav-advanced__chevron,
+  .nav__item--sub,
+  .sidebar__foot,
+  .rail-btn__text {
     display: none;
   }
 
-  .nav__item {
+  .nav-center__label {
     justify-content: center;
-    padding: 9px;
+    padding: 6px 0 3px;
   }
 
-  .nav-group {
-    gap: var(--sm-space-1);
+  .nav__item,
+  .nav-advanced__toggle {
+    justify-content: center;
+    padding: 8px;
   }
 
-  .nav {
-    gap: var(--sm-space-2);
+  .nav__item--active::before {
+    left: -8px;
   }
 }
 
@@ -1099,8 +1064,8 @@ onBeforeUnmount(() => {
     bottom: 0;
     left: 0;
     z-index: 60;
-    width: 272px;
-    padding: var(--sm-space-4) var(--sm-space-3);
+    width: 264px;
+    padding: var(--sm-space-4) 10px;
     transform: translateX(-100%);
     transition: transform var(--sm-dur-3) var(--sm-ease-out);
     box-shadow: var(--sm-shadow-float);
@@ -1114,13 +1079,15 @@ onBeforeUnmount(() => {
 
   .brand {
     justify-content: flex-start;
-    padding: var(--sm-space-1) var(--sm-space-2) var(--sm-space-5);
+    padding: var(--sm-space-1) var(--sm-space-2) var(--sm-space-4);
   }
 
   .brand__text,
-  .nav-group__label,
+  .nav-center__name,
   .nav__label,
-  .sidebar__foot {
+  .nav__item--sub,
+  .sidebar__foot,
+  .rail-btn__text {
     display: flex;
   }
 
@@ -1128,9 +1095,14 @@ onBeforeUnmount(() => {
     display: flex;
   }
 
-  .nav__item {
+  .nav__item,
+  .nav-advanced__toggle {
     justify-content: flex-start;
-    padding: 8px var(--sm-space-3);
+    padding: 7px var(--sm-space-2);
+  }
+
+  .nav__item--active::before {
+    left: -10px;
   }
 
   .scrim {
@@ -1138,7 +1110,7 @@ onBeforeUnmount(() => {
     position: fixed;
     inset: 0;
     z-index: 55;
-    background: rgba(23, 32, 51, 0.3);
+    background: rgba(20, 36, 58, 0.4);
     backdrop-filter: blur(2px);
   }
 
@@ -1161,6 +1133,11 @@ onBeforeUnmount(() => {
     padding: var(--sm-space-4) var(--sm-space-3) calc(var(--sm-space-5) + var(--sm-safe-bottom));
   }
 
+  .center-tabs {
+    padding: 0 var(--sm-space-3);
+    gap: var(--sm-space-3);
+  }
+
   .topbar__save {
     width: 128px;
   }
@@ -1169,7 +1146,7 @@ onBeforeUnmount(() => {
     display: none;
   }
 
-  .topbar__eyebrow {
+  .crumbs {
     display: none;
   }
 
@@ -1208,7 +1185,6 @@ onBeforeUnmount(() => {
     transition: none;
   }
 
-  .icon-btn--spin :deep(svg),
   .sidebar__dot,
   .sync-chip__dot {
     animation: none;

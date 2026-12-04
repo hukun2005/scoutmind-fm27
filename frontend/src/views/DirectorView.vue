@@ -743,7 +743,7 @@ onMounted(() => {
   border: 1px solid var(--sm-border);
   border-radius: var(--sm-radius-lg);
   background:
-    radial-gradient(420px 160px at 100% 0%, rgba(49, 95, 206, 0.05), transparent 70%),
+    radial-gradient(420px 160px at 100% 0%, rgba(52, 120, 246, 0.05), transparent 70%),
     var(--sm-surface);
 }
 
@@ -756,7 +756,7 @@ onMounted(() => {
 
 .director-answer__tag {
   padding: 3px 9px;
-  border: 1px solid rgba(49, 95, 206, 0.24);
+  border: 1px solid rgba(52, 120, 246, 0.24);
   border-radius: var(--sm-radius-pill);
   background: var(--sm-accent-weak);
   color: var(--sm-accent-blue);

@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 
 /**
- * V4.1 主题一致性契约：
- *   - 设计令牌为 Premium Light（品牌蓝 #315FCE、浅色画布）；
- *   - 侧栏 / 顶栏 / 内容区为浅色表面；
- *   - 全部路由在切换后不出现深色背景块；
+ * UIUX 2.0 主题一致性契约：
+ *   - 设计令牌为 Elite Football Intelligence（品牌蓝 #3478F6、画布 #F5F7FA、深色主导航 #14243A）；
+ *   - 侧栏为深色导航，顶栏与内容区为浅色表面；
+ *   - 除首页英雄区与主导航外，全部路由不出现意外的深色背景块；
  *   - 下拉浮层保持浅色。
  *
  * 接口使用本地 mock，只验证视觉契约，不依赖后端与真实 FM27 数据。
@@ -12,7 +12,7 @@ import { test, expect, type Page } from '@playwright/test'
 
 const meta = {
   product: 'ScoutMind',
-  version: '4.1.0',
+  version: '5.0.0',
   demo_mode: false,
   auth_required: false,
   active_save_id: 1,
@@ -72,7 +72,7 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
 
-test('设计令牌为 Premium Light：品牌蓝 #315FCE 与浅色画布', async ({ page }) => {
+test('设计令牌为 UIUX 2.0：品牌蓝 #3478F6、深色导航 #14243A 与浅色画布', async ({ page }) => {
   await page.goto('/')
 
   const tokens = await page.evaluate(() => {
@@ -83,25 +83,27 @@ test('设计令牌为 Premium Light：品牌蓝 #315FCE 与浅色画布', async 
       text: style.getPropertyValue('--sm-text-primary').trim(),
       border: style.getPropertyValue('--sm-border-subtle').trim(),
       danger: style.getPropertyValue('--sm-status-danger').trim(),
+      nav: style.getPropertyValue('--sm-nav-bg').trim(),
       colorScheme: style.colorScheme,
     }
   })
 
-  expect(tokens.accent).toBe('#315fce')
+  expect(tokens.accent).toBe('#3478f6')
   expect(tokens.bg).toBe('#f5f7fa')
-  expect(tokens.text).toBe('#172033')
+  expect(tokens.text).toBe('#182334')
   expect(tokens.border).toBe('#e5eaf1')
-  expect(tokens.danger).toBe('#c2414b')
+  expect(tokens.danger).toBe('#d94b4b')
+  expect(tokens.nav).toBe('#14243a')
   expect(tokens.colorScheme).toContain('light')
 })
 
-test('应用外壳：侧栏与顶栏为白色表面，画布为浅灰', async ({ page }) => {
+test('应用外壳：深色主导航 + 白色顶栏 + 浅灰画布', async ({ page }) => {
   await page.goto('/')
 
   const body = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   expect(body).toBe('rgb(245, 247, 250)')
 
-  await expect(page.locator('.sidebar')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(page.locator('.sidebar')).toHaveCSS('background-color', 'rgb(20, 36, 58)')
   await expect(page.locator('.topbar')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
 })
 
@@ -114,7 +116,7 @@ test('用户菜单浮层为浅色，不出现深色下拉', async ({ page }) => 
   await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)')
 })
 
-test('全部路由切换后不出现深色背景块', async ({ page }) => {
+test('内容区不出现意外的深色背景块（导航与首页英雄区除外）', async ({ page }) => {
   for (const path of ROUTES) {
     await page.goto(path)
     await page.waitForTimeout(120)
@@ -127,8 +129,12 @@ test('全部路由切换后不出现深色背景块', async ({ page }) => {
         return [Number(match[1]), Number(match[2]), Number(match[3]), alpha]
       }
       const offenders: string[] = []
-      document.querySelectorAll('.shell *').forEach((node) => {
+      const root = document.querySelector('.content')
+      if (!root) return ['missing .content']
+      root.querySelectorAll('*').forEach((node) => {
         const element = node as HTMLElement
+        // 首页英雄区是唯一允许的深色内容块（data-dark-surface 显式声明）。
+        if (element.closest('[data-dark-surface]')) return
         const rect = element.getBoundingClientRect()
         if (rect.width < 24 || rect.height < 24) return
         const style = getComputedStyle(element)

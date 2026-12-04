@@ -208,7 +208,7 @@ function confidenceClass(value: string): string {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--sm-surface-muted, rgba(49, 95, 206, 0.08));
+  background: var(--sm-surface-muted, rgba(52, 120, 246, 0.08));
   color: var(--sm-text-3);
   font-size: var(--sm-fs-2xs);
 }

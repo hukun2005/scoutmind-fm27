@@ -50,20 +50,15 @@ withDefaults(
   box-shadow: var(--sm-shadow-1);
 }
 
-.section-card::before {
+/* 只有「当前关注」的核心区块保留一道强调光线，其余区块保持低视觉噪音。 */
+.section-card--accent::before {
   content: '';
   position: absolute;
   inset: 0 0 auto;
-  height: 1px;
+  height: 2px;
   border-radius: var(--sm-radius-lg) var(--sm-radius-lg) 0 0;
-  background: linear-gradient(90deg, rgba(49, 95, 206, 0.35), rgba(49, 95, 206, 0.08) 42%, transparent);
-  opacity: 0.55;
-  pointer-events: none;
-}
-
-.section-card--accent::before {
   background: var(--sm-gradient-accent);
-  opacity: 0.9;
+  pointer-events: none;
 }
 
 .section-card__head {
@@ -71,7 +66,7 @@ withDefaults(
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sm-space-3);
-  padding: var(--sm-space-3) var(--sm-space-4);
+  padding: 14px var(--sm-space-4);
   border-bottom: 1px solid var(--sm-border);
 }
 
@@ -88,9 +83,10 @@ withDefaults(
 
 .section-card__title {
   color: var(--sm-text-primary);
-  font-size: var(--sm-fs-md);
+  font-size: var(--sm-fs-lg);
   font-weight: var(--sm-fw-semibold);
-  letter-spacing: 0.01em;
+  letter-spacing: -0.005em;
+  line-height: 1.35;
 }
 
 .section-card__subtitle {

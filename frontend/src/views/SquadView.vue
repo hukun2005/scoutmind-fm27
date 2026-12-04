@@ -1139,7 +1139,7 @@ onMounted(async () => {
   border: 1px solid var(--sm-border);
   border-radius: var(--sm-radius-xl);
   background:
-    linear-gradient(120deg, rgba(49, 95, 206, 0.06) 0%, rgba(255, 255, 255, 0.96) 48%, rgba(49, 95, 206, 0.05) 100%),
+    linear-gradient(120deg, rgba(52, 120, 246, 0.06) 0%, rgba(255, 255, 255, 0.96) 48%, rgba(52, 120, 246, 0.05) 100%),
     var(--sm-surface);
   box-shadow: var(--sm-shadow-1);
 }
@@ -1151,7 +1151,7 @@ onMounted(async () => {
   width: 380px;
   height: 300px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(49, 95, 206, 0.12), transparent 70%);
+  background: radial-gradient(circle, rgba(52, 120, 246, 0.12), transparent 70%);
   filter: blur(4px);
   pointer-events: none;
 }
@@ -1257,8 +1257,8 @@ onMounted(async () => {
   border-radius: 50%;
   background: conic-gradient(
     from -90deg,
-    #315fce 0deg,
-    #5b84e0 calc(var(--score) * 1.8deg),
+    #3478F6 0deg,
+    #6b9bfa calc(var(--score) * 1.8deg),
     #8aa5e6 calc(var(--score) * 3.6deg),
     rgba(100, 116, 139, 0.12) calc(var(--score) * 3.6deg) 360deg
   );

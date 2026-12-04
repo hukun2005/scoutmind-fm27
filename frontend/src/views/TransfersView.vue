@@ -1724,7 +1724,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
   bottom: calc(-1 * var(--sm-space-2));
   left: 96px;
   width: 1px;
-  background: linear-gradient(180deg, rgba(49, 95, 206, 0.3), rgba(49, 95, 206, 0.06));
+  background: linear-gradient(180deg, rgba(52, 120, 246, 0.3), rgba(52, 120, 246, 0.06));
 }
 
 .timeline__item:last-child::before {
@@ -1743,7 +1743,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
   margin: 6px auto 0;
   border-radius: 50%;
   background: var(--sm-accent-blue);
-  box-shadow: 0 0 0 3px rgba(49, 95, 206, 0.12);
+  box-shadow: 0 0 0 3px rgba(52, 120, 246, 0.12);
 }
 
 .timeline__body {

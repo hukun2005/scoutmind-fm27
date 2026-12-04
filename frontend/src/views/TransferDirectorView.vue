@@ -991,7 +991,7 @@ function directionLabel(direction: string): string {
   <div class="director" v-loading="loading">
     <header class="page-head">
       <div>
-        <p class="eyebrow">AI TRANSFER DIRECTOR</p>
+        <p class="eyebrow">AI 转会总监</p>
         <h1>AI 转会总监</h1>
         <p class="subtitle">获取 AI 转会建议，评估引援与出售方案。</p>
       </div>

@@ -804,38 +804,15 @@ void loadRoles()
 
 <template>
   <div class="sm-page">
+    <!-- 档案加载完成后由英雄区承载标题与操作，避免页面标题与球员姓名重复。 -->
     <PageHeader
+      v-if="!summary"
       :title="pageTitle"
-      :description="summary ? `${positionLabel(summary.position)} · ${positionGroupLabel(summary.position_group)} · ${displayText(summary.club)}` : '读取球员档案、成长曲线与估值依据'"
+      description="读取球员档案、成长曲线与估值依据"
       back-to="/players"
       back-label="返回球员中心"
     >
-      <template #meta>
-        <span v-if="summary" class="sm-text-xs sm-text-faint">
-          最近观测 {{ formatDateTime(summary.observed_at) }}
-        </span>
-        <AppTag v-if="watchItem" tag="watching" />
-      </template>
       <template #actions>
-        <el-tooltip
-          :disabled="session.capabilities.watchlist"
-          content="后端未启用 watchlist 能力"
-          placement="top"
-        >
-          <span class="watch-toggle">
-            <span class="sm-text-xs sm-text-muted">关注名单</span>
-            <el-switch
-              :model-value="watchItem !== null"
-              :loading="watchLoading"
-              :disabled="!session.capabilities.watchlist"
-              size="small"
-              @update:model-value="(value) => toggleWatch(value === true)"
-            />
-          </span>
-        </el-tooltip>
-        <el-button size="small" @click="openNote">编辑备注</el-button>
-        <el-button size="small" @click="addToCompare">加入对比</el-button>
-        <el-button size="small" @click="generateReport">生成球员报告</el-button>
         <el-button size="small" :loading="detailLoading" @click="reloadAll">刷新</el-button>
       </template>
     </PageHeader>
@@ -875,7 +852,7 @@ void loadRoles()
       <LoadingBlock v-else-if="detailLoading && !detail" :rows="8" label="正在加载球员档案" />
 
       <template v-else-if="detail && summary">
-        <section class="player-hero" aria-label="球员档案概览">
+        <section class="player-hero" aria-label="球员档案概览" data-dark-surface>
           <div class="player-hero__glow" aria-hidden="true" />
 
           <div class="player-hero__identity">
@@ -909,6 +886,32 @@ void loadRoles()
                 <AppTag v-for="tag in visibleTags(detail.tags)" :key="tag.key" :tag="tag.key" :label="tag.label" />
               </div>
             </div>
+          </div>
+
+          <div class="player-hero__actions">
+            <el-tooltip
+              :disabled="session.capabilities.watchlist"
+              content="后端未启用 watchlist 能力"
+              placement="top"
+            >
+              <span class="watch-toggle watch-toggle--dark">
+                <span class="sm-text-xs">关注名单</span>
+                <el-switch
+                  :model-value="watchItem !== null"
+                  :loading="watchLoading"
+                  :disabled="!session.capabilities.watchlist"
+                  size="small"
+                  @update:model-value="(value) => toggleWatch(value === true)"
+                />
+              </span>
+            </el-tooltip>
+            <div class="player-hero__buttons">
+              <el-button size="small" @click="openNote">编辑备注</el-button>
+              <el-button size="small" @click="addToCompare">加入对比</el-button>
+              <el-button size="small" @click="generateReport">生成球员报告</el-button>
+              <el-button size="small" :loading="detailLoading" @click="reloadAll">刷新</el-button>
+            </div>
+            <span class="player-hero__observed">最近观测 {{ formatDateTime(summary.observed_at) }}</span>
           </div>
         </section>
 
@@ -1590,17 +1593,70 @@ void loadRoles()
 .player-hero {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sm-space-5);
-  padding: var(--sm-space-5);
+  padding: var(--sm-space-5) var(--sm-space-6);
   overflow: hidden;
-  border: 1px solid var(--sm-border);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--sm-radius-xl);
   background:
-    linear-gradient(120deg, rgba(49, 95, 206, 0.06) 0%, rgba(255, 255, 255, 0.96) 50%, rgba(49, 95, 206, 0.05) 100%),
-    var(--sm-surface);
-  box-shadow: var(--sm-shadow-1);
+    radial-gradient(560px 260px at 88% -40%, rgba(52, 120, 246, 0.38), transparent 68%),
+    var(--sm-gradient-hero);
+  box-shadow: 0 18px 44px -30px rgba(20, 36, 58, 0.6);
+}
+
+.player-hero__actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sm-space-2);
+}
+
+.player-hero__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* 深色英雄区内的次级按钮：白描边 + 半透明底，保证对比度。 */
+.player-hero__actions :deep(.el-button:not(.el-button--primary)) {
+  border-color: rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.player-hero__actions :deep(.el-button:not(.el-button--primary):hover) {
+  border-color: rgba(255, 255, 255, 0.46);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.player-hero__observed {
+  color: rgba(201, 214, 232, 0.6);
+  font-size: var(--sm-fs-2xs);
+}
+
+.watch-toggle--dark {
+  color: #dfe8f5;
+}
+
+@media (max-width: 1100px) {
+  .player-hero {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: flex-start;
+  }
+
+  .player-hero__actions {
+    align-items: flex-start;
+  }
+
+  .player-hero__buttons {
+    justify-content: flex-start;
+  }
 }
 
 .player-hero__glow {
@@ -1610,7 +1666,7 @@ void loadRoles()
   width: 340px;
   height: 280px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(49, 95, 206, 0.12), transparent 70%);
+  background: radial-gradient(circle, rgba(120, 165, 255, 0.22), transparent 70%);
   filter: blur(4px);
   pointer-events: none;
 }
@@ -1627,16 +1683,16 @@ void loadRoles()
 .player-hero__avatar {
   display: grid;
   place-items: center;
-  width: 76px;
-  height: 76px;
+  width: 72px;
+  height: 72px;
   flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: var(--sm-radius-lg);
-  background: var(--sm-gradient-accent);
-  color: var(--sm-text-inverse);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
   font-size: var(--sm-fs-xl);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: 0.02em;
-  box-shadow: var(--sm-glow-cyan);
 }
 
 .player-hero__id {
@@ -1647,7 +1703,7 @@ void loadRoles()
 }
 
 .player-hero__name {
-  color: var(--sm-text-primary);
+  color: #ffffff;
   font-size: var(--sm-fs-2xl);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: -0.015em;
@@ -1656,7 +1712,7 @@ void loadRoles()
 }
 
 .player-hero__sub {
-  color: var(--sm-text-2);
+  color: rgba(226, 235, 247, 0.78);
   font-size: var(--sm-fs-sm);
 }
 
@@ -1670,7 +1726,7 @@ void loadRoles()
 
 .player-hero__note {
   margin-top: var(--sm-space-1);
-  color: var(--sm-text-3);
+  color: rgba(201, 214, 232, 0.6);
   font-size: var(--sm-fs-2xs);
 }
 
@@ -1678,17 +1734,20 @@ void loadRoles()
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  width: fit-content;
   margin-top: var(--sm-space-2);
   padding: 6px 12px;
-  border: 1px solid rgba(64, 158, 255, 0.4);
+  border: 1px solid rgba(157, 192, 255, 0.4);
   border-radius: 999px;
-  color: var(--el-color-primary);
+  color: #c9dcff;
   font-size: var(--sm-fs-2xs);
   text-decoration: none;
 }
 
 .player-hero__transfer:hover {
-  background: rgba(64, 158, 255, 0.1);
+  background: rgba(157, 192, 255, 0.12);
+  color: #ffffff;
+  text-decoration: none;
 }
 
 .player-chip {
@@ -1696,16 +1755,16 @@ void loadRoles()
   align-items: baseline;
   gap: 6px;
   padding: 3px var(--sm-space-2);
-  border: 1px solid var(--sm-border);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: var(--sm-radius-pill);
-  background: var(--sm-surface-2);
-  color: var(--sm-text-3);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(214, 226, 242, 0.72);
   font-size: var(--sm-fs-2xs);
   white-space: nowrap;
 }
 
 .player-chip strong {
-  color: var(--sm-text-primary);
+  color: #ffffff;
   font-size: var(--sm-fs-xs);
   font-weight: var(--sm-fw-semibold);
   font-variant-numeric: tabular-nums;

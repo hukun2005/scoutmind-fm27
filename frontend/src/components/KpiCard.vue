@@ -117,7 +117,6 @@ withDefaults(
 .kpi__value {
   display: flex;
   align-items: baseline;
-  justify-content: flex-end;
   gap: 4px;
   min-width: 0;
   line-height: var(--sm-lh-tight);
@@ -128,15 +127,14 @@ withDefaults(
   font-size: var(--sm-fs-2xl);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kpi--accent .kpi__number {
-  background: var(--sm-gradient-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--sm-accent-blue);
 }
 
 .kpi__unit {
@@ -148,7 +146,10 @@ withDefaults(
   min-height: 14px;
   color: var(--sm-text-3);
   font-size: var(--sm-fs-2xs);
-  text-align: right;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kpi__skeleton {

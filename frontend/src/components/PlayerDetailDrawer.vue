@@ -562,7 +562,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   border-radius: 16px;
   background: linear-gradient(160deg, #eaf1ff, #dfe9f9);
-  color: #2a52b4;
+  color: #2a66da;
   font-size: 18px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -817,7 +817,7 @@ onBeforeUnmount(() => {
 }
 
 .pd-btn--active {
-  border-color: rgba(49, 95, 206, 0.28);
+  border-color: rgba(52, 120, 246, 0.28);
   background: var(--pd-primary-weak);
   color: var(--sm-accent-blue);
 }
