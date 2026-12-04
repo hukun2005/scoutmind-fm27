@@ -187,28 +187,6 @@ const hiddenValue = {
   algorithm_version: 'recruitment-2',
 }
 
-const recruitItem = {
-  instance_id: 55,
-  name: '拉斐尔·索萨',
-  age: 24,
-  position: 'ST',
-  slot: 'ST',
-  slot_name: '中锋',
-  club: '海岸联',
-  ca: 138,
-  pa: 163,
-  market_value: 9_000_000,
-  wage: null,
-  contract_end: '2027-06-30',
-  score: 79,
-  grade: 'B',
-  grade_label: '值得跟进',
-  reasons: ['合同剩余 7 个月', '本赛季 12 球 4 助攻'],
-  risks: ['工资字段缺失，无法估算总成本'],
-  cost_estimate: { market_value: 9_000_000, wage: null, contract_end: '2027-06-30', currency: 'EUR', basis: '身价字段' },
-  coverage: 0.78,
-}
-
 const transfers = [
   { id: 1, player_instance_id: 12, player_name: '马可·比安奇', from_club: '金斯波特城', to_club: '北桥联', transfer_type: 'permanent', status: 'completed', transfer_date: '2026-07-01', base_fee: 50_000_000, fee_paid: 50_000_000, addons_potential: 6_000_000, effective_fee: 50_000_000, currency: 'EUR', player_age_at_transfer: 24, player_ca_at_transfer: 148, player_pa_at_transfer: 168, contract_remaining_months: 24, season: '2026/27', source: 'save_parser', confidence: 0.92, fee_components: null },
   { id: 2, player_instance_id: 20, player_name: '奥利弗·贝克', from_club: '北桥联', to_club: '罗马', transfer_type: 'permanent', status: 'completed', transfer_date: '2026-08-14', base_fee: 38_000_000, fee_paid: 38_000_000, addons_potential: null, effective_fee: 38_000_000, currency: 'EUR', player_age_at_transfer: 27, player_ca_at_transfer: 150, player_pa_at_transfer: 152, contract_remaining_months: 12, season: '2026/27', source: 'save_parser', confidence: 0.9, fee_components: null },
@@ -292,7 +270,7 @@ async function mock(page) {
     if (path.endsWith('/recruitment/model')) return jsonRoute(route, { position_templates: {}, dimension_weights: {}, note: '' })
     if (path.endsWith('/recruitment/hidden-value')) return jsonRoute(route, hiddenValue)
     if (path.endsWith('/recruitment/shortlists')) return jsonRoute(route, { items: [], total: 0 })
-    if (path.endsWith('/recruitment/search')) return jsonRoute(route, { items: [recruitItem], total: 1, data_gaps: [], grade_rules: 'S≥85 / A≥75 / B≥65 / C≥55 / D<55。', criteria: {}, algorithm_version: 'recruitment-2' })
+    if (path.endsWith('/recruitment/search')) return jsonRoute(route, { items: [], total: 0, data_gaps: [], grade_rules: 'S≥85 / A≥75 / B≥65 / C≥55 / D<55。', criteria: {}, algorithm_version: 'recruitment-2' })
     if (path.endsWith('/transfers/stats')) return jsonRoute(route, transferStats)
     if (path.endsWith('/transfers/categories')) return jsonRoute(route, { categories: [], total: 0, currency: 'EUR', algorithm_version: 'x' })
     if (path.endsWith('/transfers/review')) return jsonRoute(route, { summary: null, items: [], note: null })
