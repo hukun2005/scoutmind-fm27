@@ -41,11 +41,11 @@ cd frontend
 npx playwright test
 ```
 
-结果：**158 passed（2.8m）**，0 failed，0 skipped。
+结果：**159 passed（3.4m）**，0 failed，0 skipped。
 
 覆盖范围：
 
-- 导航与外壳：`v4.0-ui`（分组、折叠、图标轨持久化）、`v4.1-theme`（新设计令牌、深色导航、浮层浅色、全路由深色块扫描）
+- 导航与外壳：`v4.0-ui`（分组、中心分组点击折叠与键盘 Enter/Space、折叠后自动展开当前中心、图标轨持久化）、`v4.1-theme`（新设计令牌、深色导航、浮层浅色、全路由深色块扫描）
 - 首页：`v4.2-dashboard`（状态条 → 简报 → KPI 顺序、5 个结论入口、无空壳模块）、`v4.2-density`（无重复信息）
 - 球员：`v4.0-03-players`（搜索/高级筛选/排序/分页/关注/对比/详情抽屉/空·载入·错误态/1366·1600·1920 无横向溢出）
 - 阵容与发展：`v4.2-squad`、`v4.2-development`、`v4.2-performance`

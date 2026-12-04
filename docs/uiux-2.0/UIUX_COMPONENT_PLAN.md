@@ -37,5 +37,6 @@
 
 - 跳转主内容链接、`aria-current="page"`、`aria-selected`（页签）、`aria-expanded`（折叠）。
 - 侧栏条目均有 `title` 与文字标签；图标轨模式隐藏文字时仍有 `title`。
+- 中心分组标题是原生 `button`：默认展开，点击折叠/展开，`aria-expanded` + `aria-controls` 同步；Enter / Space 可操作，`:focus-visible` 有可见焦点环；折叠状态下若进入该中心页面会自动展开。
 - 表格行支持 Enter/Space 激活；弹层支持 Esc 关闭。
 - 状态不只用颜色：成功/警告/错误均有文案或图标。
