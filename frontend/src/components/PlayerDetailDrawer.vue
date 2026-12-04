@@ -137,8 +137,18 @@ const identityLine = computed(() => {
   const parts = [positionLabel(summary.value?.position?.split(',')[0]?.trim())]
   const group = positionGroupLabel(summary.value?.position_group)
   if (group !== EMPTY) parts.push(group)
-  if (summary.value?.club) parts.push(summary.value.club)
   return parts.filter((part) => part && part !== EMPTY).join(' · ')
+})
+
+/** 当前效力 / 注册归属 / 租借状态：只用后端给出的真实字段，缺失时不编造。 */
+const clubLine = computed(() => {
+  const current = summary.value?.current_club ?? summary.value?.club
+  const registered = summary.value?.registered_club
+  if (summary.value?.loan_status === 'free_agent' || (!current && !registered)) return '自由球员'
+  if (summary.value?.loan_status === 'on_loan' && current && registered) {
+    return `目前效力：${current} · 注册归属：${registered} · 租借中`
+  }
+  return current ? `当前俱乐部：${current}` : EMPTY
 })
 
 const bioLine = computed(() => {
@@ -313,6 +323,7 @@ onBeforeUnmount(() => {
               <div class="pd-identity__text">
                 <h2 class="pd-name"><PlayerName :name="summary.name" :name-zh="summary.name_zh" :name-status="summary.name_status" size="lg" show-original /></h2>
                 <p class="pd-sub">{{ identityLine }}</p>
+                <p class="pd-sub">{{ clubLine }}</p>
                 <p class="pd-sub pd-sub--faint">{{ bioLine }}</p>
               </div>
             </section>

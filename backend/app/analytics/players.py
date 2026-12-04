@@ -14,9 +14,11 @@ from ..ingestion.attributes import position_group
 from ..localization import describe_player_name, dictionary, is_chinese_query, resolve_player_name_info, resolve_player_name_zh
 from ..models import (
     Club,
+    LoanRecord,
     Player,
     PlayerAttribute,
     PlayerAttributeValue,
+    PlayerAvailability,
     PlayerInstance,
     PlayerSnapshot,
     Watchlist,
@@ -135,15 +137,31 @@ def filtered_players(session: Session, save_id: int, filters: PlayerFilter) -> t
     query = select(base).where(base.c.fm_save_id == save_id)
     if filters.query:
         text = filters.query.strip()
-        if is_chinese_query(text):
+        # V4.5.7：搜索必须同时覆盖中文名、英文名、球员 ID 与俱乐部（名称或 ID），
+        # 同一个球员无论用哪种写法都命中同一条记录。
+        conditions = [
+            base.c.full_name.like(f"%{text}%"),
+            # 落库的官方中文名（读取器/存档姓名缓存）优先于词典推断。
+            base.c.name_zh.like(f"%{text}%"),
+            base.c.club_id.in_(
+                select(Club.id).where(Club.fm_save_id == save_id, Club.name.like(f"%{text}%"))
+            ),
+        ]
+        if text.isdigit():
+            number = int(text)
+            conditions.extend(
+                [
+                    base.c.save_local_uid == number,
+                    base.c.player_id == number,
+                    base.c.club_id == number,
+                    base.c.instance_id == number,
+                ]
+            )
+        elif is_chinese_query(text):
             candidates = _chinese_name_candidates(session, save_id, text)
-            condition = base.c.full_name.in_(candidates) if candidates else None
-            if condition is not None:
-                query = query.where(or_(base.c.full_name.like(f"%{text}%"), condition))
-            else:
-                query = query.where(base.c.full_name.like(f"%{text}%"))
-        else:
-            query = query.where(base.c.full_name.like(f"%{text}%"))
+            if candidates:
+                conditions.append(base.c.full_name.in_(candidates))
+        query = query.where(or_(*conditions))
     if filters.position:
         query = query.where(base.c.position == filters.position)
     if filters.position_group:
@@ -243,7 +261,8 @@ def list_players(
     rows = session.execute(query.order_by(ordering).limit(limit).offset(offset)).all()
     clubs = _club_map(session, save_id)
     watched = _watched_ids(session, save_id)
-    items = [_row_summary(row, clubs, watched) for row in rows]
+    ownership = _latest_ownership(session, [int(row.instance_id) for row in rows])
+    items = [_row_summary(row, clubs, watched, ownership) for row in rows]
     return {"items": items, "total": total, "coverage": _coverage(session, save_id, filters)}
 
 
@@ -298,7 +317,10 @@ def player_profile(session: Session, instance_id: int) -> dict[str, object]:
         raise ValueError("player instance not found")
     snapshot = latest_snapshot(session, instance_id)
     clubs = _club_map(session, instance.fm_save_id)
-    summary = _snapshot_summary(instance, snapshot, clubs, _watched_ids(session, instance.fm_save_id))
+    ownership = _latest_ownership(session, [instance.id])
+    summary = _snapshot_summary(
+        instance, snapshot, clubs, _watched_ids(session, instance.fm_save_id), ownership
+    )
     attributes = (
         _attribute_rows(session, snapshot.id) if snapshot is not None else []
     )
@@ -543,8 +565,13 @@ def _contract_fields(raw: str | None) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, object]:
+def _row_summary(
+    row, clubs: dict[int, Club], watched: set[int], ownership: dict[int, tuple[int | None, int | None]] | None = None
+) -> dict[str, object]:
     club = clubs.get(row.club_id) if row.club_id else None
+    relation = _club_relation_fields(
+        row.club_id, clubs, (ownership or {}).get(int(row.instance_id))
+    )
     return {
         "instance_id": row.instance_id,
         "player_id": row.player_id,
@@ -565,6 +592,8 @@ def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, ob
         "position_group": position_group(row.position),
         "club": club.name if club else None,
         "club_id": row.club_id,
+        # 当前效力 / 注册归属 / 租借状态的统一字段（其他模块直接复用）。
+        **relation,
         "ca": row.ca,
         "pa": row.pa,
         "market_value": row.market_value,
@@ -580,9 +609,16 @@ def _row_summary(row, clubs: dict[int, Club], watched: set[int]) -> dict[str, ob
 
 
 def _snapshot_summary(
-    instance: PlayerInstance, snapshot: PlayerSnapshot | None, clubs: dict[int, Club], watched: set[int]
+    instance: PlayerInstance,
+    snapshot: PlayerSnapshot | None,
+    clubs: dict[int, Club],
+    watched: set[int],
+    ownership: dict[int, tuple[int | None, int | None]] | None = None,
 ) -> dict[str, object]:
     club = clubs.get(instance.club_id) if instance.club_id else None
+    relation = _club_relation_fields(
+        instance.club_id, clubs, (ownership or {}).get(int(instance.id))
+    )
     return {
         "instance_id": instance.id,
         "player_id": instance.player_id,
@@ -600,6 +636,7 @@ def _snapshot_summary(
         "position_group": position_group(instance.position or (snapshot.position if snapshot else None)),
         "club": club.name if club else None,
         "club_id": instance.club_id,
+        **relation,
         "ca": snapshot.ca if snapshot else None,
         "pa": snapshot.pa if snapshot else None,
         "market_value": snapshot.market_value if snapshot else None,
@@ -636,6 +673,59 @@ def _attribute_rows(session: Session, snapshot_id: int) -> list[dict[str, object
 
 def _club_map(session: Session, save_id: int) -> dict[int, Club]:
     return {club.id: club for club in session.scalars(select(Club).where(Club.fm_save_id == save_id))}
+
+
+def _latest_ownership(session: Session, instance_ids: list[int]) -> dict[int, tuple[int | None, int | None]]:
+    """每个实例最新一条归属观测：``{instance_id: (母俱乐部ID, 租借俱乐部ID)}``。
+
+    只读取读取器明确给出的 ``ownerClub``/当前 club 推导结果，不做任何猜测；没有观测的实例
+    不出现在返回值里，调用方据此显示“未确认”而不是“自由球员”。
+    """
+    if not instance_ids:
+        return {}
+    rows = session.execute(
+        select(
+            PlayerAvailability.player_instance_id,
+            PlayerAvailability.parent_club_id,
+            PlayerAvailability.loan_club_id,
+            PlayerAvailability.observed_at,
+        )
+        .where(PlayerAvailability.player_instance_id.in_(instance_ids))
+        .order_by(PlayerAvailability.observed_at.asc(), PlayerAvailability.id.asc())
+    ).all()
+    latest: dict[int, tuple[int | None, int | None]] = {}
+    for instance_id, parent_id, loan_id, _observed in rows:
+        latest[int(instance_id)] = (parent_id, loan_id)
+    return latest
+
+
+def _club_relation_fields(
+    current_club_id: int | None,
+    clubs: dict[int, Club],
+    ownership: tuple[int | None, int | None] | None,
+) -> dict[str, object]:
+    """当前效力/注册归属/租借状态的统一载荷（球员列表与详情共用）。"""
+    parent_id, loan_id = ownership if ownership else (None, None)
+    current = clubs.get(current_club_id) if current_club_id else None
+    registered_id = parent_id or current_club_id
+    registered = clubs.get(registered_id) if registered_id else None
+    if current_club_id is None:
+        loan_status = "free_agent"
+    elif parent_id and parent_id != current_club_id:
+        loan_status = "on_loan"
+    else:
+        loan_status = "permanent"
+    return {
+        # 目前实际效力的俱乐部（阵容/比赛所在球队）。
+        "current_club_id": current_club_id,
+        "current_club": current.name if current else None,
+        # 注册归属（母俱乐部）；没有 ownerClub 时与当前俱乐部一致，不臆造第三方。
+        "registered_club_id": registered_id,
+        "registered_club": registered.name if registered else None,
+        "loan_status": loan_status,
+        "loan_club_id": loan_id,
+        "loan_club": clubs[loan_id].name if loan_id in clubs else None,
+    }
 
 
 def _watched_ids(session: Session, save_id: int) -> set[int]:

@@ -30,6 +30,7 @@ from ..ingestion.attributes import (
 )
 from ..models import (
     Club,
+    LoanRecord,
     PlayerAttribute,
     PlayerAttributeValue,
     PlayerInstance,
@@ -134,13 +135,15 @@ class RosterPlayer:
     appearances: int | None
     attributes: dict[str, float] = field(default_factory=dict)
     fit: dict[str, object] | None = None
+    # 落库的官方中文名（可能来自读取器/存档姓名缓存）；为空时回退离线词典。
+    name_zh: str | None = None
 
     def payload(self) -> dict[str, object]:
         """Row shown in depth and succession tables."""
         return {
             "instance_id": self.instance_id,
             "name": self.name,
-            "name_zh": resolve_player_name_zh(self.name),
+            "name_zh": self.name_zh or resolve_player_name_zh(self.name),
             "position": self.position,
             "slot": self.slot,
             "position_group": self.position_group,
@@ -318,6 +321,7 @@ def roster(session: Session, save_id: int, club_id: int | None = None) -> list[R
             minutes_played=row.minutes_played,
             appearances=row.appearances,
             attributes=readings.get(int(row.snapshot_id), {}) if row.snapshot_id else {},
+            name_zh=row.name_zh,
         )
         if player.attributes:
             player.fit = best_role_score(session, player.instance_id, player.attributes, names, player.position_group)
@@ -376,6 +380,7 @@ def _squad_overview(
             "weakness": [],
             "succession": [],
             "composition": squad_composition(session, save_id, None),
+            "loans_out": [],
             "algorithm_version": ALGORITHM_VERSION,
             "data_gaps": ["该存档没有标记为「我的俱乐部」的球队，无法分析阵容"],
             "computed_at": iso(utcnow()),
@@ -414,6 +419,32 @@ def _squad_overview(
             )
         )
     )
+    # 外租球员的实例归属于租借目的俱乐部，因此不能靠 club_id 反查；这里按租借记录
+    # 的母俱乐部（parent_club_id）列出，供阵容页单独展示，且不会被算进本队一线队人数。
+    loans_out: list[dict[str, object]] = []
+    for record, instance in session.execute(
+        select(LoanRecord, PlayerInstance)
+        .join(PlayerInstance, PlayerInstance.id == LoanRecord.player_instance_id)
+        .where(LoanRecord.fm_save_id == save_id, LoanRecord.parent_club_id == club.id)
+        .order_by(LoanRecord.observed_at.desc(), LoanRecord.id.desc())
+    ).all():
+        target = session.get(Club, record.loan_club_id) if record.loan_club_id else None
+        player = instance.player
+        loans_out.append(
+            {
+                "instance_id": instance.id,
+                "name": player.full_name if player is not None else None,
+                "name_zh": (
+                    player.name_zh if player is not None and player.name_zh
+                    else resolve_player_name_zh(player.full_name if player is not None else None)
+                ),
+                "loan_club_id": record.loan_club_id,
+                "loan_club": target.name if target is not None else record.loan_club_name,
+                "start_date": record.start_date.isoformat() if record.start_date else None,
+                "end_date": record.end_date.isoformat() if record.end_date else None,
+                "status": record.status,
+            }
+        )
     return {
         "save_id": save_id,
         "club": {"id": club.id, "name": club.name, "league": club.league, "nation": club.nation},
@@ -428,6 +459,7 @@ def _squad_overview(
         "weakness": squad_weakness(depth_rows),
         "succession": succession_plan(players),
         "composition": squad_composition(session, save_id, club, roster_ids=club_player_ids),
+        "loans_out": loans_out,
         "algorithm_version": ALGORITHM_VERSION,
         "data_gaps": gaps,
         "computed_at": iso(utcnow()),
@@ -496,6 +528,12 @@ def squad_composition(
         entry = {
             "instance_id": assignment.player_instance_id,
             "name": name,
+            # 官方中文名优先（游戏数据），没有时保持英文，不生成翻译。
+            "name_zh": (
+                instance.player.name_zh
+                if instance is not None and instance.player is not None and instance.player.name_zh
+                else resolve_player_name_zh(name)
+            ),
             "club": session.get(Club, assignment.club_id).name if assignment.club_id else assignment.club_name_raw,
             "squad_type": assignment.squad_type,
             "loan_status": assignment.loan_status,

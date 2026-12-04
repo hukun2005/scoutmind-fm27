@@ -1185,7 +1185,10 @@ class ScanImporter:
             "club_id": club.id,
             "club_name_raw": club.name,
             "squad_type": tier,
-            "loan_status": "unknown",
+            # V4.5.7：读取器的 ownerClub 与当前 club 同时存在时即可判定租借方向：
+            # 当前俱乐部=阵容所属俱乐部，母俱乐部（ownerClub）不同则为租借加盟（loaned_in）；
+            # 母俱乐部=阵容所属俱乐部而当前 club 不同，则是从本队外租（loaned_out）。
+            "loan_status": _loan_status(record, club_uid=record.club_uid),
             "confidence": 0.9,
             "observed_at": payload.scan.observed_at,
             "raw_json": json.dumps(
@@ -1687,6 +1690,25 @@ def _club_by_name(clubs: dict[str, Club], uid: str | None) -> Club | None:
     if not uid:
         return None
     return clubs.get(uid)
+
+
+def _loan_status(record: PlayerRecord, *, club_uid: str | None) -> str:
+    """Classify one squad assignment from the reader's ownership fields.
+
+    ``ownerClub``（母俱乐部）与当前 ``club`` 不同即为租借；两个方向都按“阵容所属俱乐部”
+    的视角记录：球员当前就在本俱乐部效力且母俱乐部是别家 → ``loaned_in``；本俱乐部拥有
+    球员但他在别处 → ``loaned_out``。没有母俱乐部信息时保持 ``permanent``，不猜测租借。
+    """
+    ownership = record.ownership
+    if ownership is None or not ownership.parent_club_uid:
+        return "permanent" if club_uid else "free_agent"
+    if not ownership.loan_club_uid or ownership.parent_club_uid == ownership.loan_club_uid:
+        return "permanent"
+    if club_uid == ownership.loan_club_uid:
+        return "loaned_in"
+    if club_uid == ownership.parent_club_uid:
+        return "loaned_out"
+    return "unknown"
 
 
 def _effective_fee(record: TransferRecord | FeeComponentRecord) -> float | None:
