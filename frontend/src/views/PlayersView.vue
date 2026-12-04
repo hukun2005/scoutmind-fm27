@@ -1231,7 +1231,7 @@ void loadClubs()
 }
 
 .pw-btn__badge--on {
-  background: rgba(49, 95, 206, 0.12);
+  background: rgba(52, 120, 246, 0.12);
   color: var(--sm-accent-blue);
 }
 
@@ -1264,8 +1264,8 @@ void loadClubs()
 }
 
 .pw-search__box:focus-within {
-  border-color: rgba(49, 95, 206, 0.45);
-  box-shadow: 0 0 0 3px rgba(49, 95, 206, 0.12);
+  border-color: rgba(52, 120, 246, 0.45);
+  box-shadow: 0 0 0 3px rgba(52, 120, 246, 0.12);
 }
 
 .pw-search__icon {
@@ -1371,7 +1371,7 @@ void loadClubs()
 
 .pw-mini input:focus {
   outline: 0;
-  border-color: rgba(49, 95, 206, 0.45);
+  border-color: rgba(52, 120, 246, 0.45);
   background: #fff;
 }
 
@@ -1391,7 +1391,7 @@ void loadClubs()
   gap: 4px;
   height: 26px;
   padding: 0 4px 0 9px;
-  border: 1px solid rgba(49, 95, 206, 0.2);
+  border: 1px solid rgba(52, 120, 246, 0.2);
   border-radius: 999px;
   background: var(--pl-primary-weak);
   color: var(--sm-accent-blue);
@@ -1659,7 +1659,7 @@ button.pw-th:hover {
   flex: 0 0 auto;
   border-radius: 9px;
   background: linear-gradient(160deg, #eaf1ff, #dfe9f9);
-  color: #2a52b4;
+  color: #2a66da;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -1798,7 +1798,7 @@ button.pw-th:hover {
 }
 
 .pw-compare-btn--on {
-  border-color: rgba(49, 95, 206, 0.28);
+  border-color: rgba(52, 120, 246, 0.28);
   background: var(--pl-primary-weak);
   color: var(--sm-accent-blue);
 }

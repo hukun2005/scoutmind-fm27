@@ -7,6 +7,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { asApiError, type ApiError } from '../api/client'
 import { getClubTransferProfile, listClubs } from '../api/clubs'
 import { getSimilarTransfers } from '../api/transfers'
+import { getTransferFlow } from '../api/visualization'
+import { getSquadOverview } from '../api/squad'
 import { getTransactionSummary, getTransferReview, postDealReport } from '../api/deals'
 import { confirmTransferCandidate, dismissTransferCandidate, listTransferCandidates } from '../api/status'
 import { getDataHealth } from '../api/system'
@@ -25,6 +27,7 @@ import SectionCard from '../components/SectionCard.vue'
 import StatHeader from '../components/StatHeader.vue'
 import StatStrip from '../components/StatStrip.vue'
 import TransferFlowCard from '../components/TransferFlowCard.vue'
+import TrustBadge from '../components/TrustBadge.vue'
 import AppTag from '../components/AppTag.vue'
 import type { Club, ClubTransferProfile } from '../types/clubs'
 import type { TableColumn, TableSortPayload } from '../types/table'
@@ -37,6 +40,7 @@ import type {
   TransferStatus,
   TransferType,
 } from '../types/transfers'
+import type { TransferFlowResponse } from '../types/visualization'
 import { useSessionStore } from '../stores/session'
 import { useTransfersStore } from '../stores/transfers'
 import { buildFeeHistogram } from '../utils/chart'
@@ -44,6 +48,7 @@ import {
   EMPTY,
   displayText,
   formatDate,
+  formatDateTime,
   formatDecimal,
   formatInt,
   formatMoney,
@@ -92,6 +97,27 @@ const transferEmptyDescription = computed(() => {
   )
 })
 
+/** 读取当前存档的资金流向；失败时保持未知，不显示 0。 */
+async function loadFlow(): Promise<void> {
+  try {
+    flow.value = await getTransferFlow(session.activeSaveId)
+    flowError.value = null
+  } catch (caught) {
+    flowError.value = asApiError(caught)
+    flow.value = null
+  }
+}
+
+/** 读取可信游戏日期；后端未提供时显示 —。 */
+async function loadGameDate(): Promise<void> {
+  try {
+    const squad = await getSquadOverview({ save_id: session.activeSaveId ?? undefined })
+    gameDate.value = squad.contracts?.today ?? null
+  } catch {
+    gameDate.value = null
+  }
+}
+
 onMounted(async () => {
   try {
     const health = await getDataHealth()
@@ -99,7 +125,17 @@ onMounted(async () => {
   } catch {
     transferReadStatus.value = null
   }
+  void loadFlow()
+  void loadGameDate()
 })
+
+watch(
+  () => session.activeSaveId,
+  () => {
+    void loadFlow()
+    void loadGameDate()
+  },
+)
 
 const route = useRoute()
 const router = useRouter()
@@ -152,6 +188,15 @@ const candidateCount = ref<number | null>(null)
 const candidateBusy = ref(false)
 const candidateError = ref<ApiError | null>(null)
 
+/** 当前存档的资金流向：买入、卖出、租借按币种分别统计，只含已完成交易。 */
+const flow = ref<TransferFlowResponse | null>(null)
+const flowError = ref<ApiError | null>(null)
+/** 游戏日期：只展示后端确认可信的日期，缺失显示 —。 */
+const gameDate = ref<string | null>(null)
+/** 交易详情抽屉：金额口径与条款全部来自当前记录，不做二次估算。 */
+const drawerVisible = ref(false)
+const drawerRow = ref<Transfer | null>(null)
+
 /** Currency of the statistics sample; falls back to the documented default. */
 const currency = computed(() => transfers.stats?.currency ?? 'EUR')
 
@@ -167,28 +212,54 @@ const coverageText = computed(() => {
     .join(' · ')
 })
 
-/** Compact metrics for the page top, replacing the former KPI card stack. */
+/** 资金流向的主币种；没有已完成交易时为 null。 */
+const flowBucket = computed(() => flow.value?.currencies[0] ?? null)
+
+/** 页面标题区的数据覆盖可信度：按费用字段覆盖率映射到统一状态。 */
+const coverageTrustState = computed(() => {
+  const value = transfers.stats?.coverage?.fee
+  if (typeof value !== 'number') return 'missing'
+  if (value >= 0.9) return 'verified'
+  if (value >= 0.5) return 'partial'
+  return 'unverified'
+})
+
+/** 页首五项关键指标：只统计真实成交，未知保持 —。 */
 const statStripItems = computed<StatItem[]>(() => {
-  const stats = transfers.stats
+  const bucket = flowBucket.value
+  const completed = transfers.error ? null : transfers.total
+  const loanCount = bucket ? bucket.counts.loan_in + bucket.counts.loan_out : null
+  const addonRows = transfers.items.filter((row) => (row.addons_potential ?? 0) > 0).length
+  const addonComponents = transfers.items.reduce(
+    (sum, row) => sum + (row.fee_components ?? []).filter((component) => component.type === 'addon').length,
+    0,
+  )
   return [
-    { label: '样本数', value: stats ? formatInt(stats.sample_size) : EMPTY, hint: '已完成且含金额来源' },
-    { label: `中位数（${currency.value}）`, value: formatMoney(stats?.median), hint: 'P50' },
     {
-      label: `区间（${currency.value}）`,
-      value: stats && (stats.p25 !== null || stats.p75 !== null) ? `${formatMoney(stats.p25)} – ${formatMoney(stats.p75)}` : EMPTY,
-      hint: 'P25 – P75，样本不足显示 —',
-    },
-    { label: `均值（${currency.value}）`, value: formatMoney(stats?.mean), hint: '易受极端值影响' },
-    {
-      label: '可观测交易',
-      value: transfers.error ? EMPTY : formatInt(transfers.total),
-      hint: '当前筛选下已返回的成交总数',
+      label: '已验证成交',
+      value: completed === null ? EMPTY : formatInt(completed),
+      hint: '当前筛选；默认仅已完成',
     },
     {
-      label: '待确认候选',
-      value: candidateCount.value === null ? EMPTY : formatInt(candidateCount.value),
-      hint: '两次快照发现的俱乐部变化',
-      tone: candidateCount.value !== null && candidateCount.value > 0 ? 'warning' : 'default',
+      label: `买入总额（${bucket?.currency ?? currency.value}）`,
+      value: bucket ? formatMoney(bucket.buy_total) : EMPTY,
+      hint: flow.value?.club ? `我方视角：${flow.value.club.name}` : '未标记我的俱乐部',
+    },
+    {
+      label: `出售总额（${bucket?.currency ?? currency.value}）`,
+      value: bucket ? formatMoney(bucket.sell_total) : EMPTY,
+      hint: flow.value?.club ? '只含永久转会，不含租借' : '未标记我的俱乐部',
+    },
+    {
+      label: '租借交易',
+      value: loanCount === null ? EMPTY : formatInt(loanCount),
+      hint: '租入 + 租出；租借费单列',
+      tone: loanCount && loanCount > 0 ? 'accent' : 'default',
+    },
+    {
+      label: '附加条款记录',
+      value: transfers.items.length === 0 ? EMPTY : formatInt(addonRows + addonComponents),
+      hint: '当前页；上限不计入已支付',
     },
   ]
 })
@@ -441,6 +512,85 @@ const sortedTransfers = computed(() => {
     return a > b ? direction : -direction
   })
 })
+
+/** 只累加已知金额；全部未知时返回 null，避免把未知写成 0。 */
+function sumKnown(values: Array<number | null | undefined>): number | null {
+  const known = values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  return known.length > 0 ? known.reduce((sum, value) => sum + value, 0) : null
+}
+
+/** 当前页的费用构成摘要：用于右侧分析区，不跨页推断。 */
+const pageFeeSummary = computed(() => {
+  const rows = transfers.items
+  const components = rows.flatMap((row) => row.fee_components ?? [])
+  const ofType = (type: FeeComponent['type']) => components.filter((component) => component.type === type)
+  const ofStatus = (status: FeeComponent['status']) => components.filter((component) => component.status === status)
+  return {
+    rows: rows.length,
+    baseTotal: sumKnown(rows.map((row) => row.base_fee)),
+    paidTotal: sumKnown(rows.map((row) => row.fee_paid)),
+    addonsTotal: sumKnown(rows.map((row) => row.addons_potential)),
+    triggeredTotal: sumKnown(ofStatus('triggered').map((component) => component.amount)),
+    installments: ofType('installment').length,
+    addons: ofType('addon').length,
+    sellOns: ofType('sell_on').length,
+    loanFees: ofType('loan_fee').length,
+    wageShares: ofType('wage_contribution').length,
+    unknown: components.filter(
+      (component) =>
+        component.amount === null || component.status === 'unknown' || component.status === 'conditional_unknown',
+    ).length,
+  }
+})
+
+/** 打开一笔交易的真实明细；金额与条款只来自该记录。 */
+function openTransferDrawer(row: Transfer): void {
+  drawerRow.value = row
+  drawerVisible.value = true
+}
+
+const drawerComponents = computed(() => drawerRow.value?.fee_components ?? [])
+
+/** 记录可信度：演示来源、缺少置信度与低置信度必须区分，不能用颜色替代文字。 */
+const drawerTrustState = computed(() => {
+  const row = drawerRow.value
+  if (!row) return 'missing'
+  if (String(row.source).toLowerCase().includes('demo')) return 'demo'
+  if (row.confidence === null) return 'unverified'
+  if (row.confidence >= 0.85) return 'verified'
+  if (row.confidence >= 0.6) return 'partial'
+  return 'unverified'
+})
+
+/** 条款明细中无法确定的金额数量；未知保持未知。 */
+const drawerUnknownCount = computed(
+  () =>
+    drawerComponents.value.filter(
+      (component) =>
+        component.amount === null || component.status === 'unknown' || component.status === 'conditional_unknown',
+    ).length,
+)
+
+/** 某一类条款组件，用于租借费、工资承担、二次分成与买断展示。 */
+function drawerComponent(type: FeeComponent['type']): FeeComponent | null {
+  return drawerComponents.value.find((component) => component.type === type) ?? null
+}
+
+/** 已触发条款合计；没有触发记录时保持 —。 */
+const drawerTriggeredTotal = computed(() =>
+  sumKnown(
+    drawerComponents.value
+      .filter((component) => component.status === 'triggered')
+      .map((component) => component.amount),
+  ),
+)
+
+/** 已支付条款合计；没有支付记录时保持 —。 */
+const drawerPaidComponentsTotal = computed(() =>
+  sumKnown(
+    drawerComponents.value.filter((component) => component.status === 'paid').map((component) => component.amount),
+  ),
+)
 
 /** Apply the latest header sort; clearing the sort returns the backend order. */
 function onSortChange(payload: TableSortPayload): void {
@@ -814,24 +964,18 @@ if (activeTab.value === 'deals') void loadDealsOverview()
       description="查看历史交易、转会费用和市场变化。"
     >
       <template #meta>
-        <span class="sm-text-xs sm-text-faint">
-          样本 {{ formatInt(transfers.stats?.sample_size ?? null) }} 笔 · 币种 {{ currency }} ·
-          算法 {{ displayText(transfers.stats?.algorithm_version) }}
+        <span class="transfer-meta">
+          <span>存档 {{ displayText(session.activeSave?.name) }}</span>
+          <span>游戏日期 {{ displayText(gameDate) }}</span>
+          <span>最近同步 {{ formatDateTime(session.activeSave?.last_import_at) }}</span>
+          <span>样本 {{ formatInt(transfers.stats?.sample_size ?? null) }} 笔 · 币种 {{ currency }}</span>
+          <TrustBadge :state="coverageTrustState" />
         </span>
       </template>
       <template #actions>
         <el-button size="small" :loading="transfers.loading" @click="scheduleReload">刷新</el-button>
       </template>
     </PageHeader>
-
-    <InsightPanel
-      title="转会情报摘要"
-      subtitle="只统计已完成交易；不包含传闻或谈判事件，缺失字段不填默认值。"
-      :tone="insightTone"
-      badge="数据事实"
-      :items="insightItems"
-      footnote="样本、分位与覆盖字段来自统计接口；可观测成交与候选数量来自当前存档。"
-    />
 
     <StatStrip :items="statStripItems" dense />
 
@@ -849,54 +993,6 @@ if (activeTab.value === 'deals') void loadDealsOverview()
     <el-tabs v-model="activeTab" class="tabs">
       <el-tab-pane label="成交列表" name="list">
         <div class="sm-stack">
-          <section class="timeline sm-glass" aria-label="最近可观测交易">
-            <header class="timeline__head">
-              <span class="sm-section-label">可观测事件</span>
-              <h2 class="timeline__title">最近可观测交易</h2>
-              <p class="timeline__hint">
-                当前页成交按日期倒序，最多 8 条；金额为记录自带币种，缺失显示 —，完整明细以下方表格为准。
-              </p>
-            </header>
-            <ol v-if="recentTrades.length > 0" class="timeline__rail">
-              <li v-for="row in recentTrades" :key="row.id" class="timeline__item">
-                <span class="timeline__date sm-num">{{ formatDate(row.transfer_date) }}</span>
-                <span class="timeline__dot" aria-hidden="true" />
-                <div class="timeline__body">
-                  <div class="timeline__row">
-                    <span class="timeline__player">{{ displayText(row.player_name) }}</span>
-                    <span class="timeline__meta">
-                      <AppTag :tag="row.status" :label="transferStatusLabel(row.status)" />
-                      <span class="timeline__fee sm-num">{{ formatMoney(row.effective_fee) }}</span>
-                    </span>
-                  </div>
-                  <p class="timeline__clubs">
-                    {{ displayText(row.from_club) }} → {{ displayText(row.to_club) }} ·
-                    {{ transferTypeLabel(row.transfer_type) }}
-                  </p>
-                  <span v-if="row.effective_fee !== null" class="timeline__bar" aria-hidden="true">
-                    <i
-                      :style="{
-                        width: `${timelineMaxFee > 0 ? Math.max(4, (row.effective_fee / timelineMaxFee) * 100) : 0}%`,
-                      }"
-                    />
-                  </span>
-                </div>
-              </li>
-            </ol>
-            <EmptyState
-              v-else
-              :variant="hasActiveFilters ? 'filtered' : 'empty'"
-              :title="hasActiveFilters ? '当前筛选没有成交记录' : '还没有可观测的成交'"
-              :description="transferEmptyDescription"
-              :facts="transferEmptyFacts"
-              next-step="到「游戏数据」同步游戏数据或导入转会记录；如果筛选过严，可先重置筛选。"
-              compact
-            >
-              <el-button v-if="hasActiveFilters" size="small" type="primary" @click="resetFilters">重置筛选</el-button>
-              <el-button size="small" @click="router.push('/data')">去游戏数据</el-button>
-            </EmptyState>
-          </section>
-
           <section class="console sm-glass" aria-label="转会筛选控制台">
             <header class="console__head">
               <div class="console__titles">
@@ -1037,26 +1133,35 @@ if (activeTab.value === 'deals') void loadDealsOverview()
             </p>
           </section>
 
-          <SectionCard title="成交明细" subtitle="展开行可查看费用构成（基础、分期、附加条款等）" flush>
-            <DataTable
-              :columns="transferColumns"
-              :rows="sortedTransfers"
-              :loading="transfers.loading"
-              :error="transfers.error"
-              :total="transfers.total"
-              :page="transfers.page"
-              :page-size="transfers.pageSize"
-              :page-sizes="[25, 50, 100, 200]"
-              row-key="id"
-              expandable
-              show-pagination
-              :empty-title="transfers.items.length === 0 ? '没有符合筛选条件的成交' : '暂无数据'"
-              empty-description="放宽日期、费用或年龄筛选后重试；如果全部为空，说明当前存档还没有已完成的交易记录。"
-              @update:page="onPageChange"
-              @update:page-size="onPageSizeChange"
-              @sort-change="onSortChange"
-              @retry="transfers.loadList(session.activeSaveId)"
+          <div class="transfer-workbench">
+            <SectionCard
+              title="成交明细"
+              subtitle="点击行打开交易明细；展开行可查看费用构成"
+              flush
+              class="transfer-workbench__main"
             >
+              <DataTable
+                :columns="transferColumns"
+                :rows="sortedTransfers"
+                :loading="transfers.loading"
+                :error="transfers.error"
+                :total="transfers.total"
+                :page="transfers.page"
+                :page-size="transfers.pageSize"
+                :page-sizes="[25, 50, 100, 200]"
+                row-key="id"
+                expandable
+                clickable
+                show-pagination
+                data-testid="transfer-table"
+                :empty-title="transfers.items.length === 0 ? '没有符合筛选条件的成交' : '暂无数据'"
+                empty-description="放宽日期、费用或年龄筛选后重试；如果全部为空，说明当前存档还没有已完成的交易记录。"
+                @row-click="openTransferDrawer"
+                @update:page="onPageChange"
+                @update:page-size="onPageSizeChange"
+                @sort-change="onSortChange"
+                @retry="transfers.loadList(session.activeSaveId)"
+              >
               <template #expand="{ row }">
                 <div class="components">
                   <div v-if="(row.fee_components ?? []).length === 0" class="sm-text-2xs sm-text-faint">
@@ -1138,7 +1243,110 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                 </div>
               </template>
             </DataTable>
-          </SectionCard>
+            </SectionCard>
+
+            <aside class="transfer-analysis" data-testid="transfer-analysis" aria-label="交易分析">
+              <header class="analysis__head">
+                <span class="sm-section-label">交易分析</span>
+                <h3>当前页费用结构</h3>
+                <p>基于当前页 {{ formatInt(pageFeeSummary.rows) }} 笔记录；未知金额不计入合计，附加条款上限不计入已支付。</p>
+              </header>
+              <EmptyState
+                v-if="pageFeeSummary.rows === 0"
+                title="暂无可分析的交易"
+                description="调整筛选或同步游戏数据后，这里会显示基础费用、已支付与条款结构。"
+                compact
+              />
+              <template v-else>
+                <dl class="analysis__metrics">
+                  <div>
+                    <dt>基础费用合计</dt>
+                    <dd>{{ formatMoney(pageFeeSummary.baseTotal) }}</dd>
+                  </div>
+                  <div>
+                    <dt>实际已支付</dt>
+                    <dd>{{ formatMoney(pageFeeSummary.paidTotal) }}</dd>
+                  </div>
+                  <div>
+                    <dt>附加条款上限</dt>
+                    <dd>{{ formatMoney(pageFeeSummary.addonsTotal) }}</dd>
+                    <small>不计入已支付</small>
+                  </div>
+                  <div>
+                    <dt>已触发条款</dt>
+                    <dd>{{ pageFeeSummary.triggeredTotal === null ? EMPTY : formatMoney(pageFeeSummary.triggeredTotal) }}</dd>
+                  </div>
+                </dl>
+                <ul class="analysis__list">
+                  <li><span>分期付款</span><strong>{{ formatInt(pageFeeSummary.installments) }} 条</strong></li>
+                  <li><span>出场 / 进球 / 团队奖金</span><strong>{{ formatInt(pageFeeSummary.addons) }} 条</strong></li>
+                  <li><span>二次转会分成</span><strong>{{ formatInt(pageFeeSummary.sellOns) }} 条</strong></li>
+                  <li><span>租借费用</span><strong>{{ formatInt(pageFeeSummary.loanFees) }} 条</strong></li>
+                  <li><span>工资承担</span><strong>{{ formatInt(pageFeeSummary.wageShares) }} 条</strong></li>
+                  <li><span>未知金额条款</span><strong>{{ formatInt(pageFeeSummary.unknown) }} 条</strong></li>
+                </ul>
+                <div class="analysis__trust">
+                  <TrustBadge :state="coverageTrustState" />
+                  <span>来源与条款来自当前记录；未触发金额不会显示为已支付。</span>
+                </div>
+                <el-alert
+                  v-if="flowError"
+                  type="warning"
+                  :closable="false"
+                  show-icon
+                  :title="`资金流向暂不可用：${flowError.message}`"
+                />
+              </template>
+            </aside>
+          </div>
+
+          <section class="timeline sm-glass" aria-label="最近可观测交易">
+            <header class="timeline__head">
+              <span class="sm-section-label">可观测事件</span>
+              <h2 class="timeline__title">最近可观测交易</h2>
+              <p class="timeline__hint">
+                当前页成交按日期倒序，最多 8 条；金额为记录自带币种，缺失显示 —，完整明细以上方表格为准。
+              </p>
+            </header>
+            <ol v-if="recentTrades.length > 0" class="timeline__rail">
+              <li v-for="row in recentTrades" :key="row.id" class="timeline__item">
+                <span class="timeline__date sm-num">{{ formatDate(row.transfer_date) }}</span>
+                <span class="timeline__dot" aria-hidden="true" />
+                <div class="timeline__body">
+                  <div class="timeline__row">
+                    <span class="timeline__player">{{ displayText(row.player_name) }}</span>
+                    <span class="timeline__meta">
+                      <AppTag :tag="row.status" :label="transferStatusLabel(row.status)" />
+                      <span class="timeline__fee sm-num">{{ formatMoney(row.effective_fee) }}</span>
+                    </span>
+                  </div>
+                  <p class="timeline__clubs">
+                    {{ displayText(row.from_club) }} → {{ displayText(row.to_club) }} ·
+                    {{ transferTypeLabel(row.transfer_type) }}
+                  </p>
+                  <span v-if="row.effective_fee !== null" class="timeline__bar" aria-hidden="true">
+                    <i
+                      :style="{
+                        width: `${timelineMaxFee > 0 ? Math.max(4, (row.effective_fee / timelineMaxFee) * 100) : 0}%`,
+                      }"
+                    />
+                  </span>
+                </div>
+              </li>
+            </ol>
+            <EmptyState
+              v-else
+              :variant="hasActiveFilters ? 'filtered' : 'empty'"
+              :title="hasActiveFilters ? '当前筛选没有成交记录' : '还没有可观测的成交'"
+              :description="transferEmptyDescription"
+              :facts="transferEmptyFacts"
+              next-step="到「游戏数据」同步游戏数据或导入转会记录；如果筛选过严，可先重置筛选。"
+              compact
+            >
+              <el-button v-if="hasActiveFilters" size="small" type="primary" @click="resetFilters">重置筛选</el-button>
+              <el-button size="small" @click="router.push('/data')">去游戏数据</el-button>
+            </EmptyState>
+          </section>
         </div>
       </el-tab-pane>
 
@@ -1613,13 +1821,389 @@ if (activeTab.value === 'deals') void loadDealsOverview()
       </el-tab-pane>
     </el-tabs>
 
+    <InsightPanel
+      title="转会情报摘要"
+      subtitle="只统计已完成交易；不包含传闻或谈判事件，缺失字段不填默认值。"
+      :tone="insightTone"
+      badge="数据事实"
+      :items="insightItems"
+      footnote="样本、分位与覆盖字段来自统计接口；可观测成交与候选数量来自当前存档。"
+    />
+
     <TransferFlowCard :save-id="session.activeSaveId" />
+
+    <el-drawer v-model="drawerVisible" size="720px" :with-header="true" class="transfer-drawer">
+      <template #header>
+        <div class="drawer-head">
+          <div>
+            <p class="sm-section-label">交易明细</p>
+            <h2>{{ displayText(drawerRow?.player_name) }}</h2>
+            <p class="sm-text-xs sm-text-faint">
+              {{ displayText(drawerRow?.from_club) }} → {{ displayText(drawerRow?.to_club) }} ·
+              {{ transferTypeLabel(drawerRow?.transfer_type ?? null) }} · {{ formatDate(drawerRow?.transfer_date) }}
+            </p>
+          </div>
+          <div class="drawer-tags">
+            <AppTag :tag="drawerRow?.status ?? 'unknown'" :label="transferStatusLabel(drawerRow?.status ?? null)" />
+            <TrustBadge :state="drawerTrustState" />
+          </div>
+        </div>
+      </template>
+
+      <div v-if="drawerRow" class="drawer-body" data-testid="transfer-drawer">
+        <section class="drawer-section">
+          <h3>交易信息</h3>
+          <dl class="drawer-grid">
+            <div><dt>原俱乐部</dt><dd>{{ displayText(drawerRow.from_club) }}</dd></div>
+            <div><dt>新俱乐部</dt><dd>{{ displayText(drawerRow.to_club) }}</dd></div>
+            <div><dt>交易类型</dt><dd>{{ transferTypeLabel(drawerRow.transfer_type) }}</dd></div>
+            <div><dt>交易日期</dt><dd>{{ formatDate(drawerRow.transfer_date) }}</dd></div>
+            <div><dt>赛季</dt><dd>{{ displayText(drawerRow.season) }}</dd></div>
+            <div><dt>成交时年龄</dt><dd>{{ drawerRow.player_age_at_transfer ?? EMPTY }}</dd></div>
+            <div>
+              <dt>成交时 CA / PA</dt>
+              <dd>{{ drawerRow.player_ca_at_transfer ?? EMPTY }} / {{ drawerRow.player_pa_at_transfer ?? EMPTY }}</dd>
+            </div>
+            <div><dt>合同剩余</dt><dd>{{ formatMonths(drawerRow.contract_remaining_months) }}</dd></div>
+            <div><dt>原始币种</dt><dd>{{ drawerRow.currency }}</dd></div>
+          </dl>
+        </section>
+
+        <section class="drawer-section">
+          <h3>金额口径</h3>
+          <p class="drawer-hint">
+            合同约定、已触发、实际已支付、未触发与未知分别展示；附加条款上限不会当作已支付金额。
+          </p>
+          <div class="money-grid">
+            <div class="money-card">
+              <span>合同约定 · 基础费用</span>
+              <strong>{{ formatMoney(drawerRow.base_fee) }}</strong>
+            </div>
+            <div class="money-card">
+              <span>附加条款上限（未计入已支付）</span>
+              <strong>{{ formatMoney(drawerRow.addons_potential) }}</strong>
+            </div>
+            <div class="money-card">
+              <span>已触发条款合计</span>
+              <strong>{{ drawerTriggeredTotal === null ? EMPTY : formatMoney(drawerTriggeredTotal) }}</strong>
+            </div>
+            <div class="money-card">
+              <span>实际已支付费用</span>
+              <strong>{{ formatMoney(drawerRow.fee_paid) }}</strong>
+            </div>
+            <div class="money-card">
+              <span>已支付条款合计</span>
+              <strong>{{ drawerPaidComponentsTotal === null ? EMPTY : formatMoney(drawerPaidComponentsTotal) }}</strong>
+            </div>
+            <div class="money-card">
+              <span>未知金额条款</span>
+              <strong>{{ drawerComponents.length === 0 ? EMPTY : `${formatInt(drawerUnknownCount)} 条` }}</strong>
+            </div>
+          </div>
+          <p class="drawer-hint">已支付字段为空时显示 —，不会回填 0；未知金额不进入任何合计。</p>
+        </section>
+
+        <section class="drawer-section">
+          <h3>条款与支付明细</h3>
+          <EmptyState
+            v-if="drawerComponents.length === 0"
+            title="该交易没有费用构成明细"
+            :description="`已支付费用为 ${formatMoney(drawerRow.fee_paid)}；未知金额显示 —。`"
+            compact
+          />
+          <table v-else class="terms-table">
+            <thead>
+              <tr>
+                <th>构成</th>
+                <th>状态</th>
+                <th>金额</th>
+                <th>到期日</th>
+                <th>触发条件</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(component, index) in drawerComponents" :key="`${component.type}-${index}`">
+                <td>{{ feeTypeLabel(component) }}</td>
+                <td>{{ feeStatusLabel(component) }}</td>
+                <td class="sm-num">{{ formatMoney(component.amount) }}</td>
+                <td>{{ formatDate(component.due_date) }}</td>
+                <td>{{ displayText(component.condition ?? null) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <dl class="drawer-grid drawer-grid--extra">
+            <div><dt>租借费用</dt><dd>{{ formatMoney(drawerComponent('loan_fee')?.amount ?? null) }}</dd></div>
+            <div><dt>工资承担</dt><dd>{{ formatMoney(drawerComponent('wage_contribution')?.amount ?? null) }}</dd></div>
+            <div><dt>二次转会分成</dt><dd>{{ formatMoney(drawerComponent('sell_on')?.amount ?? null) }}</dd></div>
+            <div><dt>买断 / 回购</dt><dd>{{ formatMoney(drawerComponent('buy_back')?.amount ?? null) }}</dd></div>
+          </dl>
+        </section>
+
+        <section class="drawer-section">
+          <h3>来源与可信度</h3>
+          <dl class="drawer-grid">
+            <div><dt>数据来源</dt><dd>{{ sourceLabel(drawerRow.source) }}</dd></div>
+            <div><dt>记录置信度</dt><dd>{{ formatDecimal(drawerRow.confidence, 2) }}</dd></div>
+            <div><dt>可信度状态</dt><dd><TrustBadge :state="drawerTrustState" /></dd></div>
+          </dl>
+          <p class="drawer-hint">未知字段显示 —；演示数据不会进入真实成交统计，AI 推测不会冒充真实交易。</p>
+        </section>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
 <style scoped>
 .tabs :deep(.el-tabs__header) {
   margin-bottom: var(--sm-space-3);
+}
+
+.transfer-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sm-space-2);
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.transfer-meta > span {
+  white-space: nowrap;
+}
+
+/* 交易页主体：左侧表格 + 右侧分析区，窄屏自动堆叠。 */
+.transfer-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  align-items: start;
+  gap: var(--sm-space-3);
+}
+
+.transfer-workbench__main {
+  min-width: 0;
+}
+
+.transfer-analysis {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-3);
+  padding: var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-md);
+  background: var(--sm-surface);
+}
+
+.analysis__head h3 {
+  margin: 2px 0 4px;
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-md);
+  font-weight: var(--sm-fw-semibold);
+}
+
+.analysis__head p {
+  margin: 0;
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+  line-height: 1.55;
+}
+
+.analysis__metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sm-space-2);
+  margin: 0;
+}
+
+.analysis__metrics div {
+  padding: var(--sm-space-2);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-surface-2);
+}
+
+.analysis__metrics dt {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.analysis__metrics dd {
+  margin: 2px 0 0;
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-md);
+  font-weight: var(--sm-fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis__metrics small {
+  display: block;
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.analysis__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  font-size: var(--sm-fs-xs);
+}
+
+.analysis__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sm-space-2);
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--sm-border);
+}
+
+.analysis__list li:last-child {
+  border-bottom: 0;
+}
+
+.analysis__list span {
+  color: var(--sm-text-2);
+}
+
+.analysis__trust {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-1);
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+  line-height: 1.5;
+}
+
+/* ---------- 交易详情抽屉 ---------- */
+
+.drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sm-space-3);
+}
+
+.drawer-head h2 {
+  margin: 2px 0;
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-xl);
+}
+
+.drawer-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sm-space-1);
+}
+
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-4);
+}
+
+.drawer-section h3 {
+  margin: 0 0 var(--sm-space-2);
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-md);
+  font-weight: var(--sm-fw-semibold);
+}
+
+.drawer-hint {
+  margin: 0 0 var(--sm-space-2);
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+  line-height: 1.6;
+}
+
+.drawer-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sm-space-2);
+  margin: 0;
+}
+
+.drawer-grid > div {
+  min-width: 0;
+  padding: var(--sm-space-2);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-surface-2);
+}
+
+.drawer-grid dt {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.drawer-grid dd {
+  margin: 2px 0 0;
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.drawer-grid--extra {
+  margin-top: var(--sm-space-3);
+}
+
+.money-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sm-space-2);
+}
+
+.money-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sm-space-2);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-surface-2);
+}
+
+.money-card span {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.money-card strong {
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.terms-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sm-fs-xs);
+}
+
+.terms-table th,
+.terms-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--sm-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.terms-table th {
+  color: var(--sm-text-3);
+  font-weight: var(--sm-fw-medium);
+}
+
+@media (max-width: 1180px) {
+  .transfer-workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .drawer-grid,
+  .money-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* 当前标签页使用品牌渐变下划线，其余保持 Element Plus 行为。 */
@@ -1724,7 +2308,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
   bottom: calc(-1 * var(--sm-space-2));
   left: 96px;
   width: 1px;
-  background: linear-gradient(180deg, rgba(49, 95, 206, 0.3), rgba(49, 95, 206, 0.06));
+  background: linear-gradient(180deg, rgba(52, 120, 246, 0.3), rgba(52, 120, 246, 0.06));
 }
 
 .timeline__item:last-child::before {
@@ -1743,7 +2327,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
   margin: 6px auto 0;
   border-radius: 50%;
   background: var(--sm-accent-blue);
-  box-shadow: 0 0 0 3px rgba(49, 95, 206, 0.12);
+  box-shadow: 0 0 0 3px rgba(52, 120, 246, 0.12);
 }
 
 .timeline__body {

@@ -94,7 +94,7 @@ const band = computed(() => {
 }
 
 .attr-bar--good .attr-bar__segment--on {
-  background: linear-gradient(90deg, #315fce, #5b84e0);
+  background: linear-gradient(90deg, #3478F6, #6b9bfa);
 }
 
 .attr-bar--average .attr-bar__segment--on {

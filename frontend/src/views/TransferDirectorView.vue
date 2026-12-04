@@ -79,11 +79,13 @@ import { listTransfers } from '../api/transfers'
 import InsightPanel from '../components/InsightPanel.vue'
 import StatStrip from '../components/StatStrip.vue'
 import AppTag from '../components/AppTag.vue'
+import EmptyState from '../components/EmptyState.vue'
+import TrustBadge from '../components/TrustBadge.vue'
 import { contractTag, riskTag } from '../utils/tags'
 import type { PlayerSummary } from '../types/players'
 import type { TransferListResponse } from '../types/transfers'
 import type { InsightItem, StatItem } from '../types/ui'
-import { formatDate, formatDateTime, formatMoney, formatPercent } from '../utils/format'
+import { formatDate, formatDateTime, formatInt, formatMoney, formatPercent } from '../utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -360,8 +362,75 @@ const workbenchItems = computed<InsightItem[]>(() => {
   return items
 })
 
-/** 主分区导航：与 el-tabs 共用同一个 section 状态。 */
-const sections = [
+/** 占位符集中在一个常量里，模板不写死 0。 */
+const EMPTY_VALUE = '—'
+
+/** UIUX 2.1 决策工作台：三个区域只复述已加载的真实接口结果。 */
+const commandOpportunities = computed(() => oppItems.value.slice(0, 3))
+
+/** 机会样本的位置分布；只描述当前样本，不宣称市场整体需求。 */
+const commandPositionDemand = computed(() => {
+  const counts = new Map<string, number>()
+  for (const item of oppItems.value) {
+    const key = item.position ?? '未知位置'
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return [...counts.entries()].sort((left, right) => right[1] - left[1]).slice(0, 4)
+})
+
+/** 今日任务：只来自机会摘要、学习状态与谈判计数。 */
+const commandTasks = computed(() => {
+  const tasks: Array<{ label: string; detail: string; tone: 'info' | 'warn' | 'danger'; target: string }> = []
+  const counts = oppSummary.value?.counts
+  if (counts) {
+    if (counts.contract_expiring > 0) {
+      tasks.push({
+        label: '合同即将到期',
+        detail: `${formatInt(counts.contract_expiring)} 名球员进入合同观察期，核对续约或出售。`,
+        tone: 'warn',
+        target: 'radar',
+      })
+    }
+    if (counts.new_24h > 0) {
+      tasks.push({
+        label: '24 小时新增机会',
+        detail: `${formatInt(counts.new_24h)} 个新机会等待评估。`,
+        tone: 'info',
+        target: 'radar',
+      })
+    }
+    if (counts.ai_inferred > 0) {
+      tasks.push({
+        label: 'AI 推测机会',
+        detail: `${formatInt(counts.ai_inferred)} 条推断机会，需要人工确认后才可当作真实意向。`,
+        tone: 'warn',
+        target: 'radar',
+      })
+    }
+  }
+  if (overview.value && overview.value.negotiations_total > 0) {
+    tasks.push({
+      label: '进行中的谈判',
+      detail: `${formatInt(overview.value.negotiations_total)} 条谈判记录待跟进。`,
+      tone: 'info',
+      target: 'negotiation',
+    })
+  }
+  return tasks
+})
+
+/** 学习成果摘要：没有真实样本时明确说明，不伪造模型效果。 */
+const commandLearning = computed(() => ({
+  completed: learning.value ? formatInt(learning.value.totals.completed_transfers) : EMPTY_VALUE,
+  cases: learning.value ? formatInt(learning.value.totals.cases) : EMPTY_VALUE,
+  confirmed: onlineStatus.value ? formatInt(onlineStatus.value.counts.events_confirmed) : EMPTY_VALUE,
+  confidence: learning.value ? learning.value.confidence : EMPTY_VALUE,
+  lastLearning: formatDateTime(onlineStatus.value?.last_learning_at ?? null),
+  available: learning.value?.available ?? null,
+  message: learning.value?.message ?? null,
+}))
+
+/** 主分区导航：与 el-tabs 共用同一个 section 状态。 */const sections = [
   { name: 'radar', label: '机会雷达' },
   { name: 'strategy', label: '成交策略' },
   { name: 'workbench', label: '报价工作台' },
@@ -991,7 +1060,7 @@ function directionLabel(direction: string): string {
   <div class="director" v-loading="loading">
     <header class="page-head">
       <div>
-        <p class="eyebrow">AI TRANSFER DIRECTOR</p>
+        <p class="eyebrow">AI 转会总监</p>
         <h1>AI 转会总监</h1>
         <p class="subtitle">获取 AI 转会建议，评估引援与出售方案。</p>
       </div>
@@ -1049,6 +1118,114 @@ function directionLabel(direction: string): string {
     </InsightPanel>
 
     <StatStrip :items="workbenchStats" dense />
+
+    <section class="command" aria-label="决策工作台">
+      <div class="command__col">
+        <header class="command__head">
+          <h2>市场机会</h2>
+          <span>真实扫描结果与机会评分</span>
+        </header>
+        <ul v-if="commandOpportunities.length > 0" class="command-list">
+          <li v-for="item in commandOpportunities" :key="item.opportunity_id">
+            <div class="command-item__main">
+              <strong>{{ item.player_name ?? EMPTY_VALUE }}</strong>
+              <span>
+                {{ item.club_name ?? '俱乐部未知' }} · {{ item.position ?? '位置未知' }} ·
+                {{ item.age === null ? EMPTY_VALUE : `${item.age} 岁` }}
+              </span>
+            </div>
+            <span class="command-score">{{ item.scores.overall === null ? EMPTY_VALUE : Math.round(item.scores.overall) }}</span>
+            <TrustBadge :state="item.verified_status === 'confirmed' ? 'verified' : 'ai_inferred'" />
+          </li>
+        </ul>
+        <EmptyState
+          v-else
+          title="暂无引援机会"
+          description="运行转会情报扫描后，这里会列出真实候选；没有样本时不会生成虚构球员。"
+          compact
+        />
+        <div v-if="commandPositionDemand.length > 0" class="command-demand">
+          <span class="sm-section-label">热门位置需求（机会样本）</span>
+          <div v-for="[label, count] in commandPositionDemand" :key="label" class="command-demand__row">
+            <span>{{ label }}</span>
+            <span class="sm-num">{{ formatInt(count) }}</span>
+          </div>
+        </div>
+        <button type="button" class="command__link" @click="section = 'radar'">查看全部机会 →</button>
+      </div>
+
+      <div class="command__col">
+        <header class="command__head">
+          <h2>交易决策</h2>
+          <span>报价、谈判与风险</span>
+        </header>
+        <ul class="command-list">
+          <li v-for="task in commandTasks" :key="task.label">
+            <div class="command-item__main">
+              <strong>{{ task.label }}</strong>
+              <span>{{ task.detail }}</span>
+            </div>
+            <button type="button" class="command__link" @click="section = task.target">处理 →</button>
+          </li>
+          <li v-if="commandTasks.length === 0">
+            <div class="command-item__main">
+              <strong>今日暂无待办</strong>
+              <span>机会、合同与谈判都没有新的待处理项。</span>
+            </div>
+          </li>
+        </ul>
+        <dl class="command-learning">
+          <div>
+            <dt>当前目标</dt>
+            <dd>{{ selectedPlayerName }}</dd>
+          </div>
+          <div>
+            <dt>买入报价</dt>
+            <dd>{{ purchase ? '已生成' : '未生成' }}</dd>
+          </div>
+          <div>
+            <dt>出售报价</dt>
+            <dd>{{ sale ? '已生成' : '未生成' }}</dd>
+          </div>
+        </dl>
+        <p class="command-hint">报价金额由确定性报价引擎计算；AI 只解释逻辑与风险，不决定金额。</p>
+        <button type="button" class="command__link" @click="section = 'workbench'">打开报价工作台 →</button>
+      </div>
+
+      <div class="command__col">
+        <header class="command__head">
+          <h2>AI 学习成果</h2>
+          <span>样本、置信度与最近学习</span>
+        </header>
+        <dl class="command-learning">
+          <div>
+            <dt>已学习成交</dt>
+            <dd>{{ commandLearning.completed }}</dd>
+          </div>
+          <div>
+            <dt>条款样本</dt>
+            <dd>{{ commandLearning.cases }}</dd>
+          </div>
+          <div>
+            <dt>确认事件</dt>
+            <dd>{{ commandLearning.confirmed }}</dd>
+          </div>
+          <div>
+            <dt>模型置信度</dt>
+            <dd>{{ commandLearning.confidence }}</dd>
+          </div>
+          <div>
+            <dt>最近学习</dt>
+            <dd>{{ commandLearning.lastLearning }}</dd>
+          </div>
+        </dl>
+        <p v-if="commandLearning.available === false" class="command-warn">
+          {{ commandLearning.message ?? '当前存档没有真实成交案例，学习暂不可用。' }}
+        </p>
+        <p v-else class="command-hint">只统计真实成交样本；演示数据不计入学习。</p>
+        <button type="button" class="command__link" @click="section = 'strategy'">查看学习中心 →</button>
+      </div>
+    </section>
 
     <section class="player-picker">
       <el-input
@@ -2617,5 +2794,169 @@ function directionLabel(direction: string): string {
   .negotiation-layout {
     grid-template-columns: 1fr;
   }
+
+  .command {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- UIUX 2.1 决策工作台 ---------- */
+
+.command {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sm-space-3);
+  margin-bottom: var(--sm-space-4);
+}
+
+.command__col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-2);
+  min-width: 0;
+  padding: var(--sm-space-3);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-md);
+  background: var(--sm-surface);
+}
+
+.command__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sm-space-2);
+}
+
+.command__head h2 {
+  margin: 0;
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-md);
+  font-weight: var(--sm-fw-semibold);
+}
+
+.command__head span {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.command-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.command-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sm-space-2);
+  padding: var(--sm-space-2);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-surface-2);
+}
+
+.command-item__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.command-item__main strong {
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-sm);
+  font-weight: var(--sm-fw-medium);
+}
+
+.command-item__main span {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+  line-height: 1.5;
+}
+
+.command-score {
+  color: var(--sm-accent-blue);
+  font-size: var(--sm-fs-md);
+  font-weight: var(--sm-fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.command-demand {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.command-demand__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sm-space-2);
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--sm-border);
+  color: var(--sm-text-2);
+  font-size: var(--sm-fs-xs);
+}
+
+.command-learning {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sm-space-2);
+  margin: 0;
+}
+
+.command-learning > div {
+  min-width: 0;
+  padding: var(--sm-space-2);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-surface-2);
+}
+
+.command-learning dt {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.command-learning dd {
+  margin: 2px 0 0;
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-sm);
+  font-weight: var(--sm-fw-semibold);
+  overflow-wrap: anywhere;
+}
+
+.command-hint,
+.command-warn {
+  margin: 0;
+  font-size: var(--sm-fs-2xs);
+  line-height: 1.55;
+}
+
+.command-hint {
+  color: var(--sm-text-3);
+}
+
+.command-warn {
+  color: var(--sm-status-warning);
+}
+
+.command__link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sm-accent-cyan);
+  font: inherit;
+  font-size: var(--sm-fs-2xs);
+  cursor: pointer;
+}
+
+.command__link:hover {
+  text-decoration: underline;
 }
 </style>

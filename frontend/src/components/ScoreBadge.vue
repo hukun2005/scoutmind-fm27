@@ -84,7 +84,7 @@ const partialCoverage = computed(
 }
 
 .score-badge--good .score-badge__value {
-  border-color: rgba(49, 95, 206, 0.26);
+  border-color: rgba(52, 120, 246, 0.26);
   background: var(--sm-accent-weak);
   color: var(--sm-accent-blue);
 }

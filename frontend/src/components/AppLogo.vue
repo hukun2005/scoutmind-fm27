@@ -27,11 +27,11 @@ const props = withDefaults(
 const S_PATH = 'M174 64H108A34 34 0 0 0 108 132H148A34 34 0 0 1 148 200H82'
 
 const stroke = computed(() => {
-  if (props.variant === 'light') return '#315FCE'
-  if (props.variant === 'mono') return '#172033'
+  if (props.variant === 'light') return '#3478F6'
+  if (props.variant === 'mono') return '#182334'
   return '#FFFFFF'
 })
-const node = computed(() => (props.variant === 'mono' ? null : '#8FAEF0'))
+const node = computed(() => (props.variant === 'mono' ? null : '#7FA8FF'))
 const tiled = computed(() => props.variant === 'app')
 </script>
 
@@ -48,7 +48,7 @@ const tiled = computed(() => props.variant === 'app')
     :focusable="decorative ? 'false' : undefined"
     data-testid="app-logo"
   >
-    <rect v-if="tiled" width="256" height="256" rx="54" fill="#0B1B33" />
+    <rect v-if="tiled" width="256" height="256" rx="54" fill="#14243A" />
     <rect
       v-if="tiled"
       x="10"

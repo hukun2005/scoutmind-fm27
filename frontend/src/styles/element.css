@@ -132,15 +132,15 @@
   --el-button-hover-bg-color: var(--sm-accent-hover);
   --el-button-hover-border-color: var(--sm-accent-hover);
   --el-button-hover-text-color: #ffffff;
-  --el-button-active-bg-color: #2a52b4;
-  --el-button-active-border-color: #2a52b4;
+  --el-button-active-bg-color: #2a66da;
+  --el-button-active-border-color: #2a66da;
   --el-button-active-text-color: #ffffff;
-  box-shadow: 0 6px 16px -12px rgba(49, 95, 206, 0.55);
+  box-shadow: 0 6px 16px -12px rgba(52, 120, 246, 0.55);
 }
 
 .el-button--primary:hover,
 .el-button--primary:focus-visible {
-  box-shadow: 0 8px 20px -12px rgba(49, 95, 206, 0.5);
+  box-shadow: 0 8px 20px -12px rgba(52, 120, 246, 0.5);
 }
 
 .el-button--primary.is-plain,
@@ -181,7 +181,7 @@
   background-color: var(--sm-surface);
   box-shadow:
     0 0 0 1px var(--sm-accent-blue) inset,
-    0 0 0 3px rgba(49, 95, 206, 0.14);
+    0 0 0 3px rgba(52, 120, 246, 0.14);
 }
 
 .el-input__inner,

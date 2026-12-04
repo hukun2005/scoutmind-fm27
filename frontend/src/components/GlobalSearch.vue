@@ -557,8 +557,8 @@ onBeforeUnmount(() => {
 }
 
 .gs-tab--active {
-  border-color: rgba(49, 95, 206, 0.28);
-  background: rgba(49, 95, 206, 0.08);
+  border-color: rgba(52, 120, 246, 0.28);
+  background: rgba(52, 120, 246, 0.08);
   color: var(--sm-accent-blue);
 }
 
@@ -718,7 +718,7 @@ onBeforeUnmount(() => {
 .gs-result__name mark,
 .gs-result__sub mark {
   border-radius: 2px;
-  background: rgba(49, 95, 206, 0.16);
+  background: rgba(52, 120, 246, 0.16);
   color: var(--sm-text-primary);
 }
 

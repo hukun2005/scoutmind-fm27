@@ -523,10 +523,10 @@ onMounted(() => {
 .dev__advice li {
   padding: var(--sm-space-2) var(--sm-space-3);
   border: 1px solid var(--sm-border);
-  border-left: 2px solid rgba(49, 95, 206, 0.3);
+  border-left: 2px solid rgba(52, 120, 246, 0.3);
   border-radius: var(--sm-radius-md);
   background:
-    linear-gradient(140deg, rgba(49, 95, 206, 0.05), transparent 60%),
+    linear-gradient(140deg, rgba(52, 120, 246, 0.05), transparent 60%),
     var(--sm-surface-2);
 }
 

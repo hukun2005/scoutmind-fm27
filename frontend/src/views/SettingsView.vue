@@ -67,6 +67,21 @@ const currencyMode = ref<'follow_fm27' | 'independent'>('follow_fm27')
 const currencyStatusText = ref('尚未读取游戏货币')
 const switchingCurrencyMode = ref(false)
 
+/** 币种识别状态：把后端枚举翻译成普通用户能读懂的说明。 */
+const CURRENCY_STATUS_LABELS: Record<string, string> = {
+  UNRESOLVED: '待确认',
+  UNKNOWN: '未识别',
+  DETECTED: '已自动识别',
+  MAPPED: '已映射',
+  CONFIRMED: '已确认',
+  DECLARED: '已人工声明',
+}
+
+function describeCurrencyStatus(status: string | null | undefined): string {
+  if (!status) return '待确认'
+  return CURRENCY_STATUS_LABELS[status.toUpperCase()] ?? status
+}
+
 async function loadFm27Preference(): Promise<void> {
   try {
     const response = await fetch('/api/v1/currency/fm27-preferences', { cache: 'no-store' })
@@ -86,7 +101,7 @@ async function loadFm27Preference(): Promise<void> {
       mapping_resolution?: { status?: string; reason?: string } | null
     }
     if (payload.currency_mode) currencyMode.value = payload.currency_mode
-    currencyStatusText.value = payload.currency_status ?? 'UNRESOLVED'
+    currencyStatusText.value = describeCurrencyStatus(payload.currency_status)
     if (!payload.available) {
       fm27PreferenceText.value = '未找到 FM27 偏好文件（游戏可能尚未运行）'
       return
@@ -120,7 +135,7 @@ async function onCurrencyModeChange(value: string | number | boolean | undefined
       currency_status?: string
     }
     if (payload.mode) currencyMode.value = payload.mode
-    currencyStatusText.value = payload.currency_status ?? currencyStatusText.value
+    currencyStatusText.value = describeCurrencyStatus(payload.currency_status)
     if (payload.display_currency && (CURRENCY_CODES as readonly string[]).includes(payload.display_currency)) {
       currency.value = payload.display_currency as CurrencyCode
       setDisplayCurrency(currency.value)
@@ -150,10 +165,9 @@ async function loadSaveCurrency(): Promise<void> {
       saveCurrency.value = payload.currency as CurrencyCode
     }
     saveCurrencyStatus.value = payload.status ?? 'UNKNOWN'
-    saveCurrencyStatusText.value =
-      payload.currency
-        ? `当前：${payload.currency}（${payload.status ?? 'UNKNOWN'} / ${payload.source ?? 'detection'}）`
-        : '自动识别为 UNKNOWN：可在此声明存档实际币种'
+    saveCurrencyStatusText.value = payload.currency
+      ? `当前：${payload.currency}（${describeCurrencyStatus(payload.status)}）`
+      : '尚未识别存档币种：可在此声明存档实际使用的货币'
   } catch {
     saveCurrencyStatusText.value = '无法读取存档币种状态'
   }

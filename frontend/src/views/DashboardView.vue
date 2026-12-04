@@ -28,12 +28,14 @@ import ErrorState from '../components/ErrorState.vue'
 import KpiCard from '../components/KpiCard.vue'
 import SectionCard from '../components/SectionCard.vue'
 import StatStrip from '../components/StatStrip.vue'
+import TransferFlowCard from '../components/TransferFlowCard.vue'
+import TrustBadge from '../components/TrustBadge.vue'
 import type { OverviewResponse } from '../types/analytics'
 import type { DataHubStatus } from '../types/datahub'
 import type { ImportJob } from '../types/imports'
 import type { PlayerSummary } from '../types/players'
 import type { HiddenValueResponse } from '../types/recruitment'
-import type { SquadOverview } from '../types/squad'
+import type { ContractEntry, SquadOverview } from '../types/squad'
 import type { TableColumn } from '../types/table'
 import type { Transfer, TransferStatsResponse } from '../types/transfers'
 import { useSessionStore } from '../stores/session'
@@ -47,6 +49,7 @@ import {
 import {
   EMPTY,
   displayText,
+  formatDate,
   formatDateTime,
   formatDecimal,
   formatInt,
@@ -201,11 +204,52 @@ const connection = computed<{ text: string; tone: 'ok' | 'idle' | 'warn' }>(() =
   return { text: '尚未导入数据', tone: 'idle' }
 })
 
-/** 主要短板。 */
-const weakest = computed(() => squad.value?.weakness[0] ?? null)
-
 /** 需要关注的合同。 */
 const contracts = computed(() => squad.value?.contracts ?? null)
+
+/** 全部合同分桶球员；用于球队身价与合同风险，不重新估算缺失值。 */
+const contractEntries = computed<ContractEntry[]>(() => {
+  const buckets = squad.value?.contracts?.buckets ?? {}
+  return Object.values(buckets).flat()
+})
+
+/** 球队身价：仅累加有身价的球员，缺失人数单独说明，不按 0 补齐。 */
+const teamValue = computed<{ total: number | null; known: number; totalPlayers: number }>(() => {
+  const rows = contractEntries.value
+  const values = rows
+    .map((row) => row.market_value)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  return {
+    total: values.length > 0 ? values.reduce((sum, value) => sum + value, 0) : null,
+    known: values.length,
+    totalPlayers: rows.length,
+  }
+})
+
+/** 合同风险：到期日直接来自游戏字段，风险等级按分桶给出，不推断具体月数。 */
+const contractRiskRows = computed(() => {
+  const buckets = squad.value?.contracts?.buckets ?? {}
+  const levels: Array<{ key: string; label: string; tone: 'danger' | 'warning' }> = [
+    { key: 'expired', label: '已到期', tone: 'danger' },
+    { key: '6m', label: '6 个月内', tone: 'danger' },
+    { key: '12m', label: '12 个月内', tone: 'warning' },
+  ]
+  return levels.flatMap((level) =>
+    (buckets[level.key] ?? []).map((entry) => ({
+      ...entry,
+      riskLabel: level.label,
+      tone: level.tone,
+    })),
+  )
+})
+
+const contractRiskTop = computed(() =>
+  contractRiskRows.value
+    .slice()
+    .sort((left, right) => String(left.contract_end ?? '').localeCompare(String(right.contract_end ?? '')))
+    .slice(0, 5),
+)
+
 
 /** 数据完整度：覆盖字段的均值；没有覆盖信息时保持未知。 */
 const dataCompleteness = computed(() => {
@@ -496,7 +540,7 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 
 <template>
   <div class="sm-page dashboard">
-    <section class="welcome" aria-label="当前存档">
+    <section class="welcome" aria-label="当前存档" data-dark-surface>
       <div class="welcome__body">
         <p class="welcome__eyebrow">
           {{ displayText(session.activeSave?.name) }} · {{ displayText(session.activeSave?.game_version) }}
@@ -592,22 +636,60 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
           to="/squad"
         />
         <KpiCard
-          label="主要短板"
-          :value="weakest ? weakest.slot_name : '无明显短板'"
-          :hint="weakest ? `现有 ${weakest.count} / 需要 ${weakest.required}` : '需要阵容数据'"
-          :tone="weakest ? 'warn' : 'default'"
+          label="球队身价"
+          :value="teamValue.total === null ? EMPTY : formatMoney(teamValue.total)"
+          :hint="
+            teamValue.totalPlayers > 0
+              ? `覆盖 ${formatInt(teamValue.known)} / ${formatInt(teamValue.totalPlayers)} 名球员`
+              : '需要球员身价数据'
+          "
           :loading="squadLoading && !squad"
-          to="/squad"
-        />
-        <KpiCard
-          label="合同需要关注"
-          :value="contracts ? formatInt(contracts.at_risk_count) : EMPTY"
-          hint="人名见重点关注"
-          :tone="(contracts?.at_risk_count ?? 0) > 0 ? 'warn' : 'default'"
-          :loading="squadLoading && !squad"
-          to="/squad"
+          to="/players"
         />
       </div>
+
+      <div class="sm-grid sm-grid--wide-left">
+        <ChartCard
+          title="阵容短板"
+          subtitle="六维归一化评分；缺失维度不按 0 绘入"
+          :loading="squadLoading && !squad"
+          :empty="!squadLoading && !squadAvailable"
+          empty-title="暂无六维评分"
+          empty-description="指定本队后，后端会返回覆盖、深度、年龄、契合、薪资与潜力六个维度。"
+          :footnote="radarFootnote"
+        >
+          <EChart :option="squadRadarOption" height="240px" aria-label="阵容六维能力雷达" />
+        </ChartCard>
+
+        <SectionCard title="合同风险提醒" subtitle="按合同到期日分桶，只展示最近 5 名球员">
+          <el-skeleton v-if="squadLoading && !squad" :rows="4" animated />
+          <EmptyState
+            v-else-if="contractRiskTop.length === 0"
+            title="近期没有合同到期风险"
+            :description="contracts?.today ? `按游戏日期 ${contracts.today} 计算。` : '游戏日期暂不可用，合同分桶已暂停。'"
+            compact
+          />
+          <ul v-else class="risk-list">
+            <li v-for="row in contractRiskTop" :key="row.instance_id" class="risk-row">
+              <router-link class="risk-row__name" :to="`/squad`">
+                <PlayerName :name="row.name" :name-zh="row.name_zh" density="inline" size="sm" />
+              </router-link>
+              <span class="risk-row__date sm-num">{{ formatDate(row.contract_end) }}</span>
+              <span class="risk-row__value sm-num">{{ formatMoney(row.market_value) }}</span>
+              <span class="risk-row__tag" :class="`risk-row__tag--${row.tone}`">{{ row.riskLabel }}</span>
+            </li>
+          </ul>
+          <template #footer>
+            <div class="risk-footer">
+              <TrustBadge state="computed" label="合同日期来自游戏字段" />
+              <button type="button" class="link-btn" @click="go('/squad')">查看全部 →</button>
+            </div>
+          </template>
+        </SectionCard>
+      </div>
+
+      <TransferFlowCard :save-id="session.activeSaveId" />
+
 
       <div class="sm-grid sm-grid--wide-left">
         <SectionCard title="值得关注的球员" subtitle="按身价排序的前 5 名">
@@ -718,18 +800,6 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 
           <div class="sm-grid sm-grid--wide-left">
             <ChartCard
-              title="阵容能力雷达"
-              subtitle="六维评分的归一化分值"
-              :loading="squadLoading && !squad"
-              :empty="!squadLoading && !squadAvailable"
-              empty-title="暂无六维评分"
-              empty-description="指定本队后，后端会返回覆盖、深度、年龄、契合、薪资与潜力六个维度。"
-              :footnote="radarFootnote"
-            >
-              <EChart :option="squadRadarOption" height="220px" aria-label="阵容六维能力雷达" />
-            </ChartCard>
-
-            <ChartCard
               title="位置结构"
               subtitle="各位置现有球员数与模板需求人数"
               :loading="squadLoading && !squad"
@@ -810,20 +880,37 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 /* ---------- 欢迎区 ---------- */
 
 .welcome {
+  position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--sm-space-5);
-  padding: var(--sm-space-5);
-  border: 1px solid var(--sm-border);
+  padding: var(--sm-space-6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--sm-radius-xl);
   background:
-    radial-gradient(520px 220px at 88% -30%, rgba(49, 95, 206, 0.08), transparent 70%),
-    var(--sm-surface);
-  box-shadow: var(--sm-shadow-1);
+    radial-gradient(720px 320px at 88% -40%, rgba(52, 120, 246, 0.42), transparent 68%),
+    radial-gradient(420px 260px at 8% 120%, rgba(52, 120, 246, 0.18), transparent 70%),
+    var(--sm-gradient-hero);
+  box-shadow: 0 18px 44px -30px rgba(20, 36, 58, 0.6);
+  overflow: hidden;
+}
+
+.welcome::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: linear-gradient(100deg, transparent 62%, rgba(0, 0, 0, 0.55));
+  pointer-events: none;
 }
 
 .welcome__body {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: var(--sm-space-2);
@@ -831,7 +918,7 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 }
 
 .welcome__title {
-  color: var(--sm-text-primary);
+  color: #ffffff;
   font-size: var(--sm-fs-2xl);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: -0.02em;
@@ -839,19 +926,16 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 }
 
 .welcome__name {
-  background: var(--sm-gradient-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #9dc0ff;
 }
 
 .welcome__subtitle {
-  color: var(--sm-text-2);
+  color: rgba(226, 235, 247, 0.76);
   font-size: var(--sm-fs-sm);
 }
 
 .welcome__eyebrow {
-  color: var(--sm-text-3);
+  color: rgba(201, 214, 232, 0.66);
   font-size: var(--sm-fs-2xs);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: var(--sm-tracking-label);
@@ -870,10 +954,10 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
   align-items: center;
   gap: 6px;
   padding: 3px var(--sm-space-2);
-  border: 1px solid var(--sm-border);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: var(--sm-radius-pill);
-  background: var(--sm-surface-2);
-  color: var(--sm-text-2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e4ecf7;
   font-size: var(--sm-fs-2xs);
   white-space: nowrap;
 }
@@ -882,30 +966,45 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--sm-text-3);
+  background: rgba(255, 255, 255, 0.5);
 }
 
 .chip--ok {
-  border-color: rgba(52, 211, 153, 0.36);
+  border-color: rgba(22, 163, 106, 0.5);
 }
 
 .chip--ok i {
-  background: var(--sm-success);
+  background: #3fd08f;
 }
 
 .chip--warn {
-  border-color: rgba(245, 181, 68, 0.4);
+  border-color: rgba(233, 162, 59, 0.5);
 }
 
 .chip--warn i {
-  background: var(--sm-warn);
+  background: #f0b45f;
 }
 
 .welcome__actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sm-space-2);
+}
+
+/* 深色英雄区上的次级按钮：保持可读对比。 */
+.welcome__actions :deep(.el-button:not(.el-button--primary)) {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.welcome__actions :deep(.el-button:not(.el-button--primary):hover) {
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
 /* ---------- AI 总监简报 ---------- */
@@ -1159,6 +1258,72 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 
 .link-btn:hover {
   text-decoration: underline;
+}
+
+/* ---------- 合同风险 ---------- */
+
+.risk-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-1);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.risk-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px 96px 68px;
+  align-items: center;
+  gap: var(--sm-space-2);
+  padding: var(--sm-space-1) 0;
+  border-bottom: 1px solid var(--sm-border);
+  font-size: var(--sm-fs-2xs);
+}
+
+.risk-row:last-child {
+  border-bottom: 0;
+}
+
+.risk-row__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.risk-row__date,
+.risk-row__value {
+  color: var(--sm-text-2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.risk-row__tag {
+  justify-self: end;
+  padding: 1px 6px;
+  border-radius: var(--sm-radius-pill);
+  font-size: var(--sm-fs-2xs);
+  white-space: nowrap;
+}
+
+.risk-row__tag--danger {
+  background: rgba(217, 75, 75, 0.12);
+  color: var(--sm-status-danger);
+}
+
+.risk-row__tag--warning {
+  background: rgba(233, 162, 59, 0.14);
+  color: var(--sm-status-warning);
+}
+
+.risk-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sm-space-2);
 }
 
 /* ---------- 快捷入口 / 高级区 ---------- */

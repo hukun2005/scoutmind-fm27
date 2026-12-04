@@ -491,7 +491,7 @@ onMounted(() => {
   border: 1px solid var(--sm-border);
   border-radius: var(--sm-radius-md);
   background:
-    linear-gradient(120deg, rgba(49, 95, 206, 0.05), rgba(49, 95, 206, 0.04)),
+    linear-gradient(120deg, rgba(52, 120, 246, 0.05), rgba(52, 120, 246, 0.04)),
     var(--sm-surface-2);
 }
 
@@ -567,7 +567,7 @@ onMounted(() => {
 }
 
 .idc-status--info {
-  border-color: rgba(49, 95, 206, 0.22);
+  border-color: rgba(52, 120, 246, 0.22);
   background: #eaf1ff;
   color: var(--sm-accent-blue);
 }

@@ -11,8 +11,8 @@ import type { PlayerHistoryPoint } from '../types/players'
 import type { DistributionBucket } from '../types/transfers'
 import type { TransferFlowBucket, ValueScatterPoint } from '../types/visualization'
 
-const TEXT_2 = '#475569'
-const TEXT_3 = '#64748b'
+const TEXT_2 = '#6b7788'
+const TEXT_3 = '#98a3b3'
 const BORDER = '#e5eaf1'
 const SPLIT = '#eef2f7'
 
@@ -24,14 +24,14 @@ function reducedMotion(): boolean {
 
 /** 系列颜色：与 V4.1 设计 Token 的品牌蓝 / 低饱和语义色一致，保证跨页面可识别。 */
 export const CHART_COLORS = {
-  ca: '#315fce',
+  ca: '#3478f6',
   pa: '#94a3b8',
-  value: '#16865b',
-  minutes: '#315fce',
-  appearances: '#b7791f',
-  fee: '#315fce',
-  blue: '#315fce',
-  cyan: '#5b84e0',
+  value: '#16a36a',
+  minutes: '#3478f6',
+  appearances: '#e9a23b',
+  fee: '#3478f6',
+  blue: '#3478f6',
+  cyan: '#6b9bfa',
   teal: '#0e7490',
 } as const
 
@@ -41,7 +41,7 @@ const TOOLTIP_STYLE = {
   borderColor: '#e5eaf1',
   borderWidth: 1,
   padding: [8, 10] as [number, number],
-  textStyle: { color: '#172033', fontSize: 12 },
+  textStyle: { color: '#182334', fontSize: 12 },
   extraCssText: 'border-radius:10px;box-shadow:0 12px 30px -18px rgba(23,32,51,.24);',
 }
 
@@ -248,7 +248,7 @@ export interface RadarSeries {
 }
 
 /** 雷达图配色；比较人数超过颜色数时循环使用。 */
-const RADAR_COLORS = ['#315fce', '#16865b', '#0e7490', '#b7791f', '#c2414b'] as const
+const RADAR_COLORS = ['#3478f6', '#16a36a', '#0e7490', '#e9a23b', '#d94b4b'] as const
 
 /**
  * Player comparison radar, the screen the recruitment report is built around.
@@ -327,7 +327,7 @@ export function buildSquadRadar(components: Array<{ label: string; value: number
             value: usable.map((entry) => Number(entry.value.toFixed(1))),
             lineStyle: { width: 2, color: CHART_COLORS.cyan },
             itemStyle: { color: CHART_COLORS.cyan },
-            areaStyle: { color: 'rgba(49, 95, 206, 0.14)' },
+            areaStyle: { color: 'rgba(52, 120, 246, 0.14)' },
           },
         ],
       },
@@ -368,8 +368,8 @@ export function buildAgeDistribution(
             x2: 0,
             y2: 1,
             colorStops: [
-              { offset: 0, color: '#5b84e0' },
-              { offset: 1, color: 'rgba(49, 95, 206, 0.32)' },
+              { offset: 0, color: '#6b9bfa' },
+              { offset: 1, color: 'rgba(52, 120, 246, 0.32)' },
             ],
           },
         },

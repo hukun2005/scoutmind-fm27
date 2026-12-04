@@ -101,7 +101,7 @@ const titleText = computed(() => props.title ?? text.value)
 
 .app-tag--on-light.app-tag--info {
   background: var(--sm-accent-weak);
-  border-color: rgba(49, 95, 206, 0.22);
+  border-color: rgba(52, 120, 246, 0.22);
   color: var(--sm-accent-blue);
 }
 
@@ -125,7 +125,7 @@ const titleText = computed(() => props.title ?? text.value)
 
 .app-tag--on-light.app-tag--brand {
   background: #eaf1ff;
-  border-color: rgba(49, 95, 206, 0.22);
-  color: #2a52b4;
+  border-color: rgba(52, 120, 246, 0.22);
+  color: #2a66da;
 }
 </style>

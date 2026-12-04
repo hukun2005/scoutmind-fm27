@@ -285,6 +285,32 @@ test('导航按任务分组，技术页面默认隐藏并可折叠展开', async
   await expect(sidebar.getByRole('link', { name: '数据治理' })).toBeVisible()
 })
 
+test('中心分组支持点击折叠，并可用键盘展开', async ({ page }) => {
+  await page.goto('/')
+
+  const sidebar = page.getByRole('complementary', { name: '主导航栏' })
+  const header = sidebar.getByRole('button', { name: '球员中心' })
+
+  // 默认全部展开，保证关键入口首屏可见。
+  await expect(header).toHaveAttribute('aria-expanded', 'true')
+  await expect(sidebar.getByRole('link', { name: '球员探索' })).toBeVisible()
+
+  await header.click()
+  await expect(header).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidebar.getByRole('link', { name: '球员探索' })).toBeHidden()
+  await expect(sidebar.getByRole('link', { name: '引援机会' })).toBeVisible()
+
+  // 键盘操作：聚焦后用 Enter 重新展开。
+  await header.focus()
+  await page.keyboard.press('Enter')
+  await expect(header).toHaveAttribute('aria-expanded', 'true')
+  await expect(sidebar.getByRole('link', { name: '球员探索' })).toBeVisible()
+
+  // 空格键同样可折叠。
+  await page.keyboard.press('Space')
+  await expect(header).toHaveAttribute('aria-expanded', 'false')
+})
+
 test('侧栏可收起为图标轨，并记住选择', async ({ page }) => {
   await page.goto('/')
 
