@@ -17,8 +17,9 @@ Current Club Updated             club / ownerClub / loan_records
 MyClubContext Ready              services/club_context.py
 ```
 
-实现位置：`backend/app/datahub/live_scan.py`、`backend/app/services/save_watch_runtime.py`、
-`backend/app/services/save_discovery.py`、`backend/app/services/save_snapshot.py`。
+实现位置：`backend/app/datahub/live_scan.py`、`backend/app/datahub/auto_scan.py`、
+`backend/app/services/save_watch_runtime.py`、`backend/app/services/save_discovery.py`、
+`backend/app/services/save_snapshot.py`。
 
 ## 2. 存档身份
 
@@ -32,7 +33,34 @@ MyClubContext Ready              services/club_context.py
 - 不切换页面、不模拟鼠标、不打开菜单。
 - 扫描在独立进程 + 后台线程中执行，前端轮询状态。
 
-## 4. 真实环境记录
+## 4. 自动触发（无需再点「同步游戏数据」）
+
+`backend/app/datahub/auto_scan.py` 是只读监督器，随后端启动（桌面安装版默认开启，
+源码/测试进程默认关闭，可用 `SCOUTMIND_AUTO_SCAN=1/0` 覆盖），每 20 秒检查一次：
+
+| 触发条件 | 行为 |
+|---|---|
+| 检测到 `fm.exe` 启动（进程号变化） | 自动扫描一次；存档尚未载入时按 60/120/300 秒退避重试 |
+| 最新存档文件大小/写入时间变化（用户保存过） | 重新扫描并增量导入 |
+| 同一进程 + 同一存档且已成功扫描过 | 跳过，不重复读内存 |
+| 读取器报告构建未验证、读取器缺失等永久失败 | 停止重试，直到游戏/存档指纹变化 |
+| 存档文件稳定指纹与已确认身份不一致 | 进入 `awaiting_confirmation`，绝不猜测 |
+
+状态可通过 `GET /api/v1/data-hub/auto-scan` 查询，数据中心会展示“自动同步：…”提示。
+去重状态写入 `<data_dir>/auto-scan-state.json`，后端重启后不会重复扫描同一份数据。
+
+自动触发的导入额外带存档隔离保护：若读取器 dump 的 `meta.myClub` 与当前存档本队不一致，
+扫描结果会被拒绝导入（`live_scan` 的 `trigger="auto"` 路径），避免切换存档后数据串档。
+手动「同步游戏数据」保持原有行为，由用户显式确认。
+
+### 边界
+
+- 读取器未提供 `meta.myClub` 时无法做本队比对（本次真实 dump 即如此），此时只依赖
+  “已确认存档的卷序列号 + FileId 指纹”这一层保护。
+- 在游戏内切换到另一份存档**且未保存**时，文件层没有变化信号；自动扫描会保持上一次结果，
+  用户可手动同步确认。该限制记录在 `known-limitations.md`。
+
+## 5. 真实环境记录
 
 - 2026-12-04：FM27 27.1.1（build 26797085）运行中，读取器产出 dump.json（121 MB，57,081 球员）。
 - 本轮未模拟“游戏退出 / 重新启动 / 切换存档”的真实操作；这些路径由既有自动化测试覆盖，

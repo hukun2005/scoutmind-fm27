@@ -25,7 +25,7 @@ from sqlalchemy import select
 
 from ..config import settings
 from ..db import SessionLocal
-from ..models import FmSave, SaveIdentity
+from ..models import Club, FmSave, SaveIdentity
 from ..schemas import SaveEvidenceIn, SaveIdentityRegisterIn, SaveIdentityVerifyIn
 from ..services import save_identity as identities
 from .engine import AutomaticDataImportEngine
@@ -67,6 +67,7 @@ def _blank_state() -> dict[str, Any]:
         "save_file": None,
         "identity_status": None,
         "identity_fingerprint": None,
+        "trigger": None,
     }
 
 
@@ -175,8 +176,12 @@ def is_running() -> bool:
         return _state["state"] in _ACTIVE_STATES
 
 
-def start(save_id: int, save_file: str | None = None) -> dict[str, Any]:
-    """启动后台扫描；已有任务时返回运行中的任务而不重复启动。"""
+def start(save_id: int, save_file: str | None = None, *, trigger: str = "manual") -> dict[str, Any]:
+    """启动后台扫描；已有任务时返回运行中的任务而不重复启动。
+
+    ``trigger``：``manual``（用户点击同步）或 ``auto``（后台监督器自动触发）。
+    自动触发会先做“本队一致性”保护，避免把另一份存档的数据并入当前存档。
+    """
     with _lock:
         if _state["state"] in _ACTIVE_STATES:
             return {"started": False, "job": dict(_state)}
@@ -189,9 +194,10 @@ def start(save_id: int, save_file: str | None = None) -> dict[str, Any]:
                 "save_id": save_id,
                 "save_file": save_file,
                 "started_at": datetime.now(timezone.utc).isoformat(),
+                "trigger": trigger,
             }
         )
-    thread = threading.Thread(target=_run, args=(save_id, save_file), daemon=True, name="scoutmind-live-scan")
+    thread = threading.Thread(target=_run, args=(save_id, save_file, trigger), daemon=True, name="scoutmind-live-scan")
     thread.start()
     return {"started": True, "job": status()}
 
@@ -352,7 +358,56 @@ def _ensure_identity(session, save: FmSave, reader: Path, save_file: str | None)
     return row.id
 
 
-def _run(save_id: int, save_file: str | None = None) -> None:
+def _dump_user_club(dump: Path) -> str | None:
+    """只读读取 dump 头部的 ``meta.myClub``；缺失时返回 ``None``，绝不猜测。"""
+    try:
+        with dump.open("rb") as handle:
+            head = handle.read(65536)
+    except OSError:
+        return None
+    match = re.search(rb'"myClub"\s*:\s*"([^"]*)"', head)
+    if not match:
+        return None
+    name = _decode(match.group(1)).strip()
+    return name or None
+
+
+def _clubs_equivalent(left: str, right: str) -> bool:
+    first = "".join(left.split()).lower()
+    second = "".join(right.split()).lower()
+    if not first or not second:
+        return True
+    return first == second or first in second or second in first
+
+
+def _guard_auto_import(dump: Path, save_id: int) -> None:
+    """自动扫描的存档隔离保护：本队不一致时拒绝导入。
+
+    读取器有时不提供 ``meta.myClub``（例如本次扫描未解析到本队），此时没有可比较的
+    证据，保持原有行为；一旦提供了本队且与当前存档不同，说明用户可能载入了另一份存档，
+    必须停下来让用户确认，绝不能把另一份存档的球员并入当前存档。
+    """
+    club_name = _dump_user_club(dump)
+    if not club_name:
+        return
+    session = SessionLocal()
+    try:
+        save = session.get(FmSave, save_id)
+        if save is None or save.user_club_id is None:
+            return
+        club = session.get(Club, save.user_club_id)
+        if club is None or not club.name:
+            return
+        if not _clubs_equivalent(club.name, club_name):
+            raise LiveScanError(
+                f"检测到的存档本队为「{club_name}」，与当前存档「{club.name}」不一致："
+                "已跳过自动导入。请切换到正确存档，或手动点击「同步游戏数据」确认。"
+            )
+    finally:
+        session.close()
+
+
+def _run(save_id: int, save_file: str | None = None, trigger: str = "manual") -> None:
     try:
         reader = reader_executable()
         if reader is None:
@@ -399,6 +454,8 @@ def _run(save_id: int, save_file: str | None = None) -> None:
         dump = _dump_from_output(stdout) or _find_dump(began)
         if dump is None:
             raise LiveScanError("扫描已完成，但没有找到可导入的 dump.json")
+        if trigger == "auto":
+            _guard_auto_import(dump, save_id)
         _set(state="importing", stage="正在导入数据（首次全量约 15–40 分钟）", dump_path=str(dump))
 
         session = SessionLocal()

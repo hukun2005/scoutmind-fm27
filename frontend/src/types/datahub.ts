@@ -214,3 +214,31 @@ export interface LiveScanJob {
   dump_path?: string | null
   counts?: DataHubCounts | null
 }
+
+/** 自动扫描监督器状态（`GET /data-hub/auto-scan`）。 */
+export interface AutoScanStatus {
+  /** `disabled` | `idle` | `waiting_game` | `waiting_save` | `scanning` | `importing` | `retrying` | `done` | `failed` | `awaiting_confirmation` */
+  phase: string
+  message: string
+  enabled: boolean
+  running: boolean
+  interval_seconds: number
+  next_attempt_at: string | null
+  candidate: SaveFileEntry | null
+  last_success: {
+    fingerprint: string
+    save_file: string | null
+    save_name: string | null
+    players: number | null
+    clubs: number | null
+    at: string | null
+  } | null
+  last_attempt: {
+    fingerprint: string
+    status: string
+    message: string | null
+    retryable: boolean
+    attempts: number
+    at: string | null
+  } | null
+}
