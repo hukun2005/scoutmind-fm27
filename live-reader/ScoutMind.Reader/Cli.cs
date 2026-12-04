@@ -102,6 +102,9 @@ public sealed class Cli
             case CliCommand.CompatibilityList:
                 return RunCompatibilityList(options);
 
+            case CliCommand.ValidateBuild:
+                return await RunValidateBuildAsync(options, cancellationToken).ConfigureAwait(false);
+
             default:
                 WriteUsageError("未知子命令。");
                 return ExitCodes.UsageError;
@@ -1167,6 +1170,7 @@ public sealed class Cli
         try
         {
             manifest = CompatibilityService.LoadManifest(manifestPath);
+            MergeRuntimeCompatibility(manifest);
         }
         catch (CompatibilityManifestException ex)
         {
@@ -1186,6 +1190,41 @@ public sealed class Cli
         return ExitCodes.Success;
     }
 
+    private async Task<int> RunValidateBuildAsync(CliOptions options, CancellationToken cancellationToken)
+    {
+        var validator = new BuildValidator();
+        var report = await validator.ValidateAsync(options.BuildId, cancellationToken).ConfigureAwait(false);
+
+        if (options.Json)
+        {
+            WriteJson(report);
+        }
+        else
+        {
+            _stdout.WriteLine($"构建兼容性验证：{report.Build}");
+            _stdout.WriteLine($"结论：{report.Verdict}　布局：{report.Layout ?? "—"}　插件：{report.PluginVersion ?? "—"}");
+            _stdout.WriteLine(report.Summary);
+            foreach (var check in report.Checks)
+            {
+                _stdout.WriteLine($"  - {check.Id}：{check.Status}（{check.Detail}）");
+            }
+
+            if (report.OverlayWritten)
+            {
+                _stdout.WriteLine($"已写入运行期兼容覆盖清单：{CompatibilityOverlay.Path}");
+            }
+
+            foreach (var line in report.Diagnostics) _stdout.WriteLine($"  · {line}");
+        }
+
+        return report.Verdict switch
+        {
+            "compatible" or "partially_compatible" => ExitCodes.Success,
+            "incompatible" => ExitCodes.Incompatible,
+            _ => ExitCodes.ProbeFailed,
+        };
+    }
+
     private ReaderPipeline GetPipeline() => _pipeline ?? CreatePipeline();
 
     private ReaderPipeline CreatePipeline()
@@ -1195,7 +1234,9 @@ public sealed class Cli
         string? error = null;
         try
         {
-            compatibility = new CompatibilityService(CompatibilityService.LoadManifest(manifestPath));
+            var manifest = CompatibilityService.LoadManifest(manifestPath);
+            MergeRuntimeCompatibility(manifest);
+            compatibility = new CompatibilityService(manifest);
         }
         catch (CompatibilityManifestException ex)
         {
@@ -1203,6 +1244,45 @@ public sealed class Cli
         }
 
         return new ReaderPipeline(compatibility, error);
+    }
+
+    /// <summary>
+    /// 把本机自动验证通过、写入运行期覆盖清单的构建合并进严格清单。
+    /// 只合并 <c>verified</c> 条目，且保留原有条目不变；插件版本不匹配时仍然拒绝。
+    /// </summary>
+    private static void MergeRuntimeCompatibility(CompatibilityManifest manifest)
+    {
+        foreach (var entry in CompatibilityOverlay.Load())
+        {
+            if (entry.Status != "verified" || string.IsNullOrWhiteSpace(entry.PluginVersion))
+            {
+                continue;
+            }
+
+            var exists = manifest.Entries.Any(item =>
+                string.Equals(item.AppId, entry.AppId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(item.BuildId, entry.Build, StringComparison.Ordinal)
+                && string.Equals(item.PluginProductVersion, entry.PluginVersion, StringComparison.Ordinal));
+            if (exists)
+            {
+                continue;
+            }
+
+            DateTimeOffset? verifiedAt = null;
+            if (!string.IsNullOrWhiteSpace(entry.VerifiedAt)
+                && DateTimeOffset.TryParse(entry.VerifiedAt, out var parsed))
+            {
+                verifiedAt = parsed;
+            }
+
+            manifest.Entries.Add(new CompatibilityEntry(
+                AppId: entry.AppId,
+                BuildId: entry.Build,
+                PluginProductVersion: entry.PluginVersion,
+                Status: CompatibilityStatus.Verified,
+                Notes: $"本机自动验证通过（规则 {entry.ValidationRulesVersion}，读取器 {entry.ReaderVersion}）",
+                VerifiedAt: verifiedAt));
+        }
     }
 
     private string ResolveManifestPath()
@@ -1373,6 +1453,7 @@ public sealed class Cli
         writer.WriteLine("  ScoutMind.LiveReader world-date --diagnostics [--verify <yyyy-MM-dd>] [--state <文件>] [--max-mb <1..8192>] [--json]");
         writer.WriteLine("  ScoutMind.LiveReader save-identity [--diagnostics] [--verify] [--reset-session] [--save-file <文件>] [--state <文件>] [--json]");
         writer.WriteLine("  ScoutMind.LiveReader compatibility list [--json]");
+        writer.WriteLine("  ScoutMind.LiveReader validate-build [--build <构建号>] [--json]");
         writer.WriteLine();
         writer.WriteLine("退出码：");
         writer.WriteLine("  0  成功");

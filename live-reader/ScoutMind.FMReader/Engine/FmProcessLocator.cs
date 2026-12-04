@@ -117,7 +117,9 @@ public sealed class FmProcessLocator : IFmProcessLocator
         }
 
         var info = FileVersionInfo.GetVersionInfo(path);
-        var text = string.IsNullOrWhiteSpace(info.FileVersion) ? info.ProductVersion : info.FileVersion;
+        // 兼容清单以 ProductVersion（含 +构建号）为准；FileVersion 常常只有 27.1.1，
+        // 直接用它会让“同一构建”在闸门处被误判为插件版本不符。
+        var text = string.IsNullOrWhiteSpace(info.ProductVersion) ? info.FileVersion : info.ProductVersion;
         return (path, string.IsNullOrWhiteSpace(text) ? null : text.Trim());
     }
 

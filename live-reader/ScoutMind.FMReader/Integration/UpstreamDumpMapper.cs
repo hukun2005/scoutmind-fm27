@@ -30,8 +30,11 @@ public sealed class MappingDiagnostics
     /// <summary>没有俱乐部的球员数。</summary>
     public int PlayersWithoutClub { get; set; }
 
-    /// <summary>带整数 <c>teamType</c> 的球员数（语义未验证，因此不使用）。</summary>
+    /// <summary>带整数 <c>teamType</c> 的球员数。</summary>
     public int PlayersWithTeamType { get; set; }
+
+    /// <summary>已按 teamType 代码映射为一线队/预备队/青年队的球员数。</summary>
+    public int PlayersWithTeamTier { get; set; }
 
     /// <summary>没有可用身份（哨兵 / 缺失 / 非法 ID）的球员数。</summary>
     public int UnresolvedPlayers { get; set; }
@@ -135,11 +138,14 @@ public sealed partial class UpstreamDumpMapper
         var unresolvedPlayers = 0;
 
         var myClubName = ReadString(meta, "myClub");
+        var myClubUid = ReadInt(meta, "myClubUid");
         string? userClubUid = null;
         if (!string.IsNullOrWhiteSpace(myClubName))
         {
             userClubUid = ClubUid(myClubName);
-            clubs[userClubUid] = NewClub(userClubUid, myClubName, isUserClub: true, reputation: ReadInt(meta, "myClubRep"));
+            var userClub = NewClub(userClubUid, myClubName, isUserClub: true, reputation: ReadInt(meta, "myClubRep"));
+            if (myClubUid is { } clubUid) userClub["external_uid"] = clubUid;
+            clubs[userClubUid] = userClub;
         }
         else
         {
@@ -147,6 +153,7 @@ public sealed partial class UpstreamDumpMapper
         }
 
         var managerName = ReadString(meta, "manager")?.Trim();
+        var managerUid = ReadInt(meta, "managerUid");
         JsonObject? manager = null;
         if (!string.IsNullOrWhiteSpace(managerName))
         {
@@ -162,6 +169,7 @@ public sealed partial class UpstreamDumpMapper
                     ["source"] = "upstream_meta",
                     ["confidence"] = "low",
                 };
+                if (managerUid is { } uid) manager["uid"] = uid;
             }
         }
         else
@@ -228,6 +236,7 @@ public sealed partial class UpstreamDumpMapper
                 ["game_date_status"] = GameDateStatus(gameDate, gameDateSource),
                 ["game_date_candidates"] = BuildGameDateCandidates(gameDate, gameDateSource),
                 ["user_club_uid"] = userClubUid,
+                ["user_club_external_uid"] = myClubUid,
             },
             ["transfers_read_status"] = TransferReadStatus(dealRecords, dealShapeHits, dealTableStatus),
             ["transfer_diagnostics"] = new JsonObject
@@ -584,10 +593,25 @@ public sealed partial class UpstreamDumpMapper
             node["club_uid"] = clubUid;
         }
 
-        if (ReadInt(player, "teamType") is not null)
+        if (ReadInt(player, "teamType") is { } teamTypeCode)
         {
-            // 上游只在有俱乐部的行给出整数 teamType；含义未验证，因此不映射成梯队，只计数。
+            // 上游只在有俱乐部的行给出整数 teamType。FM27 实测（Everton：0=一线队 23 人、
+            // 10/12=青年队 44 人）与上游字段说明一致：0=一线队，1-9=预备/其他，>=10=青年队。
+            // 原始代码一并输出，后端可以按代码复核，不把未知值硬塞进任何一档。
             diagnostics.PlayersWithTeamType++;
+            node["team_type_code"] = teamTypeCode;
+            var tier = teamTypeCode switch
+            {
+                0 => "senior",
+                >= 1 and <= 9 => "reserve",
+                >= 10 and <= 20 => "youth",
+                _ => "unknown",
+            };
+            if (tier != "unknown")
+            {
+                node["team_type"] = tier;
+                diagnostics.PlayersWithTeamTier++;
+            }
         }
 
         // 上游只导出“已达成但尚未执行”的转会协议（transferTo/transferDate）。
@@ -734,8 +758,8 @@ public sealed partial class UpstreamDumpMapper
             // 合同是分字段能力：只有真正读到到期日才认为合同域有数据，工资单独统计。
             ["contracts"] = diagnostics.ContractEndRead > 0,
             ["contract_wages"] = diagnostics.WageRead > 0,
-            ["teams"] = false,
-            ["team_tiers"] = false,
+            ["teams"] = diagnostics.PlayersWithTeamTier > 0,
+            ["team_tiers"] = diagnostics.PlayersWithTeamTier > 0,
             ["loans"] = false,
             ["ownership"] = false,
             ["agreed_transfers"] = diagnostics.AgreedTransfers > 0,
@@ -770,13 +794,14 @@ public sealed partial class UpstreamDumpMapper
 
         if (coverage["teams"] is false)
         {
-            warnings.Add("上游 dump 不提供一线队/预备队/青年队层级：梯队归属需要导入阵容 CSV。");
+            warnings.Add("上游 dump 没有可用的球队层级代码：梯队归属需要导入阵容 CSV。");
         }
 
         if (diagnostics.PlayersWithTeamType > 0)
         {
             warnings.Add(
-                $"{diagnostics.PlayersWithTeamType} 名球员带未验证的整数 teamType；含义未确认，因此没有映射成梯队。");
+                $"{diagnostics.PlayersWithTeamTier}/{diagnostics.PlayersWithTeamType} 名球员按 teamType 代码映射了梯队"
+                + "（0=一线队，1-9=预备/其他，>=10=青年队）；原始代码保存在 team_type_code，未知值不归类。");
         }
 
         if (diagnostics.PlayersWithoutClub > 0)

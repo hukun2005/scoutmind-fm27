@@ -14,9 +14,42 @@ export interface DataHubGame {
   build_id?: string | null
   exe_path: string | null
   message: string | null
-  /** `supported` | `unknown` | `unsupported` */
+  /** `supported` | `unknown` | `unsupported`（兼容旧字段） */
   compatibility: string
   compatibility_message: string
+  /** 细分状态，后端是唯一可信来源。 */
+  compatibility_state?: string
+  compatibility_detail?: BuildCompatibilityDetail
+}
+
+/** 构建兼容性细分状态（`UNKNOWN` / `DETECTED` / `PENDING_VALIDATION` / `VALIDATING` / `COMPATIBLE` ...）。 */
+export interface BuildCompatibilityDetail {
+  build: string | null
+  raw_build: string | null
+  state: string
+  label: string
+  message: string
+  can_sync: boolean
+  source: string
+  plugin_version: string | null
+  reader_version: string | null
+  validation_rules_version: string | null
+  last_checked_at: string | null
+  capabilities: string[]
+  needs_validation: boolean
+  parse_error: string | null
+}
+
+/** `GET/POST /data-hub/compatibility/validate` 的任务状态。 */
+export interface BuildValidationJob {
+  build: string
+  /** `idle` | `queued` | `running` | `done` | `failed` */
+  state: string
+  stage: string
+  message: string | null
+  started_at: string | null
+  finished_at: string | null
+  verdict: string | null
 }
 
 /** 存档身份与可写状态。 */

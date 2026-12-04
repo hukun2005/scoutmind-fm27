@@ -561,6 +561,10 @@ class PlayerRecord(BaseModel):
     availability: AvailabilityRecord | None = None
     ownership: OwnershipRecord | None = None
     agreed_transfer: AgreedTransferRecord | None = None
+    # V4.5.7：球队层级由读取器按 teamType 代码映射（0=一线队，1-9=预备/其他，>=10=青年队）。
+    # ``team_type_code`` 保留原始整数，便于以后重新解释；未知值不归类。
+    team_type: Literal["senior", "reserve", "youth", "unknown"] | None = None
+    team_type_code: int | None = Field(default=None, ge=0, le=255)
 
     @field_validator("name")
     @classmethod

@@ -269,6 +269,26 @@ def user_club(session: Session, save_id: int) -> Club | None:
     return ClubResolver(session, save_id).user_club()
 
 
+def senior_assignment_ids(session: Session, save_id: int, club_id: int) -> set[int] | None:
+    """本队一线队球员的实例 ID；没有任何阵容归属数据时返回 ``None``（回退到旧行为）。
+
+    V4.5.7：读取器已经能按 teamType 写入 ``squad_assignments``。没有这一层时，``roster`` 会把
+    一线队 + 预备队 + 青年队混在一起；有了它就以最新一条归属为准，只把 ``senior`` 计入一线队。
+    旧存档没有归属数据时保持原逻辑，避免把“未知”当成“没有一线队”。
+    """
+    rows = session.execute(
+        select(SquadAssignment.player_instance_id, SquadAssignment.squad_type, SquadAssignment.observed_at)
+        .where(SquadAssignment.fm_save_id == save_id, SquadAssignment.club_id == club_id)
+        .order_by(SquadAssignment.observed_at, SquadAssignment.id)
+    ).all()
+    if not rows:
+        return None
+    latest: dict[int, str] = {}
+    for instance_id, squad_type, _observed in rows:
+        latest[int(instance_id)] = str(squad_type)
+    return {instance_id for instance_id, squad_type in latest.items() if squad_type == "senior"}
+
+
 def roster(session: Session, save_id: int, club_id: int | None = None) -> list[RosterPlayer]:
     """Squad members of the managed club from their newest snapshot, best ability first."""
     club = session.get(Club, club_id) if club_id is not None else user_club(session, save_id)
@@ -276,6 +296,9 @@ def roster(session: Session, save_id: int, club_id: int | None = None) -> list[R
         return []
     base = latest_snapshot_subquery()
     rows = session.execute(select(base).where(base.c.fm_save_id == save_id, base.c.club_id == club.id)).all()
+    senior_ids = senior_assignment_ids(session, save_id, club.id)
+    if senior_ids is not None:
+        rows = [row for row in rows if int(row.instance_id) in senior_ids]
     readings = _attributes_by_snapshot(session, [int(row.snapshot_id) for row in rows if row.snapshot_id])
     names = attribute_names(session)
     players: list[RosterPlayer] = []
@@ -383,6 +406,14 @@ def _squad_overview(
     for component in components:
         if component["value"] is None:
             gaps.extend(str(item) for item in component["missing"])
+    # roster 只含一线队；composition 需要本队全部球员（含青年队/预备队与外租球员）。
+    club_player_ids = set(
+        session.scalars(
+            select(PlayerInstance.id).where(
+                PlayerInstance.fm_save_id == save_id, PlayerInstance.club_id == club.id
+            )
+        )
+    )
     return {
         "save_id": save_id,
         "club": {"id": club.id, "name": club.name, "league": club.league, "nation": club.nation},
@@ -396,7 +427,7 @@ def _squad_overview(
         "contracts": contract_monitoring(players, _reference_date(session, save_id)),
         "weakness": squad_weakness(depth_rows),
         "succession": succession_plan(players),
-        "composition": squad_composition(session, save_id, club, roster_ids={player.instance_id for player in players}),
+        "composition": squad_composition(session, save_id, club, roster_ids=club_player_ids),
         "algorithm_version": ALGORITHM_VERSION,
         "data_gaps": gaps,
         "computed_at": iso(utcnow()),
@@ -430,7 +461,7 @@ def squad_composition(
         session.scalars(
             select(SquadAssignment)
             .where(SquadAssignment.fm_save_id == save_id)
-            .order_by(SquadAssignment.observed_at)
+            .order_by(SquadAssignment.observed_at, SquadAssignment.id)
         )
     )
     if not rows:
@@ -447,6 +478,10 @@ def squad_composition(
     latest: dict[int, SquadAssignment] = {}
     for row in rows:
         latest[row.player_instance_id] = row  # 后写覆盖前写：同一来源以最新观测为准
+    if roster_ids is not None:
+        # 外租球员的归属可能写在租出俱乐部名下，但他的 PlayerInstance 仍属于本队；
+        # 以“本队全部球员实例”做一次交集，既排除其他俱乐部，又保留外租/租入。
+        latest = {pid: row for pid, row in latest.items() if pid in roster_ids}
     buckets: dict[str, list[dict[str, object]]] = {
         "senior": [],
         "reserve": [],
@@ -493,7 +528,7 @@ def squad_composition(
         )
     )
     assigned_ids = set(latest)
-    covered = sum(1 for item in buckets.values() for entry in item if entry["instance_id"] in assigned_ids)
+    covered = len(assigned_ids & roster_ids) if roster_ids is not None else len(assigned_ids)
     missing_on_squad = max(0, unassigned - covered)
     if missing_on_squad:
         gaps.append(f"本队 {missing_on_squad} 名球员不在阵容名单里，梯队归属未知")

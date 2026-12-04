@@ -4,7 +4,15 @@
  * 与数据引擎工作流共享契约，界面不假设旧接口行为。
  */
 
-import type { DataHubCapabilities, DataHubImportReport, DataHubStatus, LiveScanJob, SaveFileEntry } from '../types/datahub'
+import type {
+  BuildCompatibilityDetail,
+  BuildValidationJob,
+  DataHubCapabilities,
+  DataHubImportReport,
+  DataHubStatus,
+  LiveScanJob,
+  SaveFileEntry,
+} from '../types/datahub'
 import { apiGet, http } from './client'
 /**
  * `GET /data-hub/status` — 游戏连接、存档、记录数、健康与待确认数量。
@@ -12,6 +20,37 @@ import { apiGet, http } from './client'
  */
 export function getDataHubStatus(): Promise<DataHubStatus> {
   return apiGet<DataHubStatus>('/data-hub/status')
+}
+
+/**
+ * `GET /data-hub/compatibility/build` — 当前构建的兼容性细分状态。
+ * @param buildId 可显式指定构建号；默认由后端从 Steam 清单读取。
+ */
+export function getBuildCompatibility(buildId?: string): Promise<BuildCompatibilityDetail> {
+  return apiGet<BuildCompatibilityDetail>(
+    '/data-hub/compatibility/build',
+    buildId ? { build_id: buildId } : undefined,
+  )
+}
+
+/**
+ * `POST /data-hub/compatibility/validate` — 启动本机读取器的真实验证。
+ */
+export async function startBuildValidation(buildId?: string): Promise<BuildValidationJob> {
+  const response = await http.post<BuildValidationJob>('/data-hub/compatibility/validate', null, {
+    params: buildId ? { build_id: buildId } : undefined,
+  })
+  return response.data
+}
+
+/**
+ * `GET /data-hub/compatibility/validate` — 验证进度。
+ */
+export function getBuildValidationStatus(buildId?: string): Promise<BuildValidationJob> {
+  return apiGet<BuildValidationJob>(
+    '/data-hub/compatibility/validate',
+    buildId ? { build_id: buildId } : undefined,
+  )
 }
 
 /**

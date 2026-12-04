@@ -21,7 +21,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import Club, FmSave, PlayerInstance, PlayerSnapshot, SaveWriteGate
+from ..models import Club, FmSave, PlayerInstance, PlayerSnapshot, SaveWriteGate, SquadAssignment
 from . import game_clock, manager_career, squad_diagnostics
 
 CONTEXT_ALGORITHM_VERSION = "club-context-1"
@@ -110,6 +110,24 @@ def latest_data_version(session: Session, save_id: int) -> str | None:
     return str(latest["fingerprint"]) if latest else None
 
 
+def _squad_status(session: Session, save_id: int, club_id: int | None) -> tuple[dict[str, int], Any, str]:
+    """本队阵容的梯队计数与同步状态；没有归属数据时明确返回空/部分状态，不伪造人数。"""
+    if club_id is None:
+        return {}, None, "SQUAD_NOT_AVAILABLE"
+    rows = session.execute(
+        select(SquadAssignment.squad_type, func.count(SquadAssignment.id), func.max(SquadAssignment.observed_at))
+        .where(SquadAssignment.fm_save_id == save_id, SquadAssignment.club_id == club_id)
+        .group_by(SquadAssignment.squad_type)
+    ).all()
+    counts = {str(squad_type): int(count) for squad_type, count, _observed in rows}
+    last = max((observed for _type, _count, observed in rows if observed is not None), default=None)
+    if not counts:
+        return counts, None, "SQUAD_EMPTY"
+    if counts.get("senior", 0) > 0:
+        return counts, last, "SQUAD_READY"
+    return counts, last, "PARTIAL_DATA"
+
+
 def _last_sync(session: Session, save_id: int) -> dict[str, Any] | None:
     observed = session.scalar(
         select(func.max(PlayerSnapshot.observed_at))
@@ -153,6 +171,18 @@ def build(session: Session, save_id: int, *, include_versions: bool = True) -> d
     diagnostics = squad_diagnostics.diagnosis_status(session, save_id)
     snapshot = identity_snapshot(session, save_id)
     versions = data_versions(session, save_id) if include_versions else {}
+    squad_counts, squad_last, squad_status = _squad_status(
+        session, save_id, save.user_club_id
+    )
+    compatibility: dict[str, Any] | None = None
+    if save.game_build:
+        try:
+            from . import build_compatibility
+
+            compatibility = build_compatibility.describe(session, save.game_build)
+        except Exception:  # noqa: BLE001 - 兼容性查询是旁路信息
+            compatibility = None
+    manager_state = str(identity.get("state") or "")
     warnings: list[str] = []
     if club is None:
         warnings.append("尚未确认当前执教俱乐部，阵容与引援结论不适用")
@@ -164,6 +194,10 @@ def build(session: Session, save_id: int, *, include_versions: bool = True) -> d
         warnings.append("还没有阵容诊断基线")
     elif diagnostics.get("stale"):
         warnings.append("阵容数据已变化，建议重新诊断")
+    if squad_status == "SQUAD_EMPTY" and club is not None:
+        warnings.append("本队阵容归属尚未读取，阵容分析暂不完整")
+    elif squad_status == "PARTIAL_DATA":
+        warnings.append("本队只有部分梯队归属，一线队名单可能不完整")
     game_date = None if clock.is_fallback else clock.game_date.isoformat()
     return {
         "save": {
@@ -183,6 +217,20 @@ def build(session: Session, save_id: int, *, include_versions: bool = True) -> d
         },
         "club": club,
         "league": club.get("league") if club else None,
+        "manager_identification_status": (
+            "MANAGER_IDENTIFIED"
+            if identity.get("state") == manager_career.IDENTITY_VERIFIED
+            else ("MANAGER_DETECTED" if (identity.get("manager") or {}).get("name") else "MANAGER_UNRESOLVED")
+        ),
+        "club_identification_status": "CLUB_IDENTIFIED" if club else "CLUB_UNRESOLVED",
+        "squad_sync_status": squad_status,
+        "squad_last_synced_at": squad_last.isoformat() if squad_last is not None else None,
+        "squad": {
+            "total": sum(squad_counts.values()),
+            "counts": squad_counts,
+        },
+        "compatibility_status": (compatibility or {}).get("state"),
+        "compatibility": compatibility,
         "season": season_of(game_date),
         "game_date": game_date,
         "game_date_source": clock.source,

@@ -28,6 +28,7 @@ internal static class Program
         var harness = new TestHarness();
         LocatorTests.Run(harness);
         VersionGateTests.Run(harness);
+        CompatibilityOverlayTests.Run(harness);
         UpstreamUpgradeTests.Run(harness);
         LayoutAndProbeTests.Run(harness);
         RoundTwoTests.Run(harness);

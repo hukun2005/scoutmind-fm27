@@ -28,12 +28,12 @@ from ..models import (
     ImportJob,
     PlayerInstance,
     PlayerSnapshot,
-    ReaderCompatibility,
     SaveIdentity,
     SaveIdentityConflict,
     Transfer,
     UnresolvedPlayerCandidate,
 )
+from ..services import build_compatibility
 from ..services.write_safety import WriteRejected
 from .deps import get_active_save, get_current_user
 from .routes_core import _import_failure, _raise_write_rejected, _require_write_fence
@@ -58,27 +58,29 @@ def _latest_identity(db: Session, save_id: int) -> SaveIdentity | None:
     )
 
 
-def _compatibility(db: Session, build_id: str | None) -> dict[str, Any]:
-    """按 Steam 构建号对照读取器兼容表。
+def _legacy_status(detail: dict[str, Any]) -> str:
+    """把细分状态映射为旧接口的三个值，保证已有调用方不被打断。"""
+    state = detail.get("state")
+    if state == build_compatibility.COMPATIBLE:
+        return "supported"
+    if state == build_compatibility.UNKNOWN and detail.get("build") is None and not detail.get("parse_error") == "format":
+        # 没有构建号：无法判断，不能误报“不支持”。
+        return "unknown"
+    return "unsupported"
 
-    ``fm.exe`` 的文件版本（如 ``6000.3.18.x``）是引擎版本，不是构建号，不能拿来比对插件版本。
-    没有构建号时只能回答 ``unknown``，不能回答 ``unsupported``：否则会把已验证的游戏误判为不支持。
+
+def _compatibility(db: Session, build_id: str | None) -> dict[str, Any]:
+    """按 Steam 构建号给出兼容性结论（细分状态由 ``build_compatibility`` 统一判定）。
+
+    ``fm.exe`` 的文件版本（如 ``6000.3.18.x``）是引擎版本，不是构建号。
+    未登记构建会得到 ``DETECTED``（等待自动验证），而不是笼统的“尚未登记”。
     """
-    if not build_id:
-        return {"status": "unknown", "message": "未能确认游戏构建号（Steam 清单不可读），以读取器实际报告的构建号为准"}
-    rows = list(db.scalars(select(ReaderCompatibility)))
-    if not rows:
-        return {"status": "unknown", "message": "本机没有兼容性记录"}
-    matched = [row for row in rows if (row.build_id or "") == build_id]
-    if not matched:
-        return {"status": "unsupported", "message": f"尚未登记构建 {build_id} 的兼容性，请等待兼容性更新"}
-    verified = [row for row in matched if row.status == "verified"]
-    if verified:
-        return {"status": "supported", "message": "", "plugin_version": verified[0].plugin_version}
+    detail = build_compatibility.describe(db, build_id)
     return {
-        "status": "unknown",
-        "message": f"构建 {build_id} 只有候选兼容记录，导入前请先确认读取器版本",
-        "plugin_version": matched[0].plugin_version,
+        "status": _legacy_status(detail),
+        "message": "" if detail["state"] == build_compatibility.COMPATIBLE else detail["message"],
+        "plugin_version": detail.get("plugin_version"),
+        "detail": detail,
     }
 
 
@@ -101,20 +103,24 @@ def data_hub_status(
         SaveIdentityConflict.fm_save_id == save.id,
         SaveIdentityConflict.status == "open",
     )
+    detail = compatibility["detail"]
+    compatibility_ready = detail["state"] == build_compatibility.COMPATIBLE or build_id is None
     recognized = identity_status == "verified" and open_conflicts == 0
     can_sync = (
         game_raw.running
-        and compatibility["status"] != "unsupported"
+        and compatibility_ready
         and open_conflicts == 0
     )
     if not game_raw.running and game_raw.detected:
         save_message = "请先启动 Football Manager 27"
-    elif compatibility["status"] == "unsupported":
-        save_message = compatibility["message"]
+    elif detail["state"] in build_compatibility.ACTIVE_STATES:
+        save_message = detail["message"]
+    elif not compatibility_ready:
+        save_message = detail["message"]
     elif open_conflicts:
         save_message = "存档身份存在冲突，请先在「存档身份」页确认后再写入"
     elif identity_status != "verified":
-        save_message = "存档身份待确认；可以同步，但系统会保留写入审计"
+        save_message = "已通过兼容性验证；首次同步时请选择当前存档以完成身份确认"
     else:
         save_message = ""
 
@@ -183,7 +189,9 @@ def data_hub_status(
         "game": {
             **game_raw.payload(),
             "compatibility": compatibility["status"],
+            "compatibility_state": detail["state"],
             "compatibility_message": compatibility.get("message", ""),
+            "compatibility_detail": detail,
         },
         "save": {
             "id": save.id,
@@ -204,6 +212,57 @@ def data_hub_status(
         },
         "repairs": repair_counts,
     }
+
+
+def _current_build(db: Session, save: FmSave) -> str | None:
+    """当前构建号：优先 Steam 清单，其次最近一次存档身份记录。"""
+    game = detect_game()
+    identity = _latest_identity(db, save.id)
+    return game.build_id or (identity.game_build if identity is not None else None)
+
+
+@router.get("/data-hub/compatibility/build", summary="当前构建的兼容性状态（细分状态）")
+def build_compatibility_status(
+    build_id: str | None = Query(default=None, max_length=64),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+    user=Depends(get_current_user),
+) -> dict[str, Any]:
+    """后端是兼容性状态的唯一来源；前端只展示这里的结论。"""
+    game = detect_game()
+    raw = build_id or _current_build(db, save)
+    detail = build_compatibility.describe(db, raw)
+    return {
+        **detail,
+        "game_running": game.running,
+        "game_detected": game.detected,
+        "detected_build": game.build_id,
+    }
+
+
+@router.post("/data-hub/compatibility/validate", status_code=202, summary="自动验证当前构建的兼容性")
+def start_build_validation(
+    build_id: str | None = Query(default=None, max_length=64),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+    user=Depends(get_current_user),
+) -> dict[str, Any]:
+    """启动本机读取器的真实验证；通过后由读取器写入覆盖清单，后端再登记。"""
+    raw = build_id or _current_build(db, save)
+    try:
+        return build_compatibility.start_validation(raw)
+    except build_compatibility.BuildCompatibilityError as exc:
+        raise HTTPException(status_code=422, detail={"code": "build_not_verifiable", "message": str(exc)}) from exc
+
+
+@router.get("/data-hub/compatibility/validate", summary="构建兼容性验证进度")
+def build_validation_status(
+    build_id: str | None = Query(default=None, max_length=64),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+    user=Depends(get_current_user),
+) -> dict[str, Any]:
+    return build_compatibility.validation_status(build_id or _current_build(db, save))
 
 
 @router.get("/data-hub/capabilities", summary="自动识别支持的来源与格式")
