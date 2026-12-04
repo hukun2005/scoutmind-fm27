@@ -25,6 +25,7 @@ import {
   CENTERS,
   centerOfRoute,
   tabOfRoute,
+  type CenterKey,
   type NavLink,
 } from './config/navigation'
 import {
@@ -72,6 +73,29 @@ function onCurrencyChange(code: CurrencyCode): void {
 const navOpen = ref(false)
 const collapsed = ref(readCollapsed())
 const advancedOpen = ref(false)
+
+/** 被手动收起的中心（默认全部展开，点击中心标题可收起）。 */
+const collapsedCenters = ref<Set<CenterKey>>(new Set())
+
+function isCenterOpen(key: CenterKey): boolean {
+  return !collapsedCenters.value.has(key)
+}
+
+/** 切换某个中心的展开状态；集合整体替换以触发响应式更新。 */
+function toggleCenter(key: CenterKey): void {
+  const next = new Set(collapsedCenters.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  collapsedCenters.value = next
+}
+
+/** 路由变化时确保当前中心处于展开状态，避免选中项被折叠隐藏。 */
+function ensureCenterOpen(key: CenterKey | undefined): void {
+  if (!key || !collapsedCenters.value.has(key)) return
+  const next = new Set(collapsedCenters.value)
+  next.delete(key)
+  collapsedCenters.value = next
+}
 
 /** 当前路由名。 */
 const routeName = computed(() => (typeof route.name === 'string' ? route.name : ''))
@@ -162,6 +186,7 @@ watch(
   () => {
     navOpen.value = false
     if (isAdvancedRoute.value) advancedOpen.value = true
+    ensureCenterOpen(activeCenter.value?.key)
   },
 )
 
@@ -170,6 +195,7 @@ onMounted(() => {
   void onboarding.maybeOpen()
   void hydrateCurrencyFromBackend()
   if (isAdvancedRoute.value) advancedOpen.value = true
+  ensureCenterOpen(activeCenter.value?.key)
   window.addEventListener('keydown', onKeydown)
 })
 
@@ -197,55 +223,74 @@ onBeforeUnmount(() => {
 
       <nav class="nav" aria-label="主导航">
         <div v-for="center in CENTERS" :key="center.key" class="nav-center">
-          <p class="nav-center__label" :title="center.hint">
+          <button
+            type="button"
+            class="nav-center__label"
+            :aria-expanded="isCenterOpen(center.key)"
+            :aria-controls="`nav-center-items-${center.key}`"
+            :title="`${center.hint}（点击${isCenterOpen(center.key) ? '收起' : '展开'}）`"
+            @click="toggleCenter(center.key)"
+          >
             <span class="nav-center__index">{{ center.index }}</span>
             <span class="nav-center__name">{{ center.label }}</span>
-          </p>
-          <router-link
-            v-for="link in center.links"
-            :key="link.key"
-            :to="link.to"
-            class="nav__item"
-            :class="{ 'nav__item--active': activeTab?.key === link.key }"
-            :aria-current="activeTab?.key === link.key ? 'page' : undefined"
-            :title="link.hint"
+            <AppIcon
+              class="nav-center__chevron"
+              :class="{ 'nav-center__chevron--closed': !isCenterOpen(center.key) }"
+              name="chevron-down"
+              :size="11"
+            />
+          </button>
+          <div
+            :id="`nav-center-items-${center.key}`"
+            v-show="isCenterOpen(center.key)"
+            class="nav-center__items"
           >
-            <span class="nav__icon"><AppIcon :name="link.icon" :size="16" /></span>
-            <span class="nav__label">{{ link.label }}</span>
-          </router-link>
-
-          <!-- 高级诊断挂在数据中心之下，默认折叠。 -->
-          <div v-if="center.key === 'data'" class="nav-advanced">
-            <button
-              type="button"
-              class="nav-advanced__toggle"
-              :class="{ 'nav-advanced__toggle--active': isAdvancedRoute }"
-              :aria-expanded="advancedOpen"
-              @click="advancedOpen = !advancedOpen"
+          <router-link
+              v-for="link in center.links"
+              :key="link.key"
+              :to="link.to"
+              class="nav__item"
+              :class="{ 'nav__item--active': activeTab?.key === link.key }"
+              :aria-current="activeTab?.key === link.key ? 'page' : undefined"
+              :title="link.hint"
             >
-              <span class="nav__icon"><AppIcon name="alert" :size="16" /></span>
-              <span class="nav__label">高级诊断</span>
-              <AppIcon
-                class="nav-advanced__chevron"
-                name="chevron-down"
-                :size="13"
-                :class="{ 'nav-advanced__chevron--open': advancedOpen }"
-              />
-            </button>
-            <template v-if="advancedOpen">
-              <router-link
-                v-for="link in ADVANCED_LINKS"
-                :key="link.key"
-                :to="link.to"
-                class="nav__item nav__item--sub"
-                :class="{ 'nav__item--active': routeName === link.key }"
-                :aria-current="routeName === link.key ? 'page' : undefined"
-                :title="link.hint"
+              <span class="nav__icon"><AppIcon :name="link.icon" :size="16" /></span>
+              <span class="nav__label">{{ link.label }}</span>
+            </router-link>
+
+            <!-- 高级诊断挂在数据中心之下，默认折叠。 -->
+            <div v-if="center.key === 'data'" class="nav-advanced">
+              <button
+                type="button"
+                class="nav-advanced__toggle"
+                :class="{ 'nav-advanced__toggle--active': isAdvancedRoute }"
+                :aria-expanded="advancedOpen"
+                @click="advancedOpen = !advancedOpen"
               >
-                <span class="nav__icon"><AppIcon :name="link.icon" :size="15" /></span>
-                <span class="nav__label">{{ link.label }}</span>
-              </router-link>
-            </template>
+                <span class="nav__icon"><AppIcon name="alert" :size="16" /></span>
+                <span class="nav__label">高级诊断</span>
+                <AppIcon
+                  class="nav-advanced__chevron"
+                  name="chevron-down"
+                  :size="13"
+                  :class="{ 'nav-advanced__chevron--open': advancedOpen }"
+                />
+              </button>
+              <template v-if="advancedOpen">
+                <router-link
+                  v-for="link in ADVANCED_LINKS"
+                  :key="link.key"
+                  :to="link.to"
+                  class="nav__item nav__item--sub"
+                  :class="{ 'nav__item--active': routeName === link.key }"
+                  :aria-current="routeName === link.key ? 'page' : undefined"
+                  :title="link.hint"
+                >
+                  <span class="nav__icon"><AppIcon :name="link.icon" :size="15" /></span>
+                  <span class="nav__label">{{ link.label }}</span>
+                </router-link>
+              </template>
+            </div>
           </div>
         </div>
       </nav>
@@ -511,8 +556,51 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: baseline;
   gap: 6px;
+  width: 100%;
   padding: 4px var(--sm-space-2) 1px;
+  border: 0;
+  border-radius: var(--sm-radius-xs);
+  background: none;
   color: var(--sm-nav-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color var(--sm-dur-1) var(--sm-ease-out),
+    background-color var(--sm-dur-1) var(--sm-ease-out);
+}
+
+.nav-center__label:hover {
+  background: var(--sm-nav-hover);
+  color: var(--sm-nav-text-strong);
+}
+
+.nav-center__label:focus-visible {
+  outline: 2px solid rgba(143, 180, 255, 0.9);
+  outline-offset: 1px;
+}
+
+.nav-center__chevron {
+  margin-left: auto;
+  color: currentColor;
+  opacity: 0.6;
+  transition:
+    transform var(--sm-dur-2) var(--sm-ease-out),
+    opacity var(--sm-dur-1) var(--sm-ease-out);
+}
+
+.nav-center__label:hover .nav-center__chevron {
+  opacity: 1;
+}
+
+.nav-center__chevron--closed {
+  transform: rotate(-90deg);
+}
+
+.nav-center__items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .nav-center__index {
@@ -738,6 +826,11 @@ onBeforeUnmount(() => {
 .shell--rail .nav-center__label {
   justify-content: center;
   padding: 6px 0 3px;
+}
+
+/* 图标轨下只显示序号，折叠箭头无意义。 */
+.shell--rail .nav-center__chevron {
+  display: none;
 }
 
 .shell--rail .nav-center__index {
@@ -1043,6 +1136,10 @@ onBeforeUnmount(() => {
   .nav-center__label {
     justify-content: center;
     padding: 6px 0 3px;
+  }
+
+  .nav-center__chevron {
+    display: none;
   }
 
   .nav__item,
