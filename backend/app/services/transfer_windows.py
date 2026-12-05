@@ -46,6 +46,23 @@ SOURCE_DEFAULT_REFERENCE = "default_reference"
 
 # 参考区间：只用于把真实交易归入大致窗口，不代表官方公告日期。
 # 结构为 (开始月, 开始日, 结束月, 结束日)，月份相对赛季起始年。
+#: FM27 国家数据库 ID → 窗口策略国家。仅登记真实存档中已由具名俱乐部核对的 ID；
+#: 其他国家保持 UNKNOWN，不按 ID 猜测。
+NATION_ID_TO_COUNTRY = {
+    139: "England",      # 埃弗顿足球俱乐部
+    143: "France",       # 巴黎圣日耳曼足球俱乐部
+    145: "Germany",      # 拜仁慕尼黑 / 多特蒙德
+    150: "Italy",        # 尤文图斯
+    158: "Netherlands",  # 阿贾克斯
+    162: "Portugal",     # 波尔图 / 本菲卡
+    170: "Spain",        # 皇家马德里 / 巴塞罗那
+}
+
+
+def country_for_nation_id(nation_id: int | None) -> str | None:
+    return NATION_ID_TO_COUNTRY.get(int(nation_id)) if nation_id is not None else None
+
+
 _REFERENCE_POLICIES: tuple[tuple[str, str, tuple[int, int, int, int], tuple[int, int, int, int]], ...] = (
     ("ENG", "England", (6, 14, 9, 1), (1, 1, 2, 2)),
     ("ESP", "Spain", (7, 1, 9, 1), (1, 2, 2, 2)),

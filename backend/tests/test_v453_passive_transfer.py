@@ -286,6 +286,7 @@ def _facts() -> SaveFacts:
         save_name="模拟存档",
         clubs={"10": "卖方俱乐部", "20": "买方俱乐部"},
         managed_club_uids=("20",),
+        managed_club_nation_id=None,
         player_names={"1001": "模拟球员"},
         observations=[_obs(evidence_key="sim-engine-evidence")],
         stats={"clubs": 2, "observations_total": 1},

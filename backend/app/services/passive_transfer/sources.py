@@ -70,6 +70,7 @@ class SaveFacts:
     save_name: str | None
     clubs: dict[str, str]
     managed_club_uids: tuple[str, ...]
+    managed_club_nation_id: int | None
     player_names: dict[str, str]
     observations: list[TransferObservation]
     stats: dict[str, Any]
@@ -81,6 +82,7 @@ class SaveFacts:
             "game_date": self.game_date.isoformat() if self.game_date else None,
             "clubs": len(self.clubs),
             "managed_club_uids": list(self.managed_club_uids),
+            "managed_club_nation_id": self.managed_club_nation_id,
             "players": len(self.player_names),
             "observations": len(self.observations),
             "stats": self.stats,
@@ -136,16 +138,22 @@ def read_save_facts(
             cutoff = date.fromordinal(max(1, game_date.toordinal() - recent_days))
 
         clubs: dict[str, str] = {}
+        club_nations: dict[str, int] = {}
         for club in save.clubs():
             uid = getattr(club, "uid", None)
             if uid is not None:
-                clubs[str(int(uid))] = getattr(club, "name", None) or ""
+                key = str(int(uid))
+                clubs[key] = getattr(club, "name", None) or ""
+                nation_id = getattr(club, "nation_id", None)
+                if nation_id is not None:
+                    club_nations[key] = int(nation_id)
 
         managed: list[str] = []
         for item in save.managed_clubs():
             uid = getattr(item, "club_uid", None)
             if uid is not None:
                 managed.append(str(int(uid)))
+        managed_nation_id = club_nations.get(managed[0]) if managed else None
 
         player_names: dict[str, str] = {}
         for player in save.players():
@@ -311,6 +319,7 @@ def read_save_facts(
             save_name=getattr(info, "save_name", None),
             clubs=clubs,
             managed_club_uids=tuple(sorted(set(managed))),
+            managed_club_nation_id=managed_nation_id,
             player_names=player_names,
             observations=observations,
             stats={

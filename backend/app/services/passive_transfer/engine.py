@@ -44,6 +44,7 @@ from ..save_discovery import SaveDiscoveryService
 from ..currency.monitor import get_currency_monitor
 from ..save_identity_binding import RuntimeSaveMatcher, RuntimeSessionIdentity
 from ..save_snapshot import SaveSnapshotService
+from ..transfer_windows import country_for_nation_id
 from . import identity as identity_probe
 from .event_capture import GlobalTransferEventCaptureEngine
 from .learning_bridge import bridge_verified_events
@@ -312,7 +313,12 @@ class BackgroundTransferIntelligenceEngine:
             )
             # 账本同步必须先落库，再做学习桥；否则本轮新增真实交易要等下一次 tick 才学习。
             learning = bridge_verified_events(self.db, fm_save_id=save.id, game_date=facts.game_date)
-            windows = self._refresh_transfer_windows(save.id, facts.game_date, notes)
+            windows = self._refresh_transfer_windows(
+                save.id,
+                facts.game_date,
+                notes,
+                country=country_for_nation_id(facts.managed_club_nation_id),
+            )
             if ledger is not None:
                 payload_extra = {"ledger": ledger, "currency": currency_apply, "windows": windows}
             else:
@@ -457,6 +463,8 @@ class BackgroundTransferIntelligenceEngine:
         fm_save_id: int,
         game_date: Any,
         notes: list[str],
+        *,
+        country: str | None = None,
     ) -> dict[str, Any]:
         """账本同步后自动建立最近已结束的夏窗/冬窗并记录每存档初始化状态。
 
@@ -472,6 +480,7 @@ class BackgroundTransferIntelligenceEngine:
                 self.db,
                 fm_save_id,
                 game_date,
+                country=country,
                 include_open=False,
                 trusted_game_date=True,
             )
