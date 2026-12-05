@@ -72,6 +72,8 @@ if (-not $SkipBackend) {
     Write-Host "==> 打包本地服务（PyInstaller）" -ForegroundColor Cyan
     if (-not (Test-Path $python)) { python -m venv $buildVenv }
     & $python -m pip install -r (Join-Path $repo "backend\requirements.txt") --quiet
+    # V6.0.1：被动转会账本读取依赖 fmsave；安装包必须内置，否则真实存档无法解析。
+    & $python -m pip install -r (Join-Path $repo "backend\requirements-fmsave.txt") --quiet
     & $python -m pip install "pyinstaller>=6.22,<7" --quiet
 
     $work = Join-Path $repo "backend-build\work"
@@ -86,6 +88,7 @@ if (-not $SkipBackend) {
         --add-data "$repo\backend\app\localization\data;app/localization/data" `
         --collect-submodules app `
         --collect-submodules uvicorn `
+        --collect-all fmsave `
         --collect-all webview `
         --collect-all clr_loader `
         --collect-all pythonnet `
