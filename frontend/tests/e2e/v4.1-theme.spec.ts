@@ -72,7 +72,7 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
 
-test('设计令牌为 UIUX 2.0：品牌蓝 #3478F6、深色导航 #14243A 与浅色画布', async ({ page }) => {
+test('设计令牌为 V6：品牌蓝 #3478F6、深海军蓝导航 #142D4B 与 #F2F6FC 画布', async ({ page }) => {
   await page.goto('/')
 
   const tokens = await page.evaluate(() => {
@@ -89,21 +89,21 @@ test('设计令牌为 UIUX 2.0：品牌蓝 #3478F6、深色导航 #14243A 与浅
   })
 
   expect(tokens.accent).toBe('#3478f6')
-  expect(tokens.bg).toBe('#f5f7fa')
-  expect(tokens.text).toBe('#182334')
-  expect(tokens.border).toBe('#e5eaf1')
+  expect(tokens.bg).toBe('#f2f6fc')
+  expect(tokens.text).toBe('#172b4d')
+  expect(tokens.border).toBe('#e4ebf4')
   expect(tokens.danger).toBe('#d94b4b')
-  expect(tokens.nav).toBe('#14243a')
+  expect(tokens.nav).toBe('#142d4b')
   expect(tokens.colorScheme).toContain('light')
 })
 
-test('应用外壳：深色主导航 + 白色顶栏 + 浅灰画布', async ({ page }) => {
+test('应用外壳：深色主导航 + 白色顶栏 + 浅蓝灰画布', async ({ page }) => {
   await page.goto('/')
 
   const body = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-  expect(body).toBe('rgb(245, 247, 250)')
+  expect(body).toBe('rgb(242, 246, 252)')
 
-  await expect(page.locator('.sidebar')).toHaveCSS('background-color', 'rgb(20, 36, 58)')
+  await expect(page.locator('.sidebar')).toHaveCSS('background-color', 'rgb(20, 45, 75)')
   await expect(page.locator('.topbar')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
 })
 

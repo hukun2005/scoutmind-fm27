@@ -297,6 +297,7 @@ onMounted(() => {
 <template>
   <div class="sm-page agent-page">
     <PageHeader
+      icon="agent"
       title="AI 球探助手"
       description="通过自然语言查询球员和球探情报。"
     >

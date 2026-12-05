@@ -343,6 +343,7 @@ onMounted(() => {
 <template>
   <div class="sm-page">
     <PageHeader
+      icon="development"
       title="球员发展"
       description="跟踪球员成长变化，发现培养机会和发展风险。"
     >

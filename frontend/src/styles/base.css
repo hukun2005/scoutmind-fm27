@@ -14,10 +14,8 @@ body,
 }
 
 body {
+  /* V6：统一使用 #F2F6FC 纯净画布，不使用大面积渐变与装饰性光晕。 */
   background-color: var(--sm-bg);
-  /* 浅色画布：极淡的品牌蓝晕染，避免大面积纯白显得刺眼；不使用紫色与大面积渐变。 */
-  background-image: radial-gradient(1100px 620px at 12% -12%, rgba(52, 120, 246, 0.045), transparent 62%);
-  background-attachment: fixed;
   color: var(--sm-text);
   font-family: var(--sm-font-sans);
   font-size: var(--sm-fs-md);
@@ -51,7 +49,7 @@ button {
 
 ::selection {
   background: rgba(52, 120, 246, 0.16);
-  color: #182334;
+  color: #172b4d;
 }
 
 :focus-visible {
@@ -93,8 +91,9 @@ button {
   display: flex;
   flex-direction: column;
   gap: var(--sm-space-4);
-  max-width: var(--sm-page-max);
-  padding: var(--sm-space-5);
+  max-width: none;
+  /* 页面留白由 AppShell 的 .content__inner 统一提供，避免双重内边距。 */
+  padding: 0;
   margin: 0 auto;
   animation: sm-page-in var(--sm-dur-3) var(--sm-ease-out) both;
 }
@@ -146,6 +145,17 @@ button {
 
 .sm-grid--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* V6：四列指标卡（参考效果图首页 / AI 转会总监），窄屏自动降为两列。 */
+.sm-grid--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1180px) {
+  .sm-grid--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .sm-grid--wide-left {
@@ -496,10 +506,9 @@ html[data-reduce-motion='1'] *::after {
   }
 }
 
-/* 移动端放宽页面内边距，避免 390px 下内容被挤压。 */
+/* 移动端由 AppShell 收紧内边距，页面自身保持无内边距。 */
 @media (max-width: 640px) {
   .sm-page {
-    padding: var(--sm-space-4) var(--sm-space-3) calc(var(--sm-space-5) + var(--sm-safe-bottom));
     gap: var(--sm-space-3);
   }
 

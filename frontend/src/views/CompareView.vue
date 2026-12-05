@@ -539,6 +539,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="sm-page">
     <PageHeader
+      icon="compare"
       title="球员对比"
       description="选择 2–4 名球员，快速了解他们的能力、潜力和价值差异。"
     >

@@ -254,34 +254,38 @@ async function open(page: Page): Promise<void> {
   await page.goto('/')
 }
 
-test('第一屏顺序：状态条 → 总监简报 → KPI', async ({ page }) => {
+test('第一屏顺序：球队 Hero → KPI → 总监建议 → 阵容短板', async ({ page }) => {
   await mock(page)
   await open(page)
 
-  const strip = page.locator('.stat-strip')
-  await expect(strip).toBeVisible()
-  await expect(strip).toContainText('当前存档')
-  await expect(strip).toContainText('最近同步')
-  await expect(strip).toContainText('数据完整度')
-  await expect(strip).toContainText('75%')
-  await expect(strip).toContainText('系统状态')
-  await expect(strip).toContainText('数据健康')
+  const hero = page.locator('.page-header')
+  await expect(hero).toBeVisible()
+  await expect(hero).toContainText('Northbridge United')
+  await expect(hero).toContainText('当前存档')
 
-  const brief = page.locator('.brief')
+  const kpis = page.locator('.sm-grid--4')
+  await expect(kpis).toBeVisible()
+  await expect(kpis).toContainText('一线队人数')
+  await expect(kpis).toContainText('平均年龄')
+  await expect(kpis).toContainText('阵容评分')
+  await expect(kpis).toContainText('球队身价')
+
+  const brief = page.locator('.advice-list')
   await expect(brief).toBeVisible()
-  const stripBox = await strip.boundingBox()
+
+  const heroBox = await hero.boundingBox()
+  const kpiBox = await kpis.boundingBox()
   const briefBox = await brief.boundingBox()
-  const kpiBox = await page.locator('.sm-grid--kpi').boundingBox()
-  expect(stripBox!.y).toBeLessThan(briefBox!.y)
-  expect(briefBox!.y).toBeLessThan(kpiBox!.y)
+  expect(heroBox!.y).toBeLessThan(kpiBox!.y)
+  expect(kpiBox!.y).toBeLessThan(briefBox!.y)
 })
 
 test('总监简报：五个问题都有可追溯结论与入口', async ({ page }) => {
   await mock(page)
   await open(page)
 
-  const brief = page.locator('.brief')
-  for (const label of ['最大问题', '引援机会', '合同风险', '关注球员', '下一步']) {
+  const brief = page.locator('.advice-list')
+  for (const label of ['最大问题', '引援机会', '合同风险', '值得关注球员', '下一步']) {
     await expect(brief).toContainText(label)
   }
   await expect(brief).toContainText('中锋 人手不足')

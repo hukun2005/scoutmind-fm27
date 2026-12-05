@@ -300,12 +300,12 @@ test('首页：四项关键指标、合同风险与真实转会资金流向', as
   await mockCommon(page)
   await open(page, '/')
 
-  for (const label of ['一线队人数', '平均年龄', '阵容综合评分', '球队身价']) {
+  for (const label of ['一线队人数', '平均年龄', '阵容评分', '球队身价']) {
     await expect(page.getByText(label, { exact: true })).toBeVisible()
   }
   // 合同风险来自合同分桶，显示真实到期日与风险等级文字。
-  await expect(page.getByText('合同风险提醒')).toBeVisible()
-  const riskList = page.locator('.risk-list')
+  await expect(page.getByText('合同风险提醒').first()).toBeVisible()
+  const riskList = page.locator('.risk-table')
   await expect(riskList.getByText('Ethan Cole')).toBeVisible()
   await expect(riskList.getByText('6 个月内')).toBeVisible()
   await expect(page.getByText('合同日期来自游戏字段')).toBeVisible()
