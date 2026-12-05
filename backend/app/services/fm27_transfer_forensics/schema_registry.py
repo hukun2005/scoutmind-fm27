@@ -64,6 +64,32 @@ PROFILES: dict[tuple[str, int], TransferSchemaProfile] = {
             "submitted_date": 75,
         },
     ),
+    ("27.1.1+2511875", 36): TransferSchemaProfile(
+        build="27.1.1+2511875",
+        section=TRANSFER_SECTION,
+        section_schema=36,
+        row_layout="fmsave.transfer_offers.row_end/v1",
+        verification="VERIFIED_BY_LOCAL_EVIDENCE",
+        evidence=(
+            "真实存档 hu kun-埃弗顿.fm（27.1.1+2511875，schema=36）："
+            "transfer_man 解压后 11,026,043 字节，声明 21,608 行，行边界错误 0；"
+            "前 10 行 ordinal 全部与声明序号一致，球员/买方/卖方/费用/日期字段可读。"
+            "与已登记的 27.1.0+2505117 / schema 36 使用同一 schema 与偏移。"
+        ),
+        verified_rows=21608,
+        verified_at="2026-12-05",
+        offsets={
+            "person_selector": 3,
+            "buyer_team": 7,
+            "registration_team": 11,
+            "fee": 15,
+            "ordinal": 21,
+            "status": 29,
+            "transfer_date": 60,
+            "seller_team": 69,
+            "submitted_date": 75,
+        },
+    ),
 }
 
 #: 已知但尚未取得真实样本的 schema：只允许“只读发现”，不得写入事实库。

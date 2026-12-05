@@ -46,6 +46,23 @@ SOURCE_DEFAULT_REFERENCE = "default_reference"
 
 # 参考区间：只用于把真实交易归入大致窗口，不代表官方公告日期。
 # 结构为 (开始月, 开始日, 结束月, 结束日)，月份相对赛季起始年。
+#: FM27 国家数据库 ID → 窗口策略国家。仅登记真实存档中已由具名俱乐部核对的 ID；
+#: 其他国家保持 UNKNOWN，不按 ID 猜测。
+NATION_ID_TO_COUNTRY = {
+    139: "England",      # 埃弗顿足球俱乐部
+    143: "France",       # 巴黎圣日耳曼足球俱乐部
+    145: "Germany",      # 拜仁慕尼黑 / 多特蒙德
+    150: "Italy",        # 尤文图斯
+    158: "Netherlands",  # 阿贾克斯
+    162: "Portugal",     # 波尔图 / 本菲卡
+    170: "Spain",        # 皇家马德里 / 巴塞罗那
+}
+
+
+def country_for_nation_id(nation_id: int | None) -> str | None:
+    return NATION_ID_TO_COUNTRY.get(int(nation_id)) if nation_id is not None else None
+
+
 _REFERENCE_POLICIES: tuple[tuple[str, str, tuple[int, int, int, int], tuple[int, int, int, int]], ...] = (
     ("ENG", "England", (6, 14, 9, 1), (1, 1, 2, 2)),
     ("ESP", "Spain", (7, 1, 9, 1), (1, 2, 2, 2)),
@@ -144,10 +161,13 @@ def _window_dates(
         return None, None
     start_year, _end_year = bounds
     (start_month, start_day, end_month, end_day), _known = _policy_dates(policy_key, window_type)
+    # 冬窗发生在赛季第二年 1-2 月，必须与 ``season_for_date()`` 的赛季口径一致；
+    # 否则 2026/27 赛季冬窗会被标成 2027/28（2027-01 的 season_for_date 是 2026/27）。
+    year = start_year + 1 if window_type == WINDOW_WINTER else start_year
     try:
         return (
-            date(start_year, start_month, start_day),
-            date(start_year, end_month, end_day),
+            date(year, start_month, start_day),
+            date(year, end_month, end_day),
         )
     except ValueError:  # 策略数据错误时宁可返回未知，也不编造
         return None, None
@@ -198,8 +218,25 @@ def derive_recent_windows(
         ]
 
     policy_key = _policy_key(country, league)
-    _dates, known = _policy_dates(policy_key, WINDOW_SUMMER)
-    source = SOURCE_REFERENCE_POLICY if known else SOURCE_DEFAULT_REFERENCE
+    # 未匹配到国家/联赛策略时，默认区间只是“全球参考”，不能冒充该存档的真实窗口。
+    # 任务书要求不完整范围明确 UNKNOWN；因此这里不填入任何猜测日期。
+    if policy_key == "default":
+        return [
+            WindowSpec(
+                "UNKNOWN",
+                window_type,
+                None,
+                None,
+                SOURCE_DEFAULT_REFERENCE,
+                WINDOW_DATE_UNKNOWN,
+                policy_key,
+                country,
+                league,
+            )
+            for window_type in (WINDOW_SUMMER, WINDOW_WINTER)
+        ]
+
+    source = SOURCE_REFERENCE_POLICY
 
     specs: list[WindowSpec] = []
     for window_type in (WINDOW_SUMMER, WINDOW_WINTER):
@@ -286,10 +323,24 @@ def ensure_windows(
     country: str | None = None,
     league: str | None = None,
     include_open: bool = True,
+    trusted_game_date: bool | None = None,
 ) -> list[TransferWindow]:
-    """按可信游戏日期创建/更新最近两个窗口，返回它们。"""
+    """按可信游戏日期创建/更新最近两个窗口，返回它们。
+
+    ``trusted_game_date`` 用于调用方已经持有**独立可信来源**的场景（例如只读存档
+    ``fmsave`` 直接读到的游戏日期）。``None`` 时沿用 ``game_clock`` 的可信判定；
+    只有显式 ``True`` 才允许把调用方日期写入窗口，避免未验证日期污染。
+    """
     clock = game_clock.resolve(session, save_id)
-    effective_date = game_date if clock.is_verified else None
+    if trusted_game_date is True:
+        effective_date = game_date
+        trust_label = game_clock.GameDateTrust.SAVE_VERIFIED_GAME_DATE.value
+    elif trusted_game_date is False:
+        effective_date = None
+        trust_label = game_clock.GameDateTrust.UNKNOWN.value
+    else:
+        effective_date = game_date if clock.is_verified else None
+        trust_label = clock.trust.value
     if effective_date is not None and (country is None and league is None):
         country, league = resolve_club_scope(session, save_id)
     windows: list[TransferWindow] = []
@@ -304,6 +355,21 @@ def ensure_windows(
                 TransferWindow.window_type == spec.window_type,
             )
         )
+        if window is None and spec.start_date is not None:
+            # 兼容旧数据：历史版本把冬窗赛季标签记到了赛季起始年。重跑时按同一日期
+            # 区间修正标签，而不是再建一条重复窗口。
+            window = session.scalar(
+                select(TransferWindow).where(
+                    TransferWindow.fm_save_id == save_id,
+                    TransferWindow.window_type == spec.window_type,
+                    TransferWindow.start_date == spec.start_date,
+                    TransferWindow.end_date == spec.end_date,
+                    TransferWindow.season_id != spec.season_id,
+                )
+            )
+            if window is not None:
+                # 上面的查询已证明目标 (season_id, window_type) 没有被占用。
+                window.season_id = spec.season_id
         if window is None:
             window = TransferWindow(
                 fm_save_id=save_id,
@@ -321,11 +387,11 @@ def ensure_windows(
         window.source = spec.source
         window.anchor_game_date = effective_date
         window.evidence_json = (
-            f'{{"game_date": "{effective_date.isoformat()}", "trust": "{clock.trust.value}", '
+            f'{{"game_date": "{effective_date.isoformat()}", "trust": "{trust_label}", '
             f'"window_status": "{spec.status}", "policy": "{spec.policy_key}", '
             f'"country": "{country or ""}", "league": "{league or ""}"}}'
             if effective_date
-            else f'{{"game_date": null, "trust": "{clock.trust.value}", '
+            else f'{{"game_date": null, "trust": "{trust_label}", '
             f'"window_status": "{spec.status}", "reason": "no verified game date"}}'
         )
         windows.append(window)
