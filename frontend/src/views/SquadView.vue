@@ -583,6 +583,7 @@ onMounted(async () => {
 <template>
   <div class="sm-page">
     <PageHeader
+      icon="squad"
       title="阵容分析"
       description="评估球队阵容实力、位置配置和阵容短板。"
     >

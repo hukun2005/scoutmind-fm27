@@ -960,6 +960,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
 <template>
   <div class="sm-page">
     <PageHeader
+      icon="transfers"
       title="转会情报"
       description="查看历史交易、转会费用和市场变化。"
     >

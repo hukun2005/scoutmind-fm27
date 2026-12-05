@@ -88,8 +88,9 @@ test('球员中心在筛选无结果时提供清除条件，而不是提示没�
 
 test('首页没有数据时给出明确入口', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: /欢迎回来/ })).toBeVisible()
+  await expect(page.locator('.page-header')).toBeVisible()
   await expect(page.getByText('还没有球队数据')).toBeVisible()
+  await expect(page.getByRole('button', { name: '同步游戏数据' }).first()).toBeVisible()
 })
 
 test('系统设置默认只显示常用信息，内部配置折叠', async ({ page }) => {

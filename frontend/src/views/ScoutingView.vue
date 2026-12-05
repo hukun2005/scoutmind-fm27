@@ -252,6 +252,7 @@ void loadClubs()
 <template>
   <div class="sm-page">
     <PageHeader
+      icon="scouting"
       title="角色球探"
       description="按战术角色筛选和比较球员，辅助引援与用人决策。"
     >

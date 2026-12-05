@@ -471,6 +471,7 @@ onMounted(() => {
 <template>
   <div class="sm-page">
     <PageHeader
+      icon="scouting"
       title="引援机会"
       description="寻找符合球队阵容、预算和发展计划的引援目标。"
     />

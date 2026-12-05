@@ -374,7 +374,7 @@ onMounted(() => {
 
 <template>
   <div class="sm-page">
-    <PageHeader title="系统设置" description="查看版本与游戏连接，调整金额显示和界面外观。">
+    <PageHeader icon="settings" title="系统设置" description="查看版本与游戏连接，调整金额显示和界面外观。">
       <template #actions>
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
       </template>

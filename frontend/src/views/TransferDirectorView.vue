@@ -77,14 +77,15 @@ import type {
 } from '../api/transferLearning'
 import { listTransfers } from '../api/transfers'
 import InsightPanel from '../components/InsightPanel.vue'
-import StatStrip from '../components/StatStrip.vue'
+import KpiCard from '../components/KpiCard.vue'
+import PageHeader from '../components/PageHeader.vue'
 import AppTag from '../components/AppTag.vue'
 import EmptyState from '../components/EmptyState.vue'
 import TrustBadge from '../components/TrustBadge.vue'
 import { contractTag, riskTag } from '../utils/tags'
 import type { PlayerSummary } from '../types/players'
 import type { TransferListResponse } from '../types/transfers'
-import type { InsightItem, StatItem } from '../types/ui'
+import type { InsightItem } from '../types/ui'
 import { formatDate, formatDateTime, formatInt, formatMoney, formatPercent } from '../utils/format'
 
 const route = useRoute()
@@ -320,23 +321,6 @@ const clauses = computed<TransferClause[]>(() => analysis.value?.clauses ?? [])
 const contractCoverage = computed(() => {
   if (!overview.value || !overview.value.player_count) return '—'
   return formatPercent(overview.value.players_with_contract / overview.value.player_count)
-})
-
-/** 工作台关键指标：全部来自 overview 与机会雷达摘要，缺失显示 —。 */
-const workbenchStats = computed<StatItem[]>(() => {
-  const data = overview.value
-  if (!data) return []
-  const counts = oppSummary.value?.counts
-  return [
-    { label: '存档球员', value: String(data.player_count) },
-    { label: '合同覆盖', value: contractCoverage.value },
-    { label: '转会记录', value: String(data.transfer_count) },
-    { label: '谈判', value: String(data.negotiations_total) },
-    {
-      label: '已挂牌机会',
-      value: counts ? String(counts.listed) : '—',
-    },
-  ]
 })
 
 /** 工作台结论：只复述后端 overview 与当前选择状态。 */
@@ -1058,34 +1042,30 @@ function directionLabel(direction: string): string {
 
 <template>
   <div class="director" v-loading="loading">
-    <header class="page-head">
-      <div>
-        <p class="eyebrow">AI 转会总监</p>
-        <h1>AI 转会总监</h1>
-        <p class="subtitle">获取 AI 转会建议，评估引援与出售方案。</p>
-      </div>
-      <div class="head-stats" v-if="overview">
-        <div class="stat">
-          <span>存档球员</span>
-          <strong>{{ overview.player_count }}</strong>
-        </div>
-        <div class="stat">
-          <span>合同覆盖</span>
-          <strong>{{ contractCoverage }}</strong>
-        </div>
-        <div class="stat">
-          <span>转会记录</span>
-          <strong>{{ overview.transfer_count }}</strong>
-        </div>
-        <div class="stat">
-          <span>谈判</span>
-          <strong>{{ overview.negotiations_total }}</strong>
-        </div>
-      </div>
-    </header>
+    <PageHeader
+      icon="sparkle"
+      title="AI 转会总监"
+      description="基于真实数据与 AI 分析，为你的球队提供专业的转会决策建议。"
+    >
+      <template #actions>
+        <el-button :loading="loading" @click="loadOverview(); loadRadar()">刷新数据</el-button>
+        <el-button type="primary" @click="section = 'workbench'">打开报价工作台</el-button>
+      </template>
+      <template #tabs>
+        <button
+          v-for="item in sections"
+          :key="item.name"
+          type="button"
+          :class="{ 'is-active': section === item.name }"
+          @click="section = item.name"
+        >
+          {{ item.label }}
+        </button>
+      </template>
+    </PageHeader>
 
     <el-alert
-      v-if="overview"
+      v-if="overview && overview.message"
       :title="overview.message"
       type="info"
       :closable="false"
@@ -1100,24 +1080,40 @@ function directionLabel(direction: string): string {
       show-icon
     />
 
-    <InsightPanel title="当前任务与结论" :tone="analysis ? 'info' : 'neutral'" badge="数据事实" :items="workbenchItems">
-      <template #actions>
-        <div class="section-nav" aria-label="工作区分区">
-          <button
-            v-for="item in sections"
-            :key="item.name"
-            type="button"
-            class="section-nav__item"
-            :class="{ 'section-nav__item--active': section === item.name }"
-            @click="section = item.name"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-      </template>
-    </InsightPanel>
+    <InsightPanel title="当前任务与结论" :tone="analysis ? 'info' : 'neutral'" badge="数据事实" :items="workbenchItems" />
 
-    <StatStrip :items="workbenchStats" dense />
+    <div class="sm-grid sm-grid--4">
+      <KpiCard
+        label="存档球员"
+        icon="players"
+        icon-tone="blue"
+        :value="overview ? formatInt(overview.player_count) : EMPTY_VALUE"
+        hint="当前存档内球员总数"
+        :loading="!overview && loading"
+      />
+      <KpiCard
+        label="合同覆盖"
+        icon="data"
+        icon-tone="green"
+        :value="contractCoverage"
+        hint="合同字段的真实覆盖率"
+      />
+      <KpiCard
+        label="转会记录"
+        icon="transfers"
+        icon-tone="orange"
+        :value="overview ? formatInt(overview.transfer_count) : EMPTY_VALUE"
+        hint="已入库的转会记录"
+      />
+      <KpiCard
+        label="谈判"
+        icon="agent"
+        icon-tone="violet"
+        :value="overview ? formatInt(overview.negotiations_total) : EMPTY_VALUE"
+        hint="报价与谈判记录"
+        tone="accent"
+      />
+    </div>
 
     <section class="command" aria-label="决策工作台">
       <div class="command__col">

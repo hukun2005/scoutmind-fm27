@@ -1029,6 +1029,7 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
 <template>
   <div class="sm-page">
     <PageHeader
+      icon="data"
       title="游戏数据"
       description="导入、同步和管理 FM27 存档数据。"
     >

@@ -94,13 +94,14 @@ test('引援机会：标题只出现一次，说明不再重复', async ({ page 
   await expect(page.locator('.opps__hint')).toHaveCount(1)
 })
 
-test('首页：存档与同步时间只在状态条出现一次', async ({ page }) => {
+test('首页：存档只在页头出现，同步时间只在顶栏出现', async ({ page }) => {
   await mock(page)
   await page.goto('/')
 
-  const welcome = page.locator('.welcome__chips')
-  await expect(welcome).not.toContainText('最近导入')
-  await expect(welcome).not.toContainText('当前存档')
-  await expect(page.locator('.stat-strip')).toContainText('当前存档')
-  await expect(page.locator('.stat-strip')).toContainText('最近同步')
+  // 存档只在右侧存档卡出现一次，页头不再重复。
+  await expect(page.locator('.season-card')).toHaveCount(1)
+  await expect(page.locator('.season-card')).toContainText('当前存档')
+  await expect(page.locator('.page-header')).not.toContainText('最近同步')
+  // 同步状态由顶栏统一承担，避免页面内重复展示。
+  await expect(page.locator('.topbar .sync-chip')).toContainText(/数据已同步|演示数据|尚未同步/)
 })

@@ -1,13 +1,14 @@
 /*
- * ScoutMind Design Tokens — Elite Football Intelligence (V5.0 / UIUX 2.0)
+ * ScoutMind Design Tokens — V6.0 全应用统一视觉
  *
- * 视觉主题：专业足球情报平台（桌面级分析软件），浅色内容区 + 深色主导航。
+ * 视觉主题：浅色高级足球管理平台（参考 V6 两张效果图）。
+ * 结构：深海军蓝固定侧栏 + 白色顶部工具栏 + #F2F6FC 工作区 + 白色卡片。
  * 两层命名：
  *   1. 语义层（--sm-bg-primary / --sm-accent-blue / --sm-nav-bg ...）——新组件优先使用；
  *   2. 兼容层（--sm-bg / --sm-surface / --sm-accent / ...）——既有页面与 Element Plus 覆盖使用，
  *      值映射到语义层，保证「一处换肤、全站生效」。
- * UIUX 2.0 规范：主导航 #14243A、品牌蓝 #3478F6、低饱和语义色、中性灰阶，
- * 禁止紫色 / 荧光色 / 大面积渐变 / 玻璃拟态滥用。
+ * V6 规范：导航 #142D4B、选中 #1D58A8、品牌蓝 #3478F6、画布 #F2F6FC、
+ * 文本 #172B4D / #687D99、边框 #E4EBF4；禁止紫色 / 荧光色 / 大面积渐变。
  */
 
 :root {
@@ -23,23 +24,24 @@
   --sm-space-9: 64px;
 
   /* ---------- 语义色彩：背景 ---------- */
-  --sm-bg-primary: #f5f7fa; /* 应用主背景 */
+  --sm-bg-primary: #f2f6fc; /* 应用主背景（V6 冷调浅蓝灰） */
   --sm-bg-secondary: #ffffff; /* 主内容背景 */
   --sm-bg-elevated: #ffffff; /* 浮层 / 卡片 */
-  --sm-surface-glass: rgba(255, 255, 255, 0.86);
-  --sm-surface-glass-strong: rgba(255, 255, 255, 0.96);
+  --sm-surface-glass: rgba(255, 255, 255, 0.9);
+  --sm-surface-glass-strong: rgba(255, 255, 255, 0.98);
 
   /* ---------- 语义色彩：强调 ---------- */
   --sm-accent-cyan: #3478f6; /* 兼容名：统一为品牌蓝 */
   --sm-accent-blue: #3478f6;
   --sm-accent-blue-soft: #6b9bfa;
+  --sm-accent-blue-deep: #1d58a8;
   --sm-accent-violet: #3478f6; /* 兼容名：取消紫色系列 */
   --sm-accent-green: #16a36a;
 
   /* ---------- 语义色彩：文本 ---------- */
-  --sm-text-primary: #182334;
-  --sm-text-secondary: #6b7788;
-  --sm-text-tertiary: #98a3b3;
+  --sm-text-primary: #172b4d;
+  --sm-text-secondary: #687d99;
+  --sm-text-tertiary: #94a6bd;
 
   /* ---------- 语义色彩：状态 ---------- */
   --sm-status-success: #16a36a;
@@ -47,26 +49,26 @@
   --sm-status-danger: #d94b4b;
 
   /* ---------- 语义色彩：描边 ---------- */
-  --sm-border-subtle: #e5eaf1;
-  --sm-border-strong-2: #cdd7e3;
-  --sm-border-glow: rgba(52, 120, 246, 0.38);
+  --sm-border-subtle: #e4ebf4;
+  --sm-border-strong-2: #d3deeb;
+  --sm-border-glow: rgba(52, 120, 246, 0.4);
 
-  /* ---------- 主导航（深色） ---------- */
-  --sm-nav-bg: #14243a; /* 主导航底色 */
-  --sm-nav-bg-2: #1b2f49; /* 导航内浮起块 */
-  --sm-nav-text: #a9b6c9; /* 导航默认文字 */
+  /* ---------- 主导航（深海军蓝） ---------- */
+  --sm-nav-bg: #142d4b; /* 主导航底色 */
+  --sm-nav-bg-2: #1b3a60; /* 导航内浮起块 */
+  --sm-nav-text: #b9c8da; /* 导航默认文字 */
   --sm-nav-text-strong: #ffffff; /* 导航强调文字 */
-  --sm-nav-muted: #6d7f96; /* 导航分组标题 */
-  --sm-nav-hover: rgba(255, 255, 255, 0.07);
-  --sm-nav-active: rgba(52, 120, 246, 0.18);
-  --sm-nav-border: rgba(255, 255, 255, 0.08);
+  --sm-nav-muted: #7f93aa; /* 导航分组标题 */
+  --sm-nav-hover: rgba(255, 255, 255, 0.08);
+  --sm-nav-active: #1d58a8; /* 选中项实心蓝 */
+  --sm-nav-border: rgba(255, 255, 255, 0.09);
 
   /* ---------- 兼容层：表面 ---------- */
   --sm-bg: var(--sm-bg-primary);
   --sm-surface: #ffffff;
-  --sm-surface-2: #f8fafc;
-  --sm-surface-3: #eef2f7;
-  --sm-surface-hover: #f2f7ff;
+  --sm-surface-2: #f7fafe;
+  --sm-surface-3: #eef3fa;
+  --sm-surface-hover: #f1f6ff;
   --sm-sidebar: var(--sm-nav-bg);
   --sm-sidebar-2: var(--sm-nav-bg-2);
   --sm-sidebar-3: rgba(255, 255, 255, 0.12);
@@ -75,7 +77,7 @@
 
   /* ---------- 兼容层：线条 ---------- */
   --sm-border: var(--sm-border-subtle);
-  --sm-border-strong: #d7e0ea;
+  --sm-border-strong: #d6e0ec;
 
   /* ---------- 兼容层：文本 ---------- */
   --sm-text: var(--sm-text-primary);
@@ -94,15 +96,15 @@
   --sm-warn-weak: rgba(233, 162, 59, 0.12);
   --sm-danger: var(--sm-status-danger);
   --sm-danger-weak: rgba(217, 75, 75, 0.1);
-  --sm-neutral: #98a3b3;
-  --sm-neutral-weak: #f1f5f9;
+  --sm-neutral: #94a6bd;
+  --sm-neutral-weak: #f0f5fb;
 
   /* ---------- 渐变与阴影（浅色下保持克制） ---------- */
   --sm-gradient-accent: linear-gradient(135deg, #3478f6 0%, #6b9bfa 100%);
   --sm-gradient-accent-soft: linear-gradient(135deg, rgba(52, 120, 246, 0.1) 0%, rgba(52, 120, 246, 0.03) 100%);
-  --sm-gradient-hero: linear-gradient(112deg, #14243a 0%, #1b3050 52%, #1f3f6d 100%);
+  --sm-gradient-hero: linear-gradient(112deg, #142d4b 0%, #1b3a60 52%, #1d58a8 100%);
   --sm-gradient-surface: #ffffff;
-  --sm-gradient-text: #182334;
+  --sm-gradient-text: #172b4d;
   --sm-glow-cyan: 0 0 0 1px rgba(52, 120, 246, 0.16), 0 8px 22px -14px rgba(52, 120, 246, 0.26);
   --sm-glow-blue: 0 0 0 1px rgba(52, 120, 246, 0.18), 0 12px 28px -18px rgba(52, 120, 246, 0.3);
   --sm-glow-violet: var(--sm-glow-blue); /* 兼容名：不再使用紫色 */
@@ -140,9 +142,9 @@
   --sm-radius-pill: 999px;
 
   /* ---------- 阴影与模糊 ---------- */
-  --sm-shadow-1: 0 1px 2px rgba(24, 35, 52, 0.04);
-  --sm-shadow-2: 0 6px 20px -14px rgba(24, 35, 52, 0.18);
-  --sm-shadow-float: 0 22px 44px -26px rgba(24, 35, 52, 0.28);
+  --sm-shadow-1: 0 1px 2px rgba(23, 43, 77, 0.04);
+  --sm-shadow-2: 0 8px 24px -16px rgba(23, 43, 77, 0.2);
+  --sm-shadow-float: 0 24px 48px -28px rgba(23, 43, 77, 0.3);
   --sm-blur-glass: 14px;
 
   /* ---------- 动效 ---------- */
@@ -199,38 +201,38 @@
   --el-color-danger-dark-2: #b53c3c;
   --el-color-error: #d94b4b;
   --el-color-error-light-9: #fbecec;
-  --el-color-info: #6b7788;
-  --el-color-info-light-9: #f1f5f9;
+  --el-color-info: #687d99;
+  --el-color-info-light-9: #f0f5fb;
   --el-bg-color: #ffffff;
-  --el-bg-color-page: #f5f7fa;
+  --el-bg-color-page: #f2f6fc;
   --el-bg-color-overlay: #ffffff;
-  --el-fill-color: #f8fafc;
-  --el-fill-color-light: #f8fafc;
-  --el-fill-color-lighter: #fafcfe;
-  --el-fill-color-dark: #eef2f7;
-  --el-fill-color-darker: #e5eaf1;
+  --el-fill-color: #f7fafe;
+  --el-fill-color-light: #f7fafe;
+  --el-fill-color-lighter: #fafcff;
+  --el-fill-color-dark: #eef3fa;
+  --el-fill-color-darker: #e4ebf4;
   --el-fill-color-blank: #ffffff;
-  --el-border-color: #e5eaf1;
-  --el-border-color-light: #edf1f6;
-  --el-border-color-lighter: #f3f6fa;
-  --el-border-color-extra-light: #f8fafc;
-  --el-border-color-dark: #d7e0ea;
-  --el-border-color-darker: #cdd7e3;
-  --el-text-color-primary: #182334;
-  --el-text-color-regular: #4a5666;
-  --el-text-color-secondary: #6b7788;
-  --el-text-color-placeholder: #98a3b3;
-  --el-text-color-disabled: #aab4c2;
-  --el-mask-color: rgba(20, 36, 58, 0.34);
+  --el-border-color: #e4ebf4;
+  --el-border-color-light: #edf2f9;
+  --el-border-color-lighter: #f3f7fc;
+  --el-border-color-extra-light: #f8fafd;
+  --el-border-color-dark: #d6e0ec;
+  --el-border-color-darker: #cdd9e8;
+  --el-text-color-primary: #172b4d;
+  --el-text-color-regular: #4a5d75;
+  --el-text-color-secondary: #687d99;
+  --el-text-color-placeholder: #94a6bd;
+  --el-text-color-disabled: #aab8c9;
+  --el-mask-color: rgba(20, 45, 75, 0.34);
   --el-box-shadow-light: var(--sm-shadow-1);
   --el-box-shadow: var(--sm-shadow-2);
   --el-box-shadow-dark: var(--sm-shadow-float);
   --el-border-radius-base: 8px;
   --el-border-radius-small: 6px;
   --el-font-family: var(--sm-font-sans);
-  --el-disabled-bg-color: #f5f7fa;
-  --el-disabled-text-color: #aab4c2;
-  --el-disabled-border-color: #e5eaf1;
+  --el-disabled-bg-color: #f2f6fc;
+  --el-disabled-text-color: #aab8c9;
+  --el-disabled-border-color: #e4ebf4;
 }
 
 /* 系统要求减少动态效果时，把全局过渡压到最短（组件内的降级见 base.css）。 */
