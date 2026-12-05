@@ -420,7 +420,10 @@ test('游戏数据：同步状态结论优先，高级数据工具默认折叠',
   await page.goto('/data')
 
   await expect(page.getByRole('heading', { name: '同步状态' })).toBeVisible()
-  await expect(page.locator('.stat-strip').first()).toBeVisible()
+  await expect(page.locator('.kpi').first()).toBeVisible()
+  for (const label of ['游戏连接', '已导入球员', '数据问题', '最近同步']) {
+    await expect(page.locator('.kpi').getByText(label, { exact: true })).toBeVisible()
+  }
   await expect(page.getByText('FM27 正在运行（版本 27.1）')).toBeVisible()
   await expect(page.getByRole('heading', { name: '文件导入' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '数据状态' })).toBeVisible()

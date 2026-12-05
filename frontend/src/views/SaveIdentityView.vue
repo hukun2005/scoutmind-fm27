@@ -16,14 +16,14 @@ import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
-import StatStrip from '../components/StatStrip.vue'
+import KpiCard from '../components/KpiCard.vue'
 import BackgroundSyncPanel from '../components/BackgroundSyncPanel.vue'
 import AppTag from '../components/AppTag.vue'
 import { useSessionStore } from '../stores/session'
 import type { Save } from '../types/bootstrap'
 import type { ImportJob } from '../types/imports'
 import type { TableColumn } from '../types/table'
-import type { InsightItem, StatItem } from '../types/ui'
+import type { InsightItem } from '../types/ui'
 import type {
   SaveIdentityAuditEvent,
   SaveEvidenceLevel,
@@ -292,18 +292,10 @@ const statusItems = computed<InsightItem[]>(() => {
 })
 
 /** 存档关键指标。 */
-const statusStats = computed<StatItem[]>(() => {
-  const active = session.activeSave
-  return [
-    { label: '存档数量', value: formatInt(session.saves.length) },
-    { label: '当前存档', value: active?.name ?? EMPTY },
-    {
-      label: '球员 / 快照',
-      value: active ? `${formatInt(active.player_count)} / ${formatInt(active.snapshot_count)}` : EMPTY,
-    },
-    { label: '最近读取', value: formatDateTime(active?.last_import_at ?? null) },
-    { label: '身份记录', value: formatInt(total.value) },
-  ]
+/** 采集闸门文案：只复述真实存档状态；未知时显示 —。 */
+const gateText = computed(() => {
+  if (!overview.value) return EMPTY
+  return overview.value.save_connection.can_auto_write ? '允许' : '禁止'
 })
 
 /** 存档状态面板的整体状态色。 */
@@ -440,6 +432,7 @@ watch(
 <template>
   <div class="save-identity">
     <PageHeader
+      icon="data"
       title="存档管理"
       description="查看当前存档的识别状态、最近同步与采集闸门；只有 verified 身份 + 心跳有效的会话才允许采集写入，本页不会提升任何状态。"
     >
@@ -460,7 +453,40 @@ watch(
       footnote="切换存档只改变当前页面使用的数据源，不写入游戏、不修改旧存档；身份状态由服务端判定，本页不会提升任何状态。"
     />
 
-    <StatStrip :items="statusStats" />
+    <div class="sm-grid sm-grid--4">
+      <KpiCard
+        label="存档数量"
+        :value="formatInt(session.saves.length)"
+        unit="个"
+        hint="本机已导入的存档"
+        icon="data"
+        icon-tone="blue"
+      />
+      <KpiCard
+        label="当前存档"
+        :value="displayText(session.activeSave?.name)"
+        :hint="session.activeSave ? `${formatInt(session.activeSave.player_count)} 名球员 · ${formatInt(session.activeSave.snapshot_count)} 个快照` : '尚未选择存档'"
+        icon="overview"
+        icon-tone="green"
+      />
+      <KpiCard
+        label="身份记录"
+        :value="formatInt(total)"
+        unit="条"
+        hint="服务端登记的身份与证据"
+        icon="players"
+        icon-tone="violet"
+      />
+      <KpiCard
+        label="采集闸门"
+        :value="gateText"
+        hint="verified 身份 + 有效心跳才允许写入"
+        icon="alert"
+        icon-tone="orange"
+        :tone="overview && !overview.save_connection.can_auto_write ? 'warn' : 'default'"
+        :loading="overviewLoading && !overview"
+      />
+    </div>
 
     <BackgroundSyncPanel />
 

@@ -30,9 +30,9 @@ import DataTable from '../components/DataTable.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
+import KpiCard from '../components/KpiCard.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
-import StatStrip from '../components/StatStrip.vue'
 import AppTag from '../components/AppTag.vue'
 import type { CompatibilityItem, CompatibilityResponse, OverviewResponse } from '../types/analytics'
 import type { ImportJob, ScanImportResponse } from '../types/imports'
@@ -53,7 +53,7 @@ import type {
 } from '../types/datahub'
 import type { SaveSummary } from '../types/bootstrap'
 import type { TableColumn } from '../types/table'
-import type { InsightItem, StatItem } from '../types/ui'
+import type { InsightItem } from '../types/ui'
 import { useSessionStore } from '../stores/session'
 import {
   EMPTY,
@@ -526,31 +526,19 @@ const syncItems = computed<InsightItem[]>(() => {
   return items
 })
 
-/** 同步状态关键指标：缺失一律显示 —。 */
-const syncStats = computed<StatItem[]>(() => {
-  const status = hub.value
-  const view = health.value
-  if (!status && !view) return []
-  return [
-    {
-      label: '已导入球员',
-      value: status ? formatInt(status.records.players) : view ? formatInt(view.players.count) : EMPTY,
-    },
-    {
-      label: '俱乐部',
-      value: status ? formatInt(status.records.clubs) : view ? formatInt(view.clubs.count) : EMPTY,
-    },
-    {
-      label: '转会记录',
-      value: status ? formatInt(status.records.transfers) : view ? formatInt(view.transfers.count) : EMPTY,
-    },
-    { label: '最近同步', value: status?.last_sync?.finished_at ? formatDateTime(status.last_sync.finished_at) : EMPTY },
-    {
-      label: '待确认',
-      value: status ? formatInt(status.needs_confirmation.total) : EMPTY,
-      tone: status && status.needs_confirmation.total > 0 ? 'warning' : 'default',
-    },
-  ]
+/** 游戏连接文案：只反映后端返回状态，未知时显示 —。 */
+const connectionText = computed(() => {
+  if (hub.value) return hub.value.game.running ? '已连接' : '未连接'
+  if (health.value) return '未知'
+  return EMPTY
+})
+
+/** 最近同步时间：优先 data-hub，其次数据健康接口。 */
+const lastSyncText = computed(() => {
+  const finished = hub.value?.last_sync?.finished_at
+  if (finished) return formatDateTime(finished)
+  if (health.value?.last_updated_at) return formatDateTime(health.value.last_updated_at)
+  return EMPTY
 })
 
 /** Load the unified data-health view (read-only). */
@@ -1063,6 +1051,43 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
       </template>
     </el-alert>
 
+    <div class="sm-grid sm-grid--4">
+      <KpiCard
+        label="游戏连接"
+        :value="connectionText"
+        :hint="hub?.game.version ? `FM27 · ${hub.game.version}` : '读取本机游戏状态'"
+        :tone="hub?.game.running ? 'default' : 'warn'"
+        icon="data"
+        :icon-tone="hub?.game.running ? 'green' : 'slate'"
+        :loading="hubLoading && !hub && !health"
+      />
+      <KpiCard
+        label="已导入球员"
+        :value="formatInt(hub?.records.players ?? health?.players.count)"
+        unit="人"
+        hint="当前存档真实记录"
+        icon="players"
+        icon-tone="blue"
+        :loading="hubLoading && !hub && !health"
+      />
+      <KpiCard
+        label="数据问题"
+        :value="hub ? formatInt(hub.needs_confirmation.total) : EMPTY"
+        unit="项"
+        hint="需要人工确认的问题"
+        icon="alert"
+        icon-tone="orange"
+        :tone="hub && hub.needs_confirmation.total > 0 ? 'warn' : 'default'"
+      />
+      <KpiCard
+        label="最近同步"
+        :value="lastSyncText"
+        hint="最近一次导入或同步完成时间"
+        icon="development"
+        icon-tone="violet"
+      />
+    </div>
+
     <InsightPanel
       title="同步状态"
       badge="数据事实"
@@ -1070,8 +1095,6 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
       :items="syncItems"
       footnote="结论只使用数据健康与游戏连接接口的返回值；异常会先自动修复，无法修复时才需要确认。"
     />
-
-    <StatStrip :items="syncStats" />
 
     <SectionCard
       title="数据健康"

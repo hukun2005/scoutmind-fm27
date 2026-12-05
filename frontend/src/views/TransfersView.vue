@@ -21,6 +21,7 @@ import EChart from '../components/EChart.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
+import KpiCard from '../components/KpiCard.vue'
 import NumberCell from '../components/NumberCell.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
@@ -224,44 +225,22 @@ const coverageTrustState = computed(() => {
   return 'unverified'
 })
 
-/** 页首五项关键指标：只统计真实成交，未知保持 —。 */
-const statStripItems = computed<StatItem[]>(() => {
+/** 当前页附加条款记录数：按返回字段计数，未知金额不参与。 */
+/** 租借交易数：来自资金流向返回的真实计数。 */
+const loanCount = computed(() => {
   const bucket = flowBucket.value
-  const completed = transfers.error ? null : transfers.total
-  const loanCount = bucket ? bucket.counts.loan_in + bucket.counts.loan_out : null
+  if (!bucket) return null
+  return bucket.counts.loan_in + bucket.counts.loan_out
+})
+
+const addonCount = computed(() => {
+  if (transfers.items.length === 0) return null
   const addonRows = transfers.items.filter((row) => (row.addons_potential ?? 0) > 0).length
   const addonComponents = transfers.items.reduce(
     (sum, row) => sum + (row.fee_components ?? []).filter((component) => component.type === 'addon').length,
     0,
   )
-  return [
-    {
-      label: '已验证成交',
-      value: completed === null ? EMPTY : formatInt(completed),
-      hint: '当前筛选；默认仅已完成',
-    },
-    {
-      label: `买入总额（${bucket?.currency ?? currency.value}）`,
-      value: bucket ? formatMoney(bucket.buy_total) : EMPTY,
-      hint: flow.value?.club ? `我方视角：${flow.value.club.name}` : '未标记我的俱乐部',
-    },
-    {
-      label: `出售总额（${bucket?.currency ?? currency.value}）`,
-      value: bucket ? formatMoney(bucket.sell_total) : EMPTY,
-      hint: flow.value?.club ? '只含永久转会，不含租借' : '未标记我的俱乐部',
-    },
-    {
-      label: '租借交易',
-      value: loanCount === null ? EMPTY : formatInt(loanCount),
-      hint: '租入 + 租出；租借费单列',
-      tone: loanCount && loanCount > 0 ? 'accent' : 'default',
-    },
-    {
-      label: '附加条款记录',
-      value: transfers.items.length === 0 ? EMPTY : formatInt(addonRows + addonComponents),
-      hint: '当前页；上限不计入已支付',
-    },
-  ]
+  return addonRows + addonComponents
 })
 
 /** Full quantile detail kept in the cost-structure tab. */
@@ -978,7 +957,39 @@ if (activeTab.value === 'deals') void loadDealsOverview()
       </template>
     </PageHeader>
 
-    <StatStrip :items="statStripItems" dense />
+    <div class="sm-grid sm-grid--4">
+      <KpiCard
+        label="已验证成交"
+        :value="transfers.error ? EMPTY : formatInt(transfers.total)"
+        unit="笔"
+        hint="当前筛选；默认仅已完成"
+        icon="transfers"
+        icon-tone="green"
+        :loading="transfers.loading && transfers.items.length === 0"
+      />
+      <KpiCard
+        :label="`买入总额（${flowBucket?.currency ?? currency}）`"
+        :value="flowBucket ? formatMoney(flowBucket.buy_total) : EMPTY"
+        :hint="flow?.club ? `我方视角：${flow.club.name} · 租借 ${loanCount ?? '—'} 笔` : '未标记我的俱乐部'"
+        icon="scouting"
+        icon-tone="orange"
+      />
+      <KpiCard
+        :label="`卖出总额（${flowBucket?.currency ?? currency}）`"
+        :value="flowBucket ? formatMoney(flowBucket.sell_total) : EMPTY"
+        :hint="flow?.club ? `只含永久转会 · 租借 ${loanCount ?? '—'} 笔` : '未标记我的俱乐部'"
+        icon="transfers"
+        icon-tone="blue"
+      />
+      <KpiCard
+        label="附加条款"
+        :value="addonCount === null ? EMPTY : formatInt(addonCount)"
+        unit="条"
+        hint="当前页；上限不计入已支付"
+        icon="alert"
+        icon-tone="violet"
+      />
+    </div>
 
     <div v-if="typeGroups.length > 0" class="transfer-types" aria-label="交易类型分布">
       <span class="sm-text-2xs sm-text-faint">当前页类型分布</span>

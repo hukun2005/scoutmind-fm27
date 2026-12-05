@@ -15,7 +15,9 @@ import { getPlayerFacets, listPlayers } from '../api/players'
 import { addWatchlistItem, deleteWatchlistItem, listWatchlist } from '../api/watchlist'
 import PlayerDetailDrawer from '../components/PlayerDetailDrawer.vue'
 import AppIcon from '../components/AppIcon.vue'
+import KpiCard from '../components/KpiCard.vue'
 import PageHeader from '../components/PageHeader.vue'
+import type { WatchlistItem } from '../types/watchlist'
 import { MAX_COMPARE, useCompareStore } from '../stores/compare'
 import { usePlayersStore } from '../stores/players'
 import { useSessionStore } from '../stores/session'
@@ -45,6 +47,8 @@ const facetsError = ref<ApiError | null>(null)
 
 /** 关注名单总数：只取 total，不拉整页数据。 */
 const watchCount = ref<number | null>(null)
+/** 关注名单预览：只展示前 5 条真实记录。 */
+const watchPreview = ref<WatchlistItem[]>([])
 const watchState = reactive<Record<number, boolean>>({})
 const watchItemIds = reactive<Record<number, number>>({})
 const watchPending = reactive<Record<number, boolean>>({})
@@ -116,6 +120,25 @@ const clubById = computed<Map<number, Club>>(() => new Map(clubs.value.map((club
 /** 结果为空时区分“存档无数据”和“筛选无结果”。 */
 const isEmpty = computed(() => !players.loading && !players.error && players.items.length === 0)
 const showSkeleton = computed(() => players.loading && players.items.length === 0 && !players.error)
+
+/** 本页位置分布：只统计当前返回页，标题明确标注范围，不冒充全量统计。 */
+const positionRows = computed(() => {
+  const counts = new Map(POSITION_GROUPS.map((group) => [group.value, 0]))
+  for (const row of players.items) {
+    const group = row.position_group ?? ''
+    if (counts.has(group)) counts.set(group, (counts.get(group) ?? 0) + 1)
+  }
+  const total = players.items.length
+  return POSITION_GROUPS.map((group) => {
+    const count = counts.get(group.value) ?? 0
+    return { ...group, count, share: total > 0 ? (count / total) * 100 : 0 }
+  })
+})
+
+/** CA 覆盖率：直接来自列表接口的 coverage 字段。 */
+const caCoverage = computed(() =>
+  players.coverage.ca === undefined ? '—' : formatPercent(players.coverage.ca),
+)
 
 interface FilterChip {
   key: string
@@ -292,6 +315,17 @@ async function loadWatchCount(): Promise<void> {
     watchCount.value = response.total ?? 0
   } catch {
     watchCount.value = null
+  }
+}
+
+/** 关注名单预览：读取真实记录的前 5 条；失败时保留空状态，不生成假数据。 */
+async function loadWatchPreview(): Promise<void> {
+  try {
+    const response = await listWatchlist({ saveId: session.activeSaveId ?? undefined })
+    watchPreview.value = (response.items ?? []).slice(0, 5)
+    if (typeof response.total === 'number') watchCount.value = response.total
+  } catch {
+    watchPreview.value = []
   }
 }
 
@@ -490,6 +524,7 @@ watch(
     searchDraft.value = players.filters.query ?? ''
     void loadFacets()
     void loadWatchCount()
+    void loadWatchPreview()
   },
   { immediate: true },
 )
@@ -512,8 +547,13 @@ void loadClubs()
     <PageHeader
       icon="players"
       title="球员探索"
-      description="搜索和筛选球员，发现适合球队的引援目标。"
+      description="搜索、筛选并管理候选球员，快速对比身价、能力与合同状态。"
     >
+      <template #meta>
+        <span class="pw-meta">存档 {{ displayText(session.activeSave?.name) }}</span>
+        <span class="pw-meta">球员 {{ saveTotal === null ? '—' : formatInt(saveTotal) }}</span>
+        <span class="pw-meta">CA 覆盖 {{ caCoverage }}</span>
+      </template>
       <template #actions>
         <el-button @click="goCompare">球员对比（{{ compare.count }}/{{ MAX_COMPARE }}）</el-button>
         <el-button type="primary" :loading="players.loading" @click="players.load(session.activeSaveId)">
@@ -522,7 +562,44 @@ void loadClubs()
       </template>
     </PageHeader>
 
-    <section class="pw-search" aria-label="球员搜索与常用筛选">
+    <div class="sm-grid sm-grid--4">
+      <KpiCard
+        label="球员总数"
+        :value="saveTotal === null ? '—' : formatInt(saveTotal)"
+        hint="当前存档可检索球员"
+        icon="players"
+        icon-tone="blue"
+        :loading="players.loading && !facets"
+      />
+      <KpiCard
+        label="当前结果"
+        :value="showSkeleton ? '—' : formatInt(players.total)"
+        hint="符合当前筛选条件"
+        icon="compare"
+        icon-tone="slate"
+        delta="实时"
+        delta-tone="flat"
+      />
+      <KpiCard
+        label="关注名单"
+        :value="watchCount === null ? '—' : formatInt(watchCount)"
+        hint="跟踪中的候选球员"
+        icon="watchlist"
+        icon-tone="green"
+        to="/watchlist"
+      />
+      <KpiCard
+        label="CA 覆盖率"
+        :value="caCoverage"
+        hint="当前能力字段非空比例"
+        icon="performance"
+        icon-tone="violet"
+      />
+    </div>
+
+    <div class="pw-layout">
+      <div class="pw-layout__main">
+        <section class="pw-search" aria-label="球员搜索与常用筛选">
       <div class="pw-search__row">
         <label class="pw-search__box">
           <span class="pw-search__icon" aria-hidden="true"><AppIcon name="search" :size="16" /></span>
@@ -895,7 +972,61 @@ void loadClubs()
           </div>
         </footer>
       </template>
-    </section>
+        </section>
+      </div>
+
+      <aside class="pw-rail" aria-label="球员结构概览">
+        <section class="pw-panel">
+          <header class="pw-panel__head">
+            <h2>位置分布</h2>
+            <span>当前页 {{ formatInt(players.items.length) }} 人</span>
+          </header>
+          <div v-if="players.items.length > 0" class="pw-bars">
+            <div v-for="row in positionRows" :key="row.value" class="pw-bar-row">
+              <span>{{ row.label }}</span>
+              <span class="pw-bar"><i :style="{ width: `${row.share}%` }" /></span>
+              <b class="sm-num">{{ row.count }}</b>
+            </div>
+          </div>
+          <p v-else class="pw-panel__empty">当前没有可统计的球员。</p>
+        </section>
+
+        <section class="pw-panel pw-panel--grow">
+          <header class="pw-panel__head">
+            <h2>关注名单</h2>
+            <router-link to="/watchlist">查看全部 →</router-link>
+          </header>
+          <div v-if="watchPreview.length > 0" class="pw-watch-list">
+            <router-link
+              v-for="item in watchPreview"
+              :key="item.id"
+              class="pw-watch-row"
+              :to="`/players/${item.instance_id}`"
+            >
+              <span class="pw-watch-face" aria-hidden="true">{{ (item.player.name || '?').slice(0, 1).toUpperCase() }}</span>
+              <span class="pw-watch-main">
+                <b><PlayerName :name="item.player.name" :name-zh="item.player.name_zh" density="inline" size="sm" /></b>
+                <small>
+                  {{ shortPosition(item.player.position) }} ·
+                  {{ item.player.age === null ? '年龄未知' : `${item.player.age} 岁` }}
+                </small>
+              </span>
+              <span class="pw-watch-side">
+                <b class="sm-num">{{ formatInt(item.player.ca) }}</b>
+                <small>CA</small>
+              </span>
+            </router-link>
+          </div>
+          <p v-else class="pw-panel__empty">
+            {{ watchCount === 0 ? '还没有关注任何球员。' : '关注名单暂时无法读取。' }}
+          </p>
+          <footer class="pw-panel__foot">
+            <span>对比已选 {{ compare.count }} 人</span>
+            <button type="button" class="pw-panel__link" @click="goCompare">去对比 →</button>
+          </footer>
+        </section>
+      </aside>
+    </div>
 
     <Transition name="pw-toast">
       <div v-if="toast" class="pw-toast" :class="`pw-toast--${toast.tone}`" role="status">{{ toast.text }}</div>
@@ -2302,6 +2433,251 @@ button.pw-th:hover {
 
   .pw-status__spacer {
     display: none;
+  }
+}
+
+/* ---------- V6 结构：主列表 + 右侧结构概览 ---------- */
+
+.pw-meta {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-surface-2);
+  color: var(--sm-text-secondary);
+  font-size: var(--sm-fs-2xs);
+  white-space: nowrap;
+}
+
+.pw-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: start;
+  gap: var(--sm-space-4);
+}
+
+.pw-layout__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-4);
+  min-width: 0;
+}
+
+.pw-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-4);
+  min-width: 0;
+}
+
+.pw-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-lg);
+  background: var(--sm-surface);
+  box-shadow: var(--sm-shadow-1);
+  overflow: hidden;
+}
+
+.pw-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sm-space-2);
+  padding: 12px 14px 8px;
+}
+
+.pw-panel__head h2 {
+  margin: 0;
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-sm);
+  font-weight: var(--sm-fw-semibold);
+}
+
+.pw-panel__head span,
+.pw-panel__head a {
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pw-panel__head a:hover {
+  color: var(--sm-accent-blue);
+}
+
+.pw-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 14px 14px;
+}
+
+.pw-bar-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 8px;
+  color: var(--sm-text-secondary);
+  font-size: var(--sm-fs-2xs);
+}
+
+.pw-bar-row b {
+  color: var(--sm-text-primary);
+  font-weight: var(--sm-fw-semibold);
+  text-align: right;
+}
+
+.pw-bar {
+  height: 7px;
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-surface-3);
+  overflow: hidden;
+}
+
+.pw-bar i {
+  display: block;
+  height: 100%;
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-accent-blue);
+}
+
+.pw-watch-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+}
+
+.pw-watch-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--sm-surface-3);
+  color: inherit;
+  text-decoration: none;
+}
+
+.pw-watch-row:last-child {
+  border-bottom: 0;
+}
+
+.pw-watch-row:hover {
+  background: var(--sm-surface-2);
+  text-decoration: none;
+}
+
+.pw-watch-face {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--sm-accent-weak);
+  color: var(--sm-accent-blue);
+  font-size: 10px;
+  font-weight: var(--sm-fw-semibold);
+}
+
+.pw-watch-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pw-watch-main b {
+  display: block;
+  overflow: hidden;
+  font-size: var(--sm-fs-xs);
+  font-weight: var(--sm-fw-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pw-watch-main small {
+  color: var(--sm-text-3);
+  font-size: 10px;
+}
+
+.pw-watch-side {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+.pw-watch-side b {
+  color: var(--sm-accent-blue);
+  font-size: var(--sm-fs-xs);
+  font-weight: var(--sm-fw-semibold);
+}
+
+.pw-watch-side small {
+  color: var(--sm-text-3);
+  font-size: 10px;
+}
+
+.pw-panel__empty {
+  margin: 0;
+  padding: 6px 14px 16px;
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+  line-height: 1.6;
+}
+
+.pw-panel__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sm-space-2);
+  margin-top: auto;
+  padding: 9px 14px;
+  border-top: 1px solid var(--sm-border);
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
+}
+
+.pw-panel__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sm-accent-blue);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 1440 级别保留右侧栏：隐藏 PA 列以给表格和侧栏同时留出空间。 */
+@media (min-width: 1401px) and (max-width: 1599px) {
+  .pw-grid {
+    grid-template-columns: minmax(170px, 2.4fr) 68px 54px minmax(110px, 1.3fr) 52px 88px 76px 120px;
+  }
+
+  .pw-col--pa {
+    display: none;
+  }
+}
+
+@media (max-width: 1400px) {
+  .pw-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pw-rail {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+@media (max-width: 720px) {
+  .pw-rail {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
