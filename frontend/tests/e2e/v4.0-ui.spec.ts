@@ -328,14 +328,14 @@ test('侧栏可收起为图标轨，并记住选择', async ({ page }) => {
 test('首页展示 AI 总监简报与可追溯的下一步', async ({ page }) => {
   await page.goto('/')
 
-  await expect(page.getByRole('heading', { name: /欢迎回来/ })).toBeVisible()
-  await expect(page.getByText('AI 总监简报')).toBeVisible()
-  const brief = page.locator('.brief')
+  await expect(page.locator('.page-header__title')).toBeVisible()
+  await expect(page.getByText('AI 总监关键建议')).toBeVisible()
+  const brief = page.locator('.advice-list')
   await expect(brief.getByText('最大问题', { exact: true })).toBeVisible()
   await expect(brief.getByText('引援机会', { exact: true })).toBeVisible()
   await expect(brief.getByText('下一步', { exact: true })).toBeVisible()
-  await expect(brief.getByText('Luca Ferri').first()).toBeVisible()
-  await expect(page.getByText('阵容综合评分')).toBeVisible()
+  await expect(brief.getByRole('button').first()).toBeVisible()
+  await expect(page.getByText('阵容评分', { exact: true })).toBeVisible()
 })
 
 test('阵容分析：结论优先，位置深度与重点球员可见，缺失值不记为 0', async ({ page }) => {

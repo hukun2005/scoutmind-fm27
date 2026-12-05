@@ -314,12 +314,13 @@ onBeforeUnmount(() => {
 <template>
   <button
     type="button"
-    class="icon-btn gs-trigger"
+    class="gs-trigger"
     aria-label="全局搜索（Ctrl+K）"
     title="全局搜索（Ctrl+K）"
     @click="show"
   >
     <span class="gs-trigger__glyph" aria-hidden="true">⌕</span>
+    <span class="gs-trigger__text">搜索球员、俱乐部、转会…</span>
     <kbd class="gs-trigger__kbd">Ctrl K</kbd>
   </button>
 
@@ -458,12 +459,46 @@ onBeforeUnmount(() => {
 <style>
 /* 通过 append-to-body 渲染，样式使用全局命名空间，避免依赖 scoped 作用域。 */
 .gs-trigger {
-  width: auto;
-  min-width: 30px;
-  gap: 6px;
-  padding: 0 8px;
+  width: min(420px, 32vw);
+  min-width: 200px;
+  height: 36px;
+  gap: 8px;
+  justify-content: flex-start;
+  padding: 0 10px 0 12px;
   display: inline-flex;
   align-items: center;
+  border-color: transparent;
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-surface-2);
+}
+
+.gs-trigger:hover {
+  border-color: var(--sm-border-subtle);
+  background: var(--sm-surface);
+}
+
+.gs-trigger__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-sm);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .gs-trigger {
+    width: auto;
+    min-width: 36px;
+    padding: 0 8px;
+  }
+
+  .gs-trigger__text,
+  .gs-trigger__kbd {
+    display: none;
+  }
 }
 
 .gs-trigger__glyph {

@@ -286,6 +286,7 @@ onMounted(async () => {
 <template>
   <div class="sm-page">
     <PageHeader
+      icon="performance"
       title="表现分析"
       description="分析球员比赛表现，比较不同位置的竞技水平。"
     >

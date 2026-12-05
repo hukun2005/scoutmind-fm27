@@ -342,6 +342,7 @@ onMounted(() => {
 <template>
   <div class="director-view">
     <PageHeader
+      icon="agent"
       title="AI 足球总监"
       description="分析球队问题，获取可执行的管理建议。"
     >

@@ -15,6 +15,7 @@ import { getPlayerFacets, listPlayers } from '../api/players'
 import { addWatchlistItem, deleteWatchlistItem, listWatchlist } from '../api/watchlist'
 import PlayerDetailDrawer from '../components/PlayerDetailDrawer.vue'
 import AppIcon from '../components/AppIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { MAX_COMPARE, useCompareStore } from '../stores/compare'
 import { usePlayersStore } from '../stores/players'
 import { useSessionStore } from '../stores/session'
@@ -508,22 +509,18 @@ void loadClubs()
 
 <template>
   <div class="player-workspace">
-    <header class="pw-head">
-      <div class="pw-head__text">
-        <h1 class="pw-title">球员探索</h1>
-        <p class="pw-desc">
-          搜索和筛选球员，发现适合球队的引援目标。
-        </p>
-      </div>
-      <div class="pw-head__actions">
-        <button type="button" class="pw-btn" @click="goCompare">
-          球员对比（{{ compare.count }}/{{ MAX_COMPARE }}）
-        </button>
-        <button type="button" class="pw-btn" :disabled="players.loading" @click="players.load(session.activeSaveId)">
+    <PageHeader
+      icon="players"
+      title="球员探索"
+      description="搜索和筛选球员，发现适合球队的引援目标。"
+    >
+      <template #actions>
+        <el-button @click="goCompare">球员对比（{{ compare.count }}/{{ MAX_COMPARE }}）</el-button>
+        <el-button type="primary" :loading="players.loading" @click="players.load(session.activeSaveId)">
           {{ players.loading ? '刷新中…' : '刷新' }}
-        </button>
-      </div>
-    </header>
+        </el-button>
+      </template>
+    </PageHeader>
 
     <section class="pw-search" aria-label="球员搜索与常用筛选">
       <div class="pw-search__row">

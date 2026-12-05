@@ -105,12 +105,8 @@ const activeCenter = computed(() => centerOfRoute(routeName.value))
 const activeTab = computed(() => tabOfRoute(routeName.value))
 const isAdvancedRoute = computed(() => ADVANCED_ROUTE_KEYS.has(routeName.value))
 
-/** 顶栏标题：优先使用路由 meta.title，保持与页面 H1 一致。 */
-const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : '工作台'))
+/** 当前中心名称：高级诊断页面统一显示为「高级诊断」。 */
 const centerLabel = computed(() => (isAdvancedRoute.value ? '高级诊断' : activeCenter.value?.label ?? '工作台'))
-
-/** 中心名与页面名相同时不重复显示面包屑前缀。 */
-const showCenterCrumb = computed(() => centerLabel.value !== pageTitle.value)
 
 /** 顶栏下方的页签：当前中心的全部一级页面。 */
 const centerTabs = computed<NavLink[]>(() => activeCenter.value?.links ?? [])
@@ -136,12 +132,7 @@ const saveModel = computed<number | null>({
 /** 当前存档的规模摘要。 */
 const totalRecords = computed(() => session.dataSources.reduce((sum, entry) => sum + entry.records, 0))
 
-/** 数据来源状态：演示 / 真实扫描 / 未导入。 */
-const dataStatus = computed(() => {
-  if (session.demoMode) return '演示数据'
-  if (session.hasRealScanData) return '真实扫描数据'
-  return '尚未导入扫描数据'
-})
+/** 数据来源状态：演示 / 真实扫描 / 未导入（侧栏与顶栏共用真实状态）。 */
 
 /** 当前存档最近一次导入时间（本地时间，月-日 时:分）。 */
 const lastSyncLabel = computed(() => {
@@ -150,6 +141,16 @@ const lastSyncLabel = computed(() => {
   const parsed = new Date(latest)
   if (Number.isNaN(parsed.getTime())) return '无导入记录'
   return parsed.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+})
+
+/**
+ * 顶栏同步状态：只反映真实数据状态，不制造虚假的「已同步」。
+ * 演示数据优先提示，其次是有真实扫描/导入记录，最后才是尚未同步。
+ */
+const syncState = computed<{ text: string; tone: 'ok' | 'warn' | 'idle' }>(() => {
+  if (session.demoMode) return { text: '演示数据', tone: 'warn' }
+  if (session.hasRealScanData) return { text: '数据已同步', tone: 'ok' }
+  return { text: '尚未同步', tone: 'idle' }
 })
 
 /** 分析员入口的缩写（本地界面标识，不代表远端账号）。 */
@@ -302,10 +303,15 @@ onBeforeUnmount(() => {
             :class="{ 'sidebar__dot--demo': session.demoMode, 'sidebar__dot--idle': !session.demoMode && !session.hasRealScanData }"
             aria-hidden="true"
           />
-          <span class="sidebar__status-text">{{ dataStatus }}</span>
+          <span class="sidebar__status-text">{{ syncState.text }}</span>
         </div>
-        <div class="sidebar__meta">{{ session.activeSave?.name ?? '无存档' }} · 记录 {{ formatInt(totalRecords) }}</div>
-        <div class="sidebar__meta">v{{ session.version }} · AI {{ session.agentLlm ? '已连接' : '本地规则' }}</div>
+        <div class="sidebar__meta">最近同步 · {{ lastSyncLabel }}</div>
+      </div>
+
+      <div class="sidebar__save">
+        <span class="sidebar__save-label">当前存档</span>
+        <span class="sidebar__save-name">{{ session.activeSave?.name ?? '无存档' }}</span>
+        <span class="sidebar__meta">记录 {{ formatInt(totalRecords) }} · v{{ session.version }} · AI {{ session.agentLlm ? '已连接' : '本地规则' }}</span>
       </div>
 
       <div class="sidebar__actions">
@@ -334,23 +340,16 @@ onBeforeUnmount(() => {
           >
             <AppIcon :name="navOpen ? 'close' : 'menu'" :size="16" />
           </IconButton>
-          <div class="topbar__titles">
-            <nav class="crumbs" aria-label="当前位置">
-              <template v-if="showCenterCrumb">
-                <span class="crumbs__center">{{ centerLabel }}</span>
-                <span class="crumbs__sep" aria-hidden="true">/</span>
-              </template>
-              <span class="crumbs__page">{{ pageTitle }}</span>
-            </nav>
-          </div>
+          <GlobalSearch />
         </div>
 
         <div class="topbar__right">
-          <GlobalSearch />
-
-          <span class="sync-chip" :title="`最近导入：${lastSyncLabel}`">
-            <span class="sync-chip__dot" :class="{ 'sync-chip__dot--demo': session.demoMode }" aria-hidden="true" />
-            <span class="sync-chip__text">{{ lastSyncLabel }}</span>
+          <span class="sync-chip" :class="`sync-chip--${syncState.tone}`" :title="`最近导入：${lastSyncLabel}`">
+            <AppIcon :name="syncState.tone === 'ok' ? 'check' : 'alert'" :size="15" class="sync-chip__icon" />
+            <span class="sync-chip__body">
+              <span class="sync-chip__state">{{ syncState.text }}</span>
+              <span class="sync-chip__time">{{ lastSyncLabel }}</span>
+            </span>
           </span>
 
           <el-select
@@ -398,8 +397,13 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <!-- 中心页签：同一中心内的一级页面，切换时保留页面状态由各页自行管理。 -->
-      <div v-if="centerTabs.length > 1" class="center-tabs" role="tablist" :aria-label="`${centerLabel}页签`">
+      <!-- 中心页签：同一中心内的一级页面；AI 转会总监自带工作区页签，避免双行页签。 -->
+      <div
+        v-if="centerTabs.length > 1 && routeName !== 'transfer-director'"
+        class="center-tabs"
+        role="tablist"
+        :aria-label="`${centerLabel}页签`"
+      >
         <router-link
           v-for="tab in centerTabs"
           :key="tab.key"
@@ -557,7 +561,7 @@ onBeforeUnmount(() => {
   align-items: baseline;
   gap: 6px;
   width: 100%;
-  padding: 4px var(--sm-space-2) 1px;
+  padding: 5px var(--sm-space-2) 2px;
   border: 0;
   border-radius: var(--sm-radius-xs);
   background: none;
@@ -620,8 +624,9 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 4px var(--sm-space-2);
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px var(--sm-space-2);
   border-radius: var(--sm-radius-sm);
   color: var(--sm-nav-text);
   font-size: var(--sm-fs-sm);
@@ -642,17 +647,7 @@ onBeforeUnmount(() => {
   background: var(--sm-nav-active);
   color: var(--sm-nav-text-strong);
   font-weight: var(--sm-fw-medium);
-}
-
-.nav__item--active::before {
-  content: '';
-  position: absolute;
-  top: 7px;
-  bottom: 7px;
-  left: -10px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--sm-accent-blue);
+  box-shadow: 0 6px 14px -10px rgba(0, 0, 0, 0.5);
 }
 
 .nav__icon {
@@ -664,7 +659,7 @@ onBeforeUnmount(() => {
 }
 
 .nav__item--active .nav__icon {
-  color: #8fb4ff;
+  color: #ffffff;
   opacity: 1;
 }
 
@@ -726,8 +721,8 @@ onBeforeUnmount(() => {
 .sidebar__foot {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  margin-top: var(--sm-space-2);
+  gap: 2px;
+  margin-top: var(--sm-space-3);
   padding: 9px 10px;
   border: 1px solid var(--sm-nav-border);
   border-radius: var(--sm-radius-md);
@@ -741,7 +736,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   margin-bottom: 2px;
-  color: #c9d5e4;
+  color: #d7e3f2;
   font-size: var(--sm-fs-xs);
 }
 
@@ -765,6 +760,33 @@ onBeforeUnmount(() => {
 .sidebar__meta {
   line-height: 1.7;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 当前存档卡片：与上方同步状态分开，避免信息挤在一起。 */
+.sidebar__save {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--sm-space-2);
+  padding: 9px 10px;
+  border: 1px solid var(--sm-nav-border);
+  border-radius: var(--sm-radius-md);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.sidebar__save-label {
+  color: var(--sm-nav-muted);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.sidebar__save-name {
+  overflow: hidden;
+  color: #ffffff;
+  font-size: var(--sm-fs-sm);
+  font-weight: var(--sm-fw-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -880,6 +902,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: var(--sm-space-3);
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -887,85 +910,70 @@ onBeforeUnmount(() => {
   display: none;
 }
 
-.topbar__titles {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.crumbs {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--sm-text-3);
-  font-size: var(--sm-fs-xs);
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.crumbs__center {
-  color: var(--sm-accent-blue);
-  font-weight: var(--sm-fw-medium);
-  font-size: var(--sm-fs-2xs);
-}
-
-.crumbs__sep {
-  opacity: 0.6;
-}
-
-.crumbs__page {
-  color: var(--sm-text-primary);
-  font-size: var(--sm-fs-md);
-  font-weight: var(--sm-fw-semibold);
-  letter-spacing: 0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .topbar__right {
   display: flex;
   align-items: center;
   gap: var(--sm-space-2);
+  flex: 0 0 auto;
   min-width: 0;
 }
 
 .topbar__currency {
-  width: 132px;
+  width: 116px;
 }
 
 .topbar__save {
-  width: 176px;
+  width: 168px;
 }
 
 .sync-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 168px;
-  padding: 4px var(--sm-space-2);
-  border: 1px solid var(--sm-border);
-  border-radius: var(--sm-radius-pill);
-  background: var(--sm-surface-2);
+  gap: 7px;
+  max-width: 190px;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--sm-radius-sm);
   color: var(--sm-text-2);
   font-size: var(--sm-fs-2xs);
   white-space: nowrap;
+  transition: background-color var(--sm-dur-1) var(--sm-ease-out);
 }
 
-.sync-chip__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--sm-success);
-  animation: sm-pulse-dot 2.4s var(--sm-ease-in-out) infinite;
+.sync-chip:hover {
+  background: var(--sm-surface-2);
 }
 
-.sync-chip__dot--demo {
-  background: var(--sm-warn);
+.sync-chip--ok .sync-chip__icon {
+  color: var(--sm-success);
 }
 
-.sync-chip__text {
+.sync-chip--warn .sync-chip__icon {
+  color: var(--sm-warn);
+}
+
+.sync-chip--idle .sync-chip__icon {
+  color: var(--sm-text-3);
+}
+
+.sync-chip__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.sync-chip__state {
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-xs);
+  font-weight: var(--sm-fw-medium);
+}
+
+.sync-chip__time {
   overflow: hidden;
+  color: var(--sm-text-3);
+  font-size: 10px;
   text-overflow: ellipsis;
 }
 
@@ -1074,7 +1082,7 @@ onBeforeUnmount(() => {
 .content__inner {
   max-width: var(--sm-page-max);
   margin: 0 auto;
-  padding: var(--sm-space-5);
+  padding: 20px 24px 32px;
 }
 
 .shell__alert {

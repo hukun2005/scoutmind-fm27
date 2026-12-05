@@ -355,6 +355,7 @@ watch(signature, () => void reload(), { immediate: true })
 <template>
   <div class="sm-page">
     <PageHeader
+      icon="watchlist"
       title="关注名单"
       description="集中管理关注球员，跟踪他们的状态和重要变化。"
     >

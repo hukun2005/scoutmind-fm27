@@ -852,9 +852,7 @@ void loadRoles()
       <LoadingBlock v-else-if="detailLoading && !detail" :rows="8" label="正在加载球员档案" />
 
       <template v-else-if="detail && summary">
-        <section class="player-hero" aria-label="球员档案概览" data-dark-surface>
-          <div class="player-hero__glow" aria-hidden="true" />
-
+        <section class="player-hero" aria-label="球员档案概览">
           <div class="player-hero__identity">
             <div class="player-hero__avatar" aria-hidden="true">{{ initials }}</div>
             <div class="player-hero__id">
@@ -895,7 +893,7 @@ void loadRoles()
               content="后端未启用 watchlist 能力"
               placement="top"
             >
-              <span class="watch-toggle watch-toggle--dark">
+              <span class="watch-toggle">
                 <span class="sm-text-xs">关注名单</span>
                 <el-switch
                   :model-value="watchItem !== null"
@@ -1599,12 +1597,10 @@ void loadRoles()
   gap: var(--sm-space-5);
   padding: var(--sm-space-5) var(--sm-space-6);
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--sm-radius-xl);
-  background:
-    radial-gradient(560px 260px at 88% -40%, rgba(52, 120, 246, 0.38), transparent 68%),
-    var(--sm-gradient-hero);
-  box-shadow: 0 18px 44px -30px rgba(20, 36, 58, 0.6);
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-lg);
+  background: var(--sm-surface);
+  box-shadow: var(--sm-shadow-1);
 }
 
 .player-hero__actions {
@@ -1623,26 +1619,16 @@ void loadRoles()
   gap: 6px;
 }
 
-/* 深色英雄区内的次级按钮：白描边 + 半透明底，保证对比度。 */
-.player-hero__actions :deep(.el-button:not(.el-button--primary)) {
-  border-color: rgba(255, 255, 255, 0.26);
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-}
-
-.player-hero__actions :deep(.el-button:not(.el-button--primary):hover) {
-  border-color: rgba(255, 255, 255, 0.46);
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-}
-
 .player-hero__observed {
-  color: rgba(201, 214, 232, 0.6);
+  color: var(--sm-text-3);
   font-size: var(--sm-fs-2xs);
 }
 
-.watch-toggle--dark {
-  color: #dfe8f5;
+.watch-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sm-space-2);
+  color: var(--sm-text-2);
 }
 
 @media (max-width: 1100px) {
@@ -1660,18 +1646,6 @@ void loadRoles()
   }
 }
 
-.player-hero__glow {
-  position: absolute;
-  top: -110px;
-  left: -40px;
-  width: 340px;
-  height: 280px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(120, 165, 255, 0.22), transparent 70%);
-  filter: blur(4px);
-  pointer-events: none;
-}
-
 .player-hero__identity {
   position: relative;
   display: flex;
@@ -1680,17 +1654,17 @@ void loadRoles()
   min-width: 0;
 }
 
-/* 渐变描边头像：用 padding + 渐变背景形成 2px 边框。 */
+/* 头像占位：浅蓝底 + 品牌蓝文字，与全站浅色卡片一致。 */
 .player-hero__avatar {
   display: grid;
   place-items: center;
   width: 72px;
   height: 72px;
   flex: 0 0 auto;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(52, 120, 246, 0.16);
   border-radius: var(--sm-radius-lg);
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  background: var(--sm-accent-weak);
+  color: var(--sm-accent-blue);
   font-size: var(--sm-fs-xl);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: 0.02em;
@@ -1704,7 +1678,7 @@ void loadRoles()
 }
 
 .player-hero__name {
-  color: #ffffff;
+  color: var(--sm-text-primary);
   font-size: var(--sm-fs-2xl);
   font-weight: var(--sm-fw-semibold);
   letter-spacing: -0.015em;
@@ -1713,7 +1687,7 @@ void loadRoles()
 }
 
 .player-hero__sub {
-  color: rgba(226, 235, 247, 0.78);
+  color: var(--sm-text-2);
   font-size: var(--sm-fs-sm);
 }
 
@@ -1727,7 +1701,7 @@ void loadRoles()
 
 .player-hero__note {
   margin-top: var(--sm-space-1);
-  color: rgba(201, 214, 232, 0.6);
+  color: var(--sm-text-3);
   font-size: var(--sm-fs-2xs);
 }
 
@@ -1738,16 +1712,17 @@ void loadRoles()
   width: fit-content;
   margin-top: var(--sm-space-2);
   padding: 6px 12px;
-  border: 1px solid rgba(157, 192, 255, 0.4);
+  border: 1px solid rgba(52, 120, 246, 0.28);
   border-radius: 999px;
-  color: #c9dcff;
+  background: var(--sm-accent-weak);
+  color: var(--sm-accent-blue);
   font-size: var(--sm-fs-2xs);
   text-decoration: none;
 }
 
 .player-hero__transfer:hover {
-  background: rgba(157, 192, 255, 0.12);
-  color: #ffffff;
+  background: var(--sm-accent-weak-strong);
+  color: var(--sm-accent-hover);
   text-decoration: none;
 }
 
@@ -1756,16 +1731,16 @@ void loadRoles()
   align-items: baseline;
   gap: 6px;
   padding: 3px var(--sm-space-2);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--sm-border);
   border-radius: var(--sm-radius-pill);
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(214, 226, 242, 0.72);
+  background: var(--sm-surface-2);
+  color: var(--sm-text-2);
   font-size: var(--sm-fs-2xs);
   white-space: nowrap;
 }
 
 .player-chip strong {
-  color: #ffffff;
+  color: var(--sm-text-primary);
   font-size: var(--sm-fs-xs);
   font-weight: var(--sm-fw-semibold);
   font-variant-numeric: tabular-nums;

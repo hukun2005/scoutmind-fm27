@@ -19,6 +19,7 @@ import { getSquadOverview } from '../api/squad'
 import { getTransferStats, listTransfers } from '../api/transfers'
 import AppIcon from '../components/AppIcon.vue'
 import ChartCard from '../components/ChartCard.vue'
+import ClubBadge from '../components/ClubBadge.vue'
 import CoverageBar from '../components/CoverageBar.vue'
 import DataTable from '../components/DataTable.vue'
 // 首页先渲染简报与卡片，图表库在图表真正挂载时才下载。
@@ -26,6 +27,7 @@ const EChart = defineAsyncComponent(() => import('../components/EChart.vue'))
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import KpiCard from '../components/KpiCard.vue'
+import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
 import StatStrip from '../components/StatStrip.vue'
 import TransferFlowCard from '../components/TransferFlowCard.vue'
@@ -99,7 +101,7 @@ const opportunities = ref<HiddenValueResponse | null>(null)
 const oppLoading = ref(false)
 
 /** 俱乐部名称：用于首屏标题，缺省时回退到分析员口吻。 */
-const clubName = computed(() => squad.value?.club?.name ?? '分析员')
+const clubName = computed(() => squad.value?.club?.name ?? '球队总览')
 
 /** 当前存档的联赛与游戏版本。 */
 const leagueLine = computed(() => {
@@ -249,6 +251,57 @@ const contractRiskTop = computed(() =>
     .sort((left, right) => String(left.contract_end ?? '').localeCompare(String(right.contract_end ?? '')))
     .slice(0, 5),
 )
+
+/** 合同条目没有位置字段：从阵容深度表按球员实例 ID 建立真实位置映射。 */
+const positionById = computed(() => {
+  const map = new Map<number, string | null>()
+  for (const row of squad.value?.depth ?? []) {
+    for (const player of row.players ?? []) {
+      map.set(player.instance_id, player.position ?? row.slot_name ?? null)
+    }
+  }
+  return map
+})
+
+function positionOf(instanceId: number): string {
+  return positionById.value.get(instanceId) ?? EMPTY
+}
+
+/** 转会方向：只有当前俱乐部字段真实匹配时才标记新援 / 出售。 */
+function transferDirection(row: Transfer): string {
+  const club = squad.value?.club?.name
+  if (club && row.to_club === club) return '新援'
+  if (club && row.from_club === club) return '出售'
+  return transferTypeLabel(row.transfer_type)
+}
+
+function transferTone(row: Transfer): 'in' | 'out' | 'neutral' {
+  const club = squad.value?.club?.name
+  if (club && row.to_club === club) return 'in'
+  if (club && row.from_club === club) return 'out'
+  return 'neutral'
+}
+
+/** 首页锚点页签：点击滚动到对应区域，不使用虚假的第二套路由。 */
+const dashboardTab = ref<'overview' | 'squad' | 'transfers' | 'ai'>('overview')
+const dashboardTabs: Array<{ id: 'overview' | 'squad' | 'transfers' | 'ai'; label: string; target: string }> = [
+  { id: 'overview', label: '概览', target: 'dash-kpi' },
+  { id: 'squad', label: '阵容分析', target: 'dash-squad' },
+  { id: 'transfers', label: '转会动态', target: 'dash-transfers' },
+  { id: 'ai', label: 'AI 建议', target: 'dash-ai' },
+]
+
+function jumpToTab(tab: (typeof dashboardTabs)[number]): void {
+  dashboardTab.value = tab.id
+  document.getElementById(tab.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+/** 简报优先级标签：第一条为「优先」，其后两条为「建议」。 */
+function briefPriority(index: number): string {
+  if (index === 0) return '优先'
+  if (index < 3) return '建议'
+  return '提示'
+}
 
 
 /** 数据完整度：覆盖字段的均值；没有覆盖信息时保持未知。 */
@@ -540,32 +593,43 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 
 <template>
   <div class="sm-page dashboard">
-    <section class="welcome" aria-label="当前存档" data-dark-surface>
-      <div class="welcome__body">
-        <p class="welcome__eyebrow">
-          {{ displayText(session.activeSave?.name) }} · {{ displayText(session.activeSave?.game_version) }}
-        </p>
-        <h1 class="welcome__title">欢迎回来，<span class="welcome__name">{{ clubName }}</span></h1>
-        <p class="welcome__subtitle">{{ leagueLine }}</p>
-        <div class="welcome__chips">
-          <span class="chip" :class="`chip--${connection.tone}`">
-            <i aria-hidden="true" />
-            {{ connection.text }}
-          </span>
+    <PageHeader :title="clubName" :description="leagueLine">
+      <template #leading>
+        <ClubBadge :name="clubName" :size="56" />
+      </template>
+      <template #meta>
+        <span class="hero-chip" :class="`hero-chip--${connection.tone}`">
+          <i aria-hidden="true" />{{ connection.text }}
+        </span>
+      </template>
+      <template #actions>
+        <div class="season-card">
+          <span class="season-card__label">当前存档</span>
+          <strong class="season-card__value">{{ displayText(session.activeSave?.name) }}</strong>
+          <span class="season-card__meta">{{ displayText(session.activeSave?.game_version) }}</span>
         </div>
-      </div>
-      <div class="welcome__actions">
         <el-button type="primary" @click="go('/data')">同步游戏数据</el-button>
         <el-button :loading="overviewLoading || squadLoading" @click="loadAll">刷新</el-button>
-      </div>
-    </section>
+      </template>
+      <template #tabs>
+        <button
+          v-for="tab in dashboardTabs"
+          :key="tab.id"
+          type="button"
+          :class="{ 'is-active': dashboardTab === tab.id }"
+          @click="jumpToTab(tab)"
+        >
+          {{ tab.label }}
+        </button>
+      </template>
+    </PageHeader>
 
-    <ErrorState
-      v-if="overviewError && !overview"
-      :error="overviewError"
-      title="首页数据加载失败"
-      @retry="loadAll"
-    />
+    <template v-if="overviewError && !overview">
+      <ErrorState :error="overviewError" title="首页数据加载失败" @retry="loadAll" />
+      <div class="first-run-actions">
+        <el-button type="primary" @click="go('/data')">打开数据中心</el-button>
+      </div>
+    </template>
 
     <EmptyState
       v-else-if="!overviewLoading && !hasPlayers"
@@ -577,58 +641,30 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
     </EmptyState>
 
     <template v-else>
-      <StatStrip :items="statusItems" dense />
-
-      <SectionCard
-        title="AI 总监简报"
-        subtitle="先回答最重要的问题：最大问题、机会、合同风险、关注球员与下一步"
-        accent
-      >
-        <el-skeleton v-if="(squadLoading && !squad) || (oppLoading && !opportunities)" :rows="5" animated />
-        <EmptyState
-          v-else-if="!squad"
-          title="还没有球队上下文"
-          description="指定本队并导入扫描后，这里会给出最大问题、引援机会、合同风险与下一步建议。"
-          compact
-        >
-          <el-button size="small" type="primary" @click="go('/data')">同步游戏数据</el-button>
-        </EmptyState>
-        <ol v-else class="brief">
-          <li v-for="row in briefing" :key="row.key" class="brief__row" :class="`brief__row--${row.tone}`">
-            <span class="brief__label">{{ row.label }}</span>
-            <div class="brief__body">
-              <p class="brief__title">{{ row.title }}</p>
-              <p class="brief__detail">{{ row.detail }}</p>
-            </div>
-            <button v-if="row.to" type="button" class="brief__link" :aria-label="`查看${row.label}`" @click="go(row.to)">
-              查看 →
-            </button>
-          </li>
-        </ol>
-        <template #footer>
-          <div class="brief-footer">
-            <span>简报只使用当前存档可观测字段；缺失字段会说明原因，不会被记为 0，也不会把推测当成游戏真实属性。</span>
-            <el-button link type="primary" size="small" @click="go('/director')">查看九段式结论 →</el-button>
-          </div>
-        </template>
-      </SectionCard>
-
-      <div class="sm-grid sm-grid--kpi">
+      <div id="dash-kpi" class="sm-grid sm-grid--4">
         <KpiCard
           label="一线队人数"
+          icon="players"
+          icon-tone="blue"
           :value="squadAvailable ? formatInt(squad?.squad_size) : EMPTY"
+          unit="人"
           :hint="squadAvailable ? `全库球员 ${formatInt(overview?.players)}` : '未指定本队'"
           :loading="squadLoading && !squad"
           to="/squad"
         />
         <KpiCard
           label="平均年龄"
+          icon="development"
+          icon-tone="green"
           :value="formatDecimal(squad?.age_structure.average_age, 1)"
+          unit="岁"
           :hint="squad?.age_structure.median_age ? `中位 ${formatDecimal(squad.age_structure.median_age, 1)} 岁` : '需要阵容数据'"
           :loading="squadLoading && !squad"
         />
         <KpiCard
-          label="阵容综合评分"
+          label="阵容评分"
+          icon="performance"
+          icon-tone="violet"
           :value="formatDecimal(squad?.score ?? null, 1)"
           :hint="squad?.profile?.name ? `模板：${squad.profile.name}` : '需要阵容数据'"
           tone="accent"
@@ -637,6 +673,8 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
         />
         <KpiCard
           label="球队身价"
+          icon="transfers"
+          icon-tone="orange"
           :value="teamValue.total === null ? EMPTY : formatMoney(teamValue.total)"
           :hint="
             teamValue.totalPlayers > 0
@@ -648,20 +686,104 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
         />
       </div>
 
-      <div class="sm-grid sm-grid--wide-left">
-        <ChartCard
-          title="阵容短板"
-          subtitle="六维归一化评分；缺失维度不按 0 绘入"
-          :loading="squadLoading && !squad"
-          :empty="!squadLoading && !squadAvailable"
-          empty-title="暂无六维评分"
-          empty-description="指定本队后，后端会返回覆盖、深度、年龄、契合、薪资与潜力六个维度。"
-          :footnote="radarFootnote"
-        >
-          <EChart :option="squadRadarOption" height="240px" aria-label="阵容六维能力雷达" />
-        </ChartCard>
+      <div class="dash-main">
+        <div id="dash-ai" class="dash-main__col">
+          <SectionCard
+            title="AI 总监关键建议"
+            subtitle="基于当前存档真实字段生成，按优先级排序"
+            accent
+          >
+            <template #actions>
+              <el-button link type="primary" size="small" @click="go('/director')">查看全部 →</el-button>
+            </template>
+            <el-skeleton v-if="(squadLoading && !squad) || (oppLoading && !opportunities)" :rows="5" animated />
+            <EmptyState
+              v-else-if="!squad"
+              title="还没有球队上下文"
+              description="指定本队并导入扫描后，这里会给出最大问题、引援机会、合同风险与下一步建议。"
+              compact
+            >
+              <el-button size="small" type="primary" @click="go('/data')">同步游戏数据</el-button>
+            </EmptyState>
+            <ol v-else class="advice-list">
+              <li
+                v-for="(row, index) in briefing"
+                :key="row.key"
+                class="advice"
+                :class="`advice--${row.tone}`"
+              >
+                <span class="advice__badge">{{ briefPriority(index) }}</span>
+                <div class="advice__body">
+                  <p class="advice__label">{{ row.label }}</p>
+                  <p class="advice__title">{{ row.title }}</p>
+                  <p class="advice__detail">{{ row.detail }}</p>
+                </div>
+                <el-button v-if="row.to" size="small" @click="go(row.to)">查看详情</el-button>
+              </li>
+            </ol>
+            <template #footer>
+              <div class="brief-footer">
+                <span>只使用当前存档可观测字段；缺失字段会说明原因，不会被记为 0。</span>
+                <el-button link type="primary" size="small" @click="go('/director')">查看九段式结论 →</el-button>
+              </div>
+            </template>
+          </SectionCard>
+        </div>
+
+        <div id="dash-squad" class="dash-main__col">
+          <ChartCard
+            title="阵容短板分析"
+            subtitle="六维归一化评分；缺失维度不按 0 绘入"
+            :loading="squadLoading && !squad"
+            :empty="!squadLoading && !squadAvailable"
+            empty-title="暂无六维评分"
+            empty-description="指定本队后，后端会返回覆盖、深度、年龄、契合、薪资与潜力六个维度。"
+            :footnote="radarFootnote"
+          >
+            <EChart :option="squadRadarOption" height="248px" aria-label="阵容六维能力雷达" />
+          </ChartCard>
+        </div>
+
+        <div id="dash-transfers" class="dash-main__col">
+          <SectionCard title="近期转会动态" subtitle="按转会日期倒序">
+            <template #actions>
+              <el-button link type="primary" size="small" @click="go('/transfers')">查看全部 →</el-button>
+            </template>
+            <el-skeleton v-if="transfersLoading && recentTransfers.length === 0" :rows="4" animated />
+            <ErrorState v-else-if="transfersError" :error="transfersError" compact @retry="loadAll" />
+            <EmptyState
+              v-else-if="recentTransfers.length === 0"
+              title="还没有转会记录"
+              description="导入包含转会数据的扫描后，最近交易会显示在这里。"
+              compact
+            />
+            <ul v-else class="feed">
+              <li v-for="row in recentTransfers" :key="row.id">
+                <button type="button" class="feed__row" @click="go('/transfers')">
+                  <ClubBadge :name="row.to_club || row.from_club" :size="30" />
+                  <span class="feed__main">
+                    <span class="feed__name"><PlayerName :name="row.player_name" density="inline" size="sm" /></span>
+                    <span class="feed__meta">{{ displayText(row.from_club) }} → {{ displayText(row.to_club) }}</span>
+                  </span>
+                  <span class="feed__side">
+                    <span class="feed__tag" :class="`feed__tag--${transferTone(row)}`">{{ transferDirection(row) }}</span>
+                    <span class="feed__fee sm-num">{{ formatMoneyFor(row.effective_fee, row.currency) }}</span>
+                    <span class="feed__date">{{ displayText(row.transfer_date) }}</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </SectionCard>
+        </div>
+      </div>
+
+      <div class="dash-bottom">
+        <TransferFlowCard :save-id="session.activeSaveId" />
 
         <SectionCard title="合同风险提醒" subtitle="按合同到期日分桶，只展示最近 5 名球员">
+          <template #actions>
+            <el-button link type="primary" size="small" @click="go('/squad')">查看全部 →</el-button>
+          </template>
           <el-skeleton v-if="squadLoading && !squad" :rows="4" animated />
           <EmptyState
             v-else-if="contractRiskTop.length === 0"
@@ -669,27 +791,35 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
             :description="contracts?.today ? `按游戏日期 ${contracts.today} 计算。` : '游戏日期暂不可用，合同分桶已暂停。'"
             compact
           />
-          <ul v-else class="risk-list">
-            <li v-for="row in contractRiskTop" :key="row.instance_id" class="risk-row">
-              <router-link class="risk-row__name" :to="`/squad`">
-                <PlayerName :name="row.name" :name-zh="row.name_zh" density="inline" size="sm" />
-              </router-link>
-              <span class="risk-row__date sm-num">{{ formatDate(row.contract_end) }}</span>
-              <span class="risk-row__value sm-num">{{ formatMoney(row.market_value) }}</span>
-              <span class="risk-row__tag" :class="`risk-row__tag--${row.tone}`">{{ row.riskLabel }}</span>
-            </li>
-          </ul>
+          <table v-else class="risk-table">
+            <thead>
+              <tr>
+                <th scope="col">球员</th>
+                <th scope="col">位置</th>
+                <th scope="col">合同到期</th>
+                <th scope="col">风险等级</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in contractRiskTop" :key="row.instance_id" @click="go('/squad')">
+                <td>
+                  <PlayerName :name="row.name" :name-zh="row.name_zh" density="inline" size="sm" />
+                </td>
+                <td>{{ positionOf(row.instance_id) }}</td>
+                <td class="sm-num">{{ formatDate(row.contract_end) }}</td>
+                <td>
+                  <span class="risk-pill" :class="`risk-pill--${row.tone}`">{{ row.riskLabel }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
           <template #footer>
             <div class="risk-footer">
               <TrustBadge state="computed" label="合同日期来自游戏字段" />
-              <button type="button" class="link-btn" @click="go('/squad')">查看全部 →</button>
             </div>
           </template>
         </SectionCard>
       </div>
-
-      <TransferFlowCard :save-id="session.activeSaveId" />
-
 
       <div class="sm-grid sm-grid--wide-left">
         <SectionCard title="值得关注的球员" subtitle="按身价排序的前 5 名">
@@ -720,29 +850,41 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
           </template>
         </SectionCard>
 
-        <SectionCard title="重要提醒" subtitle="需要你处理或了解的事项；不展示没有行动价值的系统日志" dense>
-        <EmptyState
-          v-if="highlights.length === 0"
-          title="暂时没有需要处理的事项"
-          description="位置短板、合同风险与关注提醒会在这里集中出现。"
-          compact
-        />
-        <ul v-else class="highlights">
-          <li v-for="item in highlights" :key="item.title" class="highlight" :class="`highlight--${item.tone}`">
-            <span class="highlight__dot" aria-hidden="true" />
-            <div class="highlight__body">
-              <p class="highlight__title">{{ item.title }}</p>
-              <p class="highlight__detail">{{ item.detail }}</p>
-            </div>
-            <button v-if="item.to" type="button" class="highlight__link" :aria-label="`查看 ${item.title}`" @click="go(item.to)">
-              →
-            </button>
-          </li>
-        </ul>
+        <SectionCard title="重要提醒" subtitle="需要你处理或了解的事项" dense>
+          <EmptyState
+            v-if="highlights.length === 0"
+            title="暂时没有需要处理的事项"
+            description="位置短板、合同风险与关注提醒会在这里集中出现。"
+            compact
+          />
+          <ul v-else class="highlights">
+            <li v-for="item in highlights" :key="item.title" class="highlight" :class="`highlight--${item.tone}`">
+              <span class="highlight__dot" aria-hidden="true" />
+              <div class="highlight__body">
+                <p class="highlight__title">{{ item.title }}</p>
+                <p class="highlight__detail">{{ item.detail }}</p>
+              </div>
+              <button v-if="item.to" type="button" class="highlight__link" :aria-label="`查看 ${item.title}`" @click="go(item.to)">
+                →
+              </button>
+            </li>
+          </ul>
         </SectionCard>
       </div>
 
-      <SectionCard title="最近转会动态" subtitle="按转会日期倒序的前 5 条" flush>
+      <SectionCard title="快捷入口" dense>
+        <div class="quick-links">
+          <router-link v-for="link in quickLinks" :key="link.to" :to="link.to" class="quick-link">
+            <span class="quick-link__icon"><AppIcon :name="link.icon" :size="16" /></span>
+            <span class="quick-link__text">
+              <span class="quick-link__title">{{ link.title }}</span>
+              <span class="quick-link__desc">{{ link.description }}</span>
+            </span>
+          </router-link>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="最近转会记录" subtitle="按转会日期倒序的前 5 条" flush>
         <DataTable
           :columns="transferColumns"
           :rows="recentTransfers"
@@ -757,21 +899,11 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
         />
       </SectionCard>
 
-      <SectionCard title="快捷入口" dense>
-        <div class="quick-links">
-          <router-link v-for="link in quickLinks" :key="link.to" :to="link.to" class="quick-link">
-            <span class="quick-link__icon"><AppIcon :name="link.icon" :size="16" /></span>
-            <span class="quick-link__text">
-              <span class="quick-link__title">{{ link.title }}</span>
-              <span class="quick-link__desc">{{ link.description }}</span>
-            </span>
-          </router-link>
-        </div>
-      </SectionCard>
-
       <details class="sm-details">
-        <summary>更多数据洞察（图表、覆盖度与导入记录）</summary>
+        <summary>更多数据洞察（状态、图表、覆盖度与导入记录）</summary>
         <div class="sm-details__body advanced">
+          <StatStrip :items="statusItems" dense />
+
           <div class="sm-grid sm-grid--wide-left">
             <ChartCard
               title="球队实力趋势"
@@ -877,308 +1009,360 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 </template>
 
 <style scoped>
-/* ---------- 欢迎区 ---------- */
-
-.welcome {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--sm-space-5);
-  padding: var(--sm-space-6);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--sm-radius-xl);
-  background:
-    radial-gradient(720px 320px at 88% -40%, rgba(52, 120, 246, 0.42), transparent 68%),
-    radial-gradient(420px 260px at 8% 120%, rgba(52, 120, 246, 0.18), transparent 70%),
-    var(--sm-gradient-hero);
-  box-shadow: 0 18px 44px -30px rgba(20, 36, 58, 0.6);
-  overflow: hidden;
-}
-
-.welcome::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: linear-gradient(100deg, transparent 62%, rgba(0, 0, 0, 0.55));
-  pointer-events: none;
-}
-
-.welcome__body {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sm-space-2);
-  min-width: 0;
-}
-
-.welcome__title {
-  color: #ffffff;
-  font-size: var(--sm-fs-2xl);
-  font-weight: var(--sm-fw-semibold);
-  letter-spacing: -0.02em;
-  line-height: var(--sm-lh-tight);
-}
-
-.welcome__name {
-  color: #9dc0ff;
-}
-
-.welcome__subtitle {
-  color: rgba(226, 235, 247, 0.76);
-  font-size: var(--sm-fs-sm);
-}
-
-.welcome__eyebrow {
-  color: rgba(201, 214, 232, 0.66);
-  font-size: var(--sm-fs-2xs);
-  font-weight: var(--sm-fw-semibold);
-  letter-spacing: var(--sm-tracking-label);
-  text-transform: uppercase;
-}
-
-.welcome__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sm-space-2);
-  margin-top: var(--sm-space-1);
-}
-
-.chip {
+/* ---------- 首页 Hero ---------- */
+.hero-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px var(--sm-space-2);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid var(--sm-border);
   border-radius: var(--sm-radius-pill);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e4ecf7;
+  background: var(--sm-surface-2);
+  color: var(--sm-text-2);
   font-size: var(--sm-fs-2xs);
   white-space: nowrap;
 }
 
-.chip i {
+.hero-chip i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.5);
+  background: var(--sm-success);
 }
 
-.chip--ok {
-  border-color: rgba(22, 163, 106, 0.5);
+.hero-chip--ok {
+  color: var(--sm-status-success);
 }
 
-.chip--ok i {
-  background: #3fd08f;
+.hero-chip--warn i {
+  background: var(--sm-warn);
 }
 
-.chip--warn {
-  border-color: rgba(233, 162, 59, 0.5);
+.hero-chip--idle {
+  color: var(--sm-text-3);
 }
 
-.chip--warn i {
-  background: #f0b45f;
+.hero-chip--idle i {
+  background: var(--sm-text-3);
 }
 
-.welcome__actions {
-  position: relative;
-  z-index: 1;
+.first-run-actions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
   gap: var(--sm-space-2);
 }
 
-/* 深色英雄区上的次级按钮：保持可读对比。 */
-.welcome__actions :deep(.el-button:not(.el-button--primary)) {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-}
-
-.welcome__actions :deep(.el-button:not(.el-button--primary):hover) {
-  border-color: rgba(255, 255, 255, 0.5);
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-}
-
-/* ---------- AI 总监简报 ---------- */
-
-.brief {
+.season-card {
   display: flex;
   flex-direction: column;
-  gap: var(--sm-space-2);
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.brief__row {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--sm-space-3);
-  padding: var(--sm-space-2) var(--sm-space-3);
+  gap: 1px;
+  min-width: 148px;
+  padding: 7px 12px;
   border: 1px solid var(--sm-border);
-  border-left: 2px solid var(--sm-accent-blue);
-  border-radius: var(--sm-radius-sm);
+  border-radius: var(--sm-radius-md);
   background: var(--sm-surface-2);
 }
 
-.brief__row--warn {
-  border-left-color: var(--sm-status-warning);
-}
-
-.brief__row--danger {
-  border-left-color: var(--sm-status-danger);
-}
-
-.brief__label {
+.season-card__label {
   color: var(--sm-text-3);
-  font-size: var(--sm-fs-2xs);
-  letter-spacing: var(--sm-tracking-label);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.season-card__value {
+  max-width: 200px;
+  overflow: hidden;
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-sm);
+  font-weight: var(--sm-fw-semibold);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.brief__body {
+.season-card__meta {
+  color: var(--sm-text-3);
+  font-size: 10px;
+}
+
+/* ---------- 主网格 ---------- */
+.dash-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr) minmax(260px, 1fr);
+  gap: var(--sm-space-4);
+  align-items: stretch;
+}
+
+.dash-main__col {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
 }
 
-.brief__title {
+.dash-main__col > * {
+  flex: 1 1 auto;
+}
+
+.dash-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  gap: var(--sm-space-4);
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .dash-main {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+
+  .dash-main__col:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 980px) {
+  .dash-main,
+  .dash-bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-main__col:last-child {
+    grid-column: auto;
+  }
+}
+
+/* ---------- AI 建议 ---------- */
+.advice-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sm-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.advice {
+  display: flex;
+  align-items: center;
+  gap: var(--sm-space-3);
+  padding: 10px 12px;
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-md);
+  background: var(--sm-surface-2);
+}
+
+.advice__badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-accent-weak);
+  color: var(--sm-accent-blue);
+  font-size: 10px;
+  font-weight: var(--sm-fw-semibold);
+}
+
+.advice--danger .advice__badge {
+  background: var(--sm-danger-weak);
+  color: var(--sm-status-danger);
+}
+
+.advice--warn .advice__badge {
+  background: var(--sm-warn-weak);
+  color: var(--sm-status-warning);
+}
+
+.advice__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.advice__label {
+  color: var(--sm-text-3);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.advice__title {
   color: var(--sm-text-primary);
   font-size: var(--sm-fs-sm);
-  font-weight: var(--sm-fw-medium);
+  font-weight: var(--sm-fw-semibold);
+  line-height: 1.45;
 }
 
-.brief__detail {
+.advice__detail {
   color: var(--sm-text-2);
-  font-size: var(--sm-fs-2xs);
-  line-height: 1.6;
-}
-
-.brief__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--sm-accent-cyan);
-  font: inherit;
-  font-size: var(--sm-fs-2xs);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.brief__link:hover {
-  text-decoration: underline;
+  font-size: var(--sm-fs-xs);
+  line-height: 1.55;
 }
 
 .brief-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sm-space-2);
-  flex-wrap: wrap;
+  gap: var(--sm-space-3);
+  color: var(--sm-text-3);
+  font-size: var(--sm-fs-2xs);
 }
 
-/* ---------- 关注点 ---------- */
-
-.highlights {
+/* ---------- 转会动态 ---------- */
+.feed {
   display: flex;
   flex-direction: column;
-  gap: var(--sm-space-2);
-  padding: 0;
+  gap: 2px;
   margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-.highlight {
+.feed__row {
   display: flex;
-  align-items: flex-start;
-  gap: var(--sm-space-2);
-  padding: var(--sm-space-2) var(--sm-space-3);
-  border: 1px solid var(--sm-border);
-  border-left: 2px solid var(--sm-border-strong);
-  border-radius: var(--sm-radius-sm);
-  background: var(--sm-surface-2);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--sm-border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--sm-dur-1) var(--sm-ease-out);
 }
 
-.highlight--info {
-  border-left-color: var(--sm-accent-blue);
+.feed li:last-child .feed__row {
+  border-bottom: 0;
 }
 
-.highlight--warn {
-  border-left-color: var(--sm-status-warning);
+.feed__row:hover {
+  background: var(--sm-surface-hover);
 }
 
-.highlight--danger {
-  border-left-color: var(--sm-status-danger);
-}
-
-.highlight__dot {
-  width: 5px;
-  height: 5px;
-  margin-top: 6px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--sm-accent-blue);
-}
-
-.highlight--warn .highlight__dot {
-  background: var(--sm-status-warning);
-}
-
-.highlight--danger .highlight__dot {
-  background: var(--sm-status-danger);
-}
-
-.highlight__body {
+.feed__main {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-.highlight__title {
+.feed__name {
+  overflow: hidden;
   color: var(--sm-text-primary);
   font-size: var(--sm-fs-sm);
   font-weight: var(--sm-fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.highlight__detail {
+.feed__meta {
+  overflow: hidden;
+  color: var(--sm-text-3);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex: 0 0 auto;
+}
+
+.feed__tag {
+  padding: 0 6px;
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-surface-3);
+  color: var(--sm-text-2);
+  font-size: 10px;
+}
+
+.feed__tag--in {
+  background: var(--sm-success-weak);
+  color: var(--sm-status-success);
+}
+
+.feed__tag--out {
+  background: var(--sm-warn-weak);
+  color: var(--sm-status-warning);
+}
+
+.feed__fee {
+  color: var(--sm-text-primary);
+  font-size: var(--sm-fs-xs);
+  font-weight: var(--sm-fw-medium);
+}
+
+.feed__date {
+  color: var(--sm-text-3);
+  font-size: 10px;
+}
+
+/* ---------- 合同风险 ---------- */
+.risk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sm-fs-sm);
+}
+
+.risk-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--sm-border);
+  background: var(--sm-surface-2);
   color: var(--sm-text-2);
   font-size: var(--sm-fs-2xs);
-  line-height: 1.6;
+  font-weight: var(--sm-fw-semibold);
+  text-align: left;
+  white-space: nowrap;
 }
 
-.highlight__link {
-  margin-left: auto;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--sm-text-3);
-  font-size: var(--sm-fs-sm);
+.risk-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--sm-border);
+  color: var(--sm-text);
+  white-space: nowrap;
+}
+
+.risk-table tbody tr {
   cursor: pointer;
 }
 
-.highlight__link:hover {
-  color: var(--sm-accent-cyan);
+.risk-table tbody tr:hover td {
+  background: var(--sm-surface-hover);
 }
 
-/* ---------- 身价列表 ---------- */
+.risk-table tbody tr:last-child td {
+  border-bottom: 0;
+}
 
+.risk-pill {
+  display: inline-flex;
+  padding: 1px 8px;
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-warn-weak);
+  color: var(--sm-status-warning);
+  font-size: 10px;
+  font-weight: var(--sm-fw-medium);
+}
+
+.risk-pill--danger {
+  background: var(--sm-danger-weak);
+  color: var(--sm-status-danger);
+}
+
+.risk-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* ---------- 值得关注 ---------- */
 .value-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sm-space-2);
-  padding: 0;
+  gap: 2px;
   margin: 0;
+  padding: 0;
   list-style: none;
 }
 
@@ -1186,13 +1370,12 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px var(--sm-space-3);
-  padding-bottom: var(--sm-space-2);
+  gap: 4px 12px;
+  padding: 7px 4px;
   border-bottom: 1px solid var(--sm-border);
 }
 
 .value-row:last-child {
-  padding-bottom: 0;
   border-bottom: 0;
 }
 
@@ -1208,34 +1391,31 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
   text-decoration: none;
 }
 
-.value-row__main:hover .value-row__name {
-  color: var(--sm-accent-cyan);
-}
-
 .value-row__name {
+  overflow: hidden;
   color: var(--sm-text-primary);
   font-size: var(--sm-fs-sm);
   font-weight: var(--sm-fw-medium);
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .value-row__meta {
   color: var(--sm-text-3);
-  font-size: var(--sm-fs-2xs);
+  font-size: 10px;
 }
 
 .value-row__amount {
-  color: var(--sm-text);
+  color: var(--sm-text-primary);
   font-size: var(--sm-fs-sm);
   font-weight: var(--sm-fw-semibold);
 }
 
 .value-row__bar {
   grid-column: 1 / -1;
+  display: block;
   height: 3px;
-  border-radius: 2px;
+  border-radius: 3px;
   background: var(--sm-surface-3);
   overflow: hidden;
 }
@@ -1243,91 +1423,84 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 .value-row__bar i {
   display: block;
   height: 100%;
-  border-radius: 2px;
-  background: var(--sm-gradient-accent);
+  border-radius: 3px;
+  background: var(--sm-accent-blue);
+  opacity: 0.7;
 }
 
 .link-btn {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--sm-accent-cyan);
+  color: var(--sm-accent-blue);
   font: inherit;
+  font-size: var(--sm-fs-xs);
   cursor: pointer;
 }
 
-.link-btn:hover {
-  text-decoration: underline;
-}
-
-/* ---------- 合同风险 ---------- */
-
-.risk-list {
+/* ---------- 重要提醒 ---------- */
+.highlights {
   display: flex;
   flex-direction: column;
-  gap: var(--sm-space-1);
-  padding: 0;
+  gap: 6px;
   margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-.risk-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px 96px 68px;
-  align-items: center;
-  gap: var(--sm-space-2);
-  padding: var(--sm-space-1) 0;
-  border-bottom: 1px solid var(--sm-border);
-  font-size: var(--sm-fs-2xs);
+.highlight {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-surface-2);
 }
 
-.risk-row:last-child {
-  border-bottom: 0;
+.highlight__dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--sm-accent-blue);
 }
 
-.risk-row__name {
+.highlight--warn .highlight__dot {
+  background: var(--sm-warn);
+}
+
+.highlight--danger .highlight__dot {
+  background: var(--sm-danger);
+}
+
+.highlight__body {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
+}
+
+.highlight__title {
   color: var(--sm-text-primary);
   font-size: var(--sm-fs-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: var(--sm-fw-medium);
 }
 
-.risk-row__date,
-.risk-row__value {
+.highlight__detail {
   color: var(--sm-text-2);
-  text-align: right;
-  white-space: nowrap;
+  font-size: var(--sm-fs-xs);
 }
 
-.risk-row__tag {
-  justify-self: end;
-  padding: 1px 6px;
-  border-radius: var(--sm-radius-pill);
-  font-size: var(--sm-fs-2xs);
-  white-space: nowrap;
+.highlight__link {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sm-accent-blue);
+  font-size: var(--sm-fs-sm);
+  cursor: pointer;
 }
 
-.risk-row__tag--danger {
-  background: rgba(217, 75, 75, 0.12);
-  color: var(--sm-status-danger);
-}
-
-.risk-row__tag--warning {
-  background: rgba(233, 162, 59, 0.14);
-  color: var(--sm-status-warning);
-}
-
-.risk-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sm-space-2);
-}
-
-/* ---------- 快捷入口 / 高级区 ---------- */
-
+/* ---------- 快捷入口 ---------- */
 .quick-links {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -1336,9 +1509,9 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 
 .quick-link {
   display: flex;
-  align-items: flex-start;
-  gap: var(--sm-space-2);
-  padding: var(--sm-space-2) var(--sm-space-3);
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
   border: 1px solid var(--sm-border);
   border-radius: var(--sm-radius-md);
   background: var(--sm-surface-2);
@@ -1357,19 +1530,16 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 .quick-link__icon {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  border: 1px solid var(--sm-border);
+  width: 30px;
+  height: 30px;
   border-radius: var(--sm-radius-sm);
+  background: var(--sm-accent-weak);
   color: var(--sm-accent-blue);
-  background: var(--sm-surface);
 }
 
 .quick-link__text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
   min-width: 0;
 }
 
@@ -1380,11 +1550,14 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 }
 
 .quick-link__desc {
+  overflow: hidden;
   color: var(--sm-text-3);
-  font-size: var(--sm-fs-2xs);
-  line-height: 1.5;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* ---------- 高级区 ---------- */
 .advanced {
   display: flex;
   flex-direction: column;
@@ -1395,41 +1568,32 @@ watch([() => session.activeSaveId, () => session.dataRevision], () => void loadA
 .coverage-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sm-space-3);
+  gap: var(--sm-space-2);
 }
 
 .notes {
   display: flex;
   flex-direction: column;
-  gap: var(--sm-space-1);
-  padding-left: var(--sm-space-4);
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
   color: var(--sm-text-2);
   font-size: var(--sm-fs-xs);
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
-@media (max-width: 1180px) {
-  .welcome {
+@media (max-width: 720px) {
+  .season-card {
+    width: 100%;
+  }
+
+  .advice {
+    flex-wrap: wrap;
+  }
+
+  .brief-footer {
     flex-direction: column;
     align-items: flex-start;
-  }
-
-  .welcome__actions {
-    justify-content: flex-start;
-  }
-}
-
-@media (max-width: 640px) {
-  .welcome {
-    padding: var(--sm-space-4);
-  }
-
-  .welcome__title {
-    font-size: var(--sm-fs-xl);
-  }
-
-  .welcome__actions :deep(.el-button) {
-    flex: 1 1 auto;
   }
 }
 </style>
