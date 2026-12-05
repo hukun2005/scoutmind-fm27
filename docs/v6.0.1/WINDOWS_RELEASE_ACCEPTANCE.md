@@ -2,9 +2,9 @@
 
 ## 当前状态
 
-- 已重新构建 **6.0.1** 安装包，包含 27.1.1 版本闸门修复与被动同步自动启动；
-- 安装包：`release/ScoutMind-FM27-Setup-x64.exe`，192,687,817 字节（183.8 MB）；
-- SHA256：`1c52379f3b3842af19d4edbd0ffdea39fd999819ded829ecdbd22a1c8b1f1d86`；
+- 已重新构建 **6.0.1** 安装包，包含 27.1.1 版本闸门修复、窗口国家解析（nation_id→England）、冬窗赛季标签修正与被动同步自动启动；
+- 安装包：`release/ScoutMind-FM27-Setup-x64.exe`，193,247,828 字节（184.3 MB）；
+- SHA256：`39ed015b6a15782979667fad2df04066bbd8937d8fbfc51e0ceb66a06b5bd430`；
 - 已确认打包后端包含 `fmsave-0.17.0.dist-info`；
 - 未在干净 Windows 环境执行安装/卸载往返；
 - 未在安装后实测自动启动被动同步。
@@ -15,10 +15,10 @@
 | --- | --- | --- |
 | 后端源码可启动 | PASS | 系列测试通过 |
 | 真实存档解析 | PASS | 27.1.1 / schema 36，11,779 条入库 |
-| 前端 V6 构建 | 待本轮复验 | 本轮未改前端，沿用 PR #70 构建 |
+| 前端 V6 构建 | PASS | CI Frontend (typecheck + build) |
 | 桌面端环境变量 | PASS（代码） | `sys.frozen` 自动启动被动同步 |
-| 安装包包含新代码 | PASS | 6.0.1，含 fmsave 与版本闸门修复 |
-| 安装包 SHA256 | PASS | `1c52379f3b3842af19d4edbd0ffdea39fd999819ded829ecdbd22a1c8b1f1d86` |
+| 安装包包含新代码 | PASS | 6.0.1，含 fmsave、v6.0.1 全部提交 |
+| 安装包 SHA256 | PASS | `39ed015b6a15782979667fad2df04066bbd8937d8fbfc51e0ceb66a06b5bd430` |
 | 干净环境安装 | NOT_RUN | 需要独立 Windows 环境 |
 | 首次启动/迁移 | NOT_RUN | 需要安装后执行 |
 | 卸载保留用户数据 | NOT_RUN | 需要安装/卸载往返 |

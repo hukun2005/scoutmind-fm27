@@ -28,8 +28,9 @@
 | 不抢焦点/不操作游戏 | PASS | 仅只读文件 |
 | 游戏日期/货币一致性 | PARTIAL | 日期可信；币种未识别，保持 UNKNOWN |
 | 稳定性/性能 | PARTIAL | 58 秒解析已测；无游戏内 profiling |
-| CI | PENDING | PR #71，run 47534328070 进行中 |
-| Windows 安装包构建 | PASS | 6.0.1，192,687,817 字节，SHA256 `1c52379f...1f1d86` |
+| 后端完整回归（本地） | PASS | `pytest -q` 100%，exit 0（2026-12-05） |
+| CI | PENDING | PR #71，run 47535507482 进行中（5/6 job 已 PASS） |
+| Windows 安装包构建 | PASS | 6.0.1，193,247,828 字节，SHA256 `39ed015b...5bd430` |
 | Windows 干净环境安装 | NOT_RUN | 见 `WINDOWS_RELEASE_ACCEPTANCE.md` |
 
 ## 本轮决定性修复
