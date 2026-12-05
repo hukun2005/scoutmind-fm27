@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import FmSave, Transfer
+from app.models import FmSave, Transfer, TransferWindow
 from app.services import market_coverage, market_initialization, transfer_learning, transfer_windows
 from app.services.fm27_transfer_forensics.schema_registry import SchemaGateError, resolve_profile
 
@@ -45,6 +46,49 @@ def test_unknown_scope_never_gets_guessed_dates() -> None:
     specs = transfer_windows.derive_recent_windows(date(2026, 10, 1), country="Atlantis")
     assert all(spec.start_date is None and spec.end_date is None for spec in specs)
     assert all(spec.status == transfer_windows.WINDOW_DATE_UNKNOWN for spec in specs)
+
+
+def test_winter_window_season_matches_football_season_label() -> None:
+    specs = transfer_windows.derive_recent_windows(
+        date(2027, 8, 24), country="England", include_open=False
+    )
+    winter = next(spec for spec in specs if spec.window_type == "WINTER")
+    assert winter.start_date == date(2027, 1, 1)
+    assert winter.end_date == date(2027, 2, 2)
+    # 2027-01 属于 2026/27 赛季，标签必须与 season_for_date() 一致。
+    assert winter.season_id == transfer_windows.season_for_date(winter.start_date)
+
+
+def test_stale_winter_label_is_repaired_in_place(db: Session, save: FmSave) -> None:
+    stale = TransferWindow(
+        fm_save_id=save.id,
+        season_id="2027/28",
+        window_type="WINTER",
+        start_date=date(2027, 1, 1),
+        end_date=date(2027, 2, 2),
+    )
+    db.add(stale)
+    db.flush()
+    transfer_windows.ensure_windows(
+        db,
+        save.id,
+        date(2027, 8, 24),
+        country="England",
+        include_open=False,
+        trusted_game_date=True,
+    )
+    db.flush()
+    winter_rows = list(
+        db.scalars(
+            select(TransferWindow).where(
+                TransferWindow.fm_save_id == save.id,
+                TransferWindow.window_type == "WINTER",
+            )
+        )
+    )
+    assert len(winter_rows) == 1
+    assert winter_rows[0].id == stale.id
+    assert winter_rows[0].season_id == "2026/27"
 
 
 def test_trusted_save_date_is_used_for_windows(db: Session, save: FmSave) -> None:

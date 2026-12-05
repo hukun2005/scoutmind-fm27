@@ -161,10 +161,13 @@ def _window_dates(
         return None, None
     start_year, _end_year = bounds
     (start_month, start_day, end_month, end_day), _known = _policy_dates(policy_key, window_type)
+    # 冬窗发生在赛季第二年 1-2 月，必须与 ``season_for_date()`` 的赛季口径一致；
+    # 否则 2026/27 赛季冬窗会被标成 2027/28（2027-01 的 season_for_date 是 2026/27）。
+    year = start_year + 1 if window_type == WINDOW_WINTER else start_year
     try:
         return (
-            date(start_year, start_month, start_day),
-            date(start_year, end_month, end_day),
+            date(year, start_month, start_day),
+            date(year, end_month, end_day),
         )
     except ValueError:  # 策略数据错误时宁可返回未知，也不编造
         return None, None
@@ -352,6 +355,21 @@ def ensure_windows(
                 TransferWindow.window_type == spec.window_type,
             )
         )
+        if window is None and spec.start_date is not None:
+            # 兼容旧数据：历史版本把冬窗赛季标签记到了赛季起始年。重跑时按同一日期
+            # 区间修正标签，而不是再建一条重复窗口。
+            window = session.scalar(
+                select(TransferWindow).where(
+                    TransferWindow.fm_save_id == save_id,
+                    TransferWindow.window_type == spec.window_type,
+                    TransferWindow.start_date == spec.start_date,
+                    TransferWindow.end_date == spec.end_date,
+                    TransferWindow.season_id != spec.season_id,
+                )
+            )
+            if window is not None:
+                # 上面的查询已证明目标 (season_id, window_type) 没有被占用。
+                window.season_id = spec.season_id
         if window is None:
             window = TransferWindow(
                 fm_save_id=save_id,
