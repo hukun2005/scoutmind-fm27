@@ -1,6 +1,7 @@
 # V6.0.1 最终验收
 
 - 分支：`feature/v6.0.1-market-closure`
+- PR：https://github.com/hukun2005/scoutmind-fm27/pull/71
 - 基线 main：`45de2c0cf7639d22d52f6d9312c61ca873892030`
 - 状态口径：PASS / PARTIAL / FAIL / NOT_RUN / BLOCKED
 
@@ -26,8 +27,9 @@
 | 不抢焦点/不操作游戏 | PASS | 仅只读文件 |
 | 游戏日期/货币一致性 | PARTIAL | 日期可信；币种未识别，保持 UNKNOWN |
 | 稳定性/性能 | PARTIAL | 58 秒解析已测；无游戏内 profiling |
-| CI | PENDING | 待推送后运行 |
-| Windows 安装验收 | NOT_RUN | 见 `WINDOWS_RELEASE_ACCEPTANCE.md` |
+| CI | PENDING | PR #71 已推送，等待完整 CI |
+| Windows 安装包构建 | PASS | 6.0.1，SHA256 `1c52379f...1f1d86` |
+| Windows 干净环境安装 | NOT_RUN | 见 `WINDOWS_RELEASE_ACCEPTANCE.md` |
 
 ## 本轮决定性修复
 
