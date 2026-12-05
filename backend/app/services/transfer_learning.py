@@ -261,7 +261,7 @@ def _ensure_session(db: Session, save_id: int) -> tuple[TransferLearningSession,
     return session, True
 
 
-def _cursor(session: TransferLearningSession) -> dict[str, int]:
+def _cursor(session: TransferLearningSession) -> dict[str, Any]:
     raw = _loads(session.cursor_json)
     defaults = {
         "last_transfer_id": 0,
@@ -271,7 +271,12 @@ def _cursor(session: TransferLearningSession) -> dict[str, int]:
         "last_negotiation_event_id": 0,
         "last_feedback_id": 0,
     }
-    return {key: int(raw.get(key) or 0) for key in defaults}
+    # 游标 JSON 同时承载每存档初始化状态；写回时必须保留未知键，
+    # 否则一次增量学习就会把 window_initialization 抹掉并触发重复初始化。
+    cursor: dict[str, Any] = dict(raw)
+    for key, default in defaults.items():
+        cursor[key] = int(raw.get(key) or 0)
+    return cursor
 
 
 def _last_monitor_at(db: Session, save_id: int) -> datetime | None:

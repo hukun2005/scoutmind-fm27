@@ -198,8 +198,25 @@ def derive_recent_windows(
         ]
 
     policy_key = _policy_key(country, league)
-    _dates, known = _policy_dates(policy_key, WINDOW_SUMMER)
-    source = SOURCE_REFERENCE_POLICY if known else SOURCE_DEFAULT_REFERENCE
+    # 未匹配到国家/联赛策略时，默认区间只是“全球参考”，不能冒充该存档的真实窗口。
+    # 任务书要求不完整范围明确 UNKNOWN；因此这里不填入任何猜测日期。
+    if policy_key == "default":
+        return [
+            WindowSpec(
+                "UNKNOWN",
+                window_type,
+                None,
+                None,
+                SOURCE_DEFAULT_REFERENCE,
+                WINDOW_DATE_UNKNOWN,
+                policy_key,
+                country,
+                league,
+            )
+            for window_type in (WINDOW_SUMMER, WINDOW_WINTER)
+        ]
+
+    source = SOURCE_REFERENCE_POLICY
 
     specs: list[WindowSpec] = []
     for window_type in (WINDOW_SUMMER, WINDOW_WINTER):
@@ -286,10 +303,24 @@ def ensure_windows(
     country: str | None = None,
     league: str | None = None,
     include_open: bool = True,
+    trusted_game_date: bool | None = None,
 ) -> list[TransferWindow]:
-    """按可信游戏日期创建/更新最近两个窗口，返回它们。"""
+    """按可信游戏日期创建/更新最近两个窗口，返回它们。
+
+    ``trusted_game_date`` 用于调用方已经持有**独立可信来源**的场景（例如只读存档
+    ``fmsave`` 直接读到的游戏日期）。``None`` 时沿用 ``game_clock`` 的可信判定；
+    只有显式 ``True`` 才允许把调用方日期写入窗口，避免未验证日期污染。
+    """
     clock = game_clock.resolve(session, save_id)
-    effective_date = game_date if clock.is_verified else None
+    if trusted_game_date is True:
+        effective_date = game_date
+        trust_label = game_clock.GameDateTrust.SAVE_VERIFIED_GAME_DATE.value
+    elif trusted_game_date is False:
+        effective_date = None
+        trust_label = game_clock.GameDateTrust.UNKNOWN.value
+    else:
+        effective_date = game_date if clock.is_verified else None
+        trust_label = clock.trust.value
     if effective_date is not None and (country is None and league is None):
         country, league = resolve_club_scope(session, save_id)
     windows: list[TransferWindow] = []
@@ -321,11 +352,11 @@ def ensure_windows(
         window.source = spec.source
         window.anchor_game_date = effective_date
         window.evidence_json = (
-            f'{{"game_date": "{effective_date.isoformat()}", "trust": "{clock.trust.value}", '
+            f'{{"game_date": "{effective_date.isoformat()}", "trust": "{trust_label}", '
             f'"window_status": "{spec.status}", "policy": "{spec.policy_key}", '
             f'"country": "{country or ""}", "league": "{league or ""}"}}'
             if effective_date
-            else f'{{"game_date": null, "trust": "{clock.trust.value}", '
+            else f'{{"game_date": null, "trust": "{trust_label}", '
             f'"window_status": "{spec.status}", "reason": "no verified game date"}}'
         )
         windows.append(window)

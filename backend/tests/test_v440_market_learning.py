@@ -99,9 +99,13 @@ def _transfer(
 def test_season_and_recent_windows() -> None:
     assert transfer_windows.season_for_date(date(2026, 8, 1)) == "2026/27"
     assert transfer_windows.season_for_date(date(2026, 2, 1)) == "2025/26"
-    specs = transfer_windows.derive_recent_windows(date(2026, 10, 1))
+    specs = transfer_windows.derive_recent_windows(date(2026, 10, 1), country="England")
     assert {spec.window_type for spec in specs} == {"SUMMER", "WINTER"}
     assert all(spec.start_date is not None for spec in specs)
+    # 未识别国家/联赛不得用全球参考日期冒充该存档窗口。
+    unknown = transfer_windows.derive_recent_windows(date(2026, 10, 1))
+    assert all(spec.start_date is None for spec in unknown)
+    assert all(spec.status == transfer_windows.WINDOW_DATE_UNKNOWN for spec in unknown)
 
 
 def test_windows_have_no_dates_without_trusted_game_date(db, save) -> None:
@@ -205,7 +209,8 @@ def test_proposals_need_price_evidence_and_feedback_is_recorded(db, save) -> Non
 
 def test_market_initialization_reports_blocked_sources(db, save) -> None:
     report = market_initialization.initialize_market(db, save.id)
-    assert report["status"] in {"PARTIAL", "BLOCKED"}
+    assert report["status"] in {"PARTIAL", "BLOCKED", "BLOCKED_BY_SOURCE"}
+    assert report["initialization"]["save_id"] == save.id
     assert report["global_complete"] is False
     statuses = {item["key"]: item["status"] for item in report["sources"]}
     assert statuses["deal_table"] == "BLOCKED"

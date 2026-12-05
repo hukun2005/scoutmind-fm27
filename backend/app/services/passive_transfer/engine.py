@@ -302,7 +302,6 @@ class BackgroundTransferIntelligenceEngine:
             )
             capture = capture_result.to_dict()
             self.db.flush()
-            learning = bridge_verified_events(self.db, fm_save_id=save.id, game_date=facts.game_date)
             self._upsert_club_catalog(save.id, facts)
             ledger = self._sync_transfer_ledger(
                 Path(snapshot.snapshot_path),
@@ -311,10 +310,13 @@ class BackgroundTransferIntelligenceEngine:
                 notes,
                 save_name=save.name,
             )
+            # 账本同步必须先落库，再做学习桥；否则本轮新增真实交易要等下一次 tick 才学习。
+            learning = bridge_verified_events(self.db, fm_save_id=save.id, game_date=facts.game_date)
+            windows = self._refresh_transfer_windows(save.id, facts.game_date, notes)
             if ledger is not None:
-                payload_extra = {"ledger": ledger, "currency": currency_apply}
+                payload_extra = {"ledger": ledger, "currency": currency_apply, "windows": windows}
             else:
-                payload_extra = {"currency": currency_apply}
+                payload_extra = {"currency": currency_apply, "windows": windows}
             self._record_source_health(
                 save.id,
                 "fmsave",
@@ -449,6 +451,67 @@ class BackgroundTransferIntelligenceEngine:
         except Exception as exc:  # noqa: BLE001 - 账本失败不能杀死后台线程
             notes.append(f"转会账本同步失败：{type(exc).__name__}: {exc}")
             return None
+
+    def _refresh_transfer_windows(
+        self,
+        fm_save_id: int,
+        game_date: Any,
+        notes: list[str],
+    ) -> dict[str, Any]:
+        """账本同步后自动建立最近已结束的夏窗/冬窗并记录每存档初始化状态。
+
+        只读存档日期本身就是可信来源，因此显式 ``trusted_game_date=True``；
+        已 COMPLETED 的窗口不再重新进入扫描状态。
+        """
+        if game_date is None:
+            return {"status": "SKIPPED", "reason": "存档未提供游戏日期"}
+        try:
+            from .. import market_coverage, market_initialization, transfer_windows
+
+            windows = transfer_windows.ensure_windows(
+                self.db,
+                fm_save_id,
+                game_date,
+                include_open=False,
+                trusted_game_date=True,
+            )
+            states: list[dict[str, Any]] = []
+            for window in windows:
+                if window.scan_status != market_coverage.SCAN_COMPLETED:
+                    market_coverage.transition_scan_state(window, market_coverage.SCAN_QUEUED)
+                    market_coverage.transition_scan_state(window, market_coverage.SCAN_SCANNING)
+                    counts = transfer_windows.recompute_coverage(self.db, fm_save_id, window)
+                    market_coverage.transition_scan_state(window, market_coverage.SCAN_PARTIAL)
+                else:
+                    counts = transfer_windows.recompute_coverage(self.db, fm_save_id, window)
+                states.append(
+                    {
+                        "id": window.id,
+                        "season_id": window.season_id,
+                        "window_type": window.window_type,
+                        "start_date": window.start_date.isoformat() if window.start_date else None,
+                        "end_date": window.end_date.isoformat() if window.end_date else None,
+                        "scan_status": window.scan_status,
+                        "captured": counts["captured"],
+                        "verified": counts["verified"],
+                        "auto_captured": counts["auto_captured"],
+                    }
+                )
+            initialization = market_initialization.record_passive_window_state(
+                self.db,
+                fm_save_id,
+                windows,
+                game_date=game_date,
+                source="passive_sync",
+            )
+            notes.append(
+                "历史窗口：%s；初始化状态 %s"
+                % (" / ".join(f"{s['window_type']} {s['start_date']}→{s['end_date']}" for s in states), initialization["status"])
+            )
+            return {"status": initialization["status"], "windows": states, "initialization": initialization}
+        except Exception as exc:  # noqa: BLE001 - 窗口状态不能阻断游戏数据同步
+            notes.append(f"历史窗口刷新失败：{type(exc).__name__}: {exc}")
+            return {"status": "FAILED", "reason": f"{type(exc).__name__}: {exc}"}
 
     def _upsert_club_catalog(self, fm_save_id: int, facts: SaveFacts) -> None:
         """把 fmsave 的俱乐部目录写入 ``clubs``（按 uid 去重，不覆盖已有名称）。
@@ -761,6 +824,11 @@ def _scope_key(path: Any, save_name: str | None) -> str:
     name = (save_name or "").strip().lower()
     basis = f"{os.path.normcase(str(path))}|{name}"
     return "sb:v1:" + hashlib.sha256(basis.encode("utf-8")).hexdigest()[:40]
+
+
+def save_scope_key_for(path: Any, save_name: str | None) -> str:
+    """公开的存档作用域键；初始化与后台同步必须使用同一口径。"""
+    return _scope_key(path, save_name)
 
 
 def _loads(raw: str | None) -> dict[str, Any]:

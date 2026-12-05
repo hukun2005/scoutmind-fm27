@@ -28,6 +28,15 @@ from .extractor import ExtractionResult, extract_from_save
 from .repository import TransferLedgerRepository
 
 
+def _checkpoint_date(raw: object) -> date | None:
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(str(raw)[:10])
+    except ValueError:
+        return None
+
+
 class PassiveTransferRuntimeReader:
     """只读读取一个存档快照/文件。"""
 
@@ -163,6 +172,7 @@ class LedgerSyncOutcome:
     learning: dict[str, object] | None = None
     memory: dict[str, object] | None = None
     currency: dict[str, object] | None = None
+    game_date: date | None = None
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, object]:
@@ -176,6 +186,7 @@ class LedgerSyncOutcome:
             "learning": self.learning,
             "memory": self.memory,
             "currency": self.currency,
+            "game_date": self.game_date.isoformat() if self.game_date else None,
             "notes": list(self.notes),
         }
 
@@ -243,6 +254,7 @@ class PassiveTransferSyncSupervisor:
                     save_id=checkpoint.get("save_id"),
                     gate_state="OPEN",
                     counts=dict(checkpoint.get("counts") or {}),
+                    game_date=_checkpoint_date(checkpoint.get("game_date")),
                     notes=["文件大小与修改时间未变化：跳过整份存档解析"],
                 )
         result = self.reader.read(path)
@@ -254,6 +266,7 @@ class PassiveTransferSyncSupervisor:
             run_key=run_key,
             gate_state=result.gate_state,
             memory=self.memory.inspect(result.build),
+            game_date=result.game_date,
         )
         if write and save_scope_key:
             # 同一文件（大小/修改时间/schema 相同）已完成过同步时直接跳过：
@@ -262,6 +275,7 @@ class PassiveTransferSyncSupervisor:
             if checkpoint.get("run_key") == run_key:
                 outcome.status = "UNCHANGED"
                 outcome.counts = dict(checkpoint.get("counts") or {})
+                outcome.game_date = _checkpoint_date(checkpoint.get("game_date"))
                 outcome.notes.append("文件指纹与上次同步一致：跳过重复读取")
                 return outcome
         if result.gate_state != "OPEN":

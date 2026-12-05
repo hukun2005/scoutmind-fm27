@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -277,11 +278,16 @@ def create_app() -> FastAPI:
 
         if collection_scheduler.start():
             logger.info("采集调度中心已启动")
-        # V4.5.3：被动后台同步（只读）。默认关闭，由桌面 Agent 调用
-        # /background-sync/start，或在部署环境显式设置 SCOUTMIND_PASSIVE_SYNC_AUTOSTART=1。
+        # V6.0.1：被动后台同步（只读）。源码/测试默认关闭；打包后的桌面端自动开启，
+        # 新存档首次载入即可自动读取只读账本并在之后持续增量学习。
         import os as _os
 
-        if (_os.environ.get("SCOUTMIND_PASSIVE_SYNC_AUTOSTART") or "").lower() in {"1", "true", "yes"}:
+        _passive_autostart = (
+            (_os.environ.get("SCOUTMIND_PASSIVE_SYNC_AUTOSTART") or "").lower()
+            in {"1", "true", "yes"}
+            or bool(getattr(sys, "frozen", False))
+        )
+        if _passive_autostart:
             try:
                 from .services.passive_transfer import get_background_sync_runtime
 

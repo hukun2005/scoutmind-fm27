@@ -70,7 +70,15 @@ EVIDENCE_STATES = (DISCOVERED, CAPTURED, VERIFIED, FAILED, UNSUPPORTED, REVIEW_R
 _FAILED_STATUSES = frozenset({"unknown", "cancelled"})
 # 只有这些来源类型算「自动采集」；CSV/JSON/手工导入永远不增加自动覆盖率。
 AUTO_SOURCE_KINDS = frozenset({"reader", "live_reader", "deal_table", "ocr", "save_parse", "auto"})
+#: 历史账本直接使用 ``transfers.source`` 名称；没有 ``transfer_sources`` 行时也必须
+#: 识别为自动只读来源，否则真实自动采集会被误计为“导入”。
+AUTO_SOURCE_NAMES = frozenset(
+    {"fm27_transfer_man", "passive_sync", "fmsave", "transfer_ledger", "transfer_man"}
+)
 IMPORT_SOURCE_KINDS = frozenset({"csv", "json", "manual"})
+IMPORT_SOURCE_NAMES = frozenset(
+    {"import", "imported", "csv", "json", "manual", "upload", "seed", "user_import"}
+)
 _SYNTHETIC_KINDS = frozenset({"synthetic", "synthetic_fixture", "simulated"})
 _SYNTHETIC_PREFIXES = ("synthetic", "simulated", "fixture")
 # 验证门槛：低于该置信度的记录必须人工复核，不能自动标记 VERIFIED。
@@ -155,7 +163,7 @@ def is_synthetic_source(kind: str, source_name: str | None) -> bool:
 
 
 def is_auto_source(kind: str) -> bool:
-    return kind in AUTO_SOURCE_KINDS
+    return kind in AUTO_SOURCE_KINDS or kind in AUTO_SOURCE_NAMES
 
 
 def classify_transfer(transfer: Transfer, kind: str = "") -> str:
@@ -208,7 +216,11 @@ def breakdown_from_rows(
     discovered = 0
     for row in rows:
         discovered += 1
+        # 账本记录没有 ``transfer_sources`` 行时，用 ``transfers.source`` 名称判定；
+        # 不能让真实自动来源因为缺一条来源字典就降级成“导入”。
         kind = kinds.get(int(row.source_id), "") if row.source_id else ""
+        if not kind:
+            kind = (row.source or "").strip().lower()
         state = classify_transfer(row, kind)
         counts[state] += 1
         if is_auto_source(kind):
@@ -216,7 +228,11 @@ def breakdown_from_rows(
                 auto_captured += 1
             if state == VERIFIED:
                 auto_verified += 1
-        elif kind in IMPORT_SOURCE_KINDS or row.source_id is None:
+        elif kind in IMPORT_SOURCE_KINDS or kind in IMPORT_SOURCE_NAMES:
+            imported += 1
+        elif row.source_id is None and not kind:
+            # 旧记录缺少来源字典且没有来源名：保持历史“导入”口径，避免把既有数据
+            # 突然变成未分类；有名称但未知的来源才计入 unclassified。
             imported += 1
         else:
             # 未登记来源既不能算导入，也不能算自动覆盖。
