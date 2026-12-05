@@ -3,7 +3,7 @@
 - 审计时间：2026-12-05
 - 审计时 main SHA：`45de2c0cf7639d22d52f6d9312c61ca873892030`
 - 审计分支：`feature/v6.0.1-market-closure`（从 main 新建，未直接改 main）
-- 开放 PR：`#69 release/v6.0.0-installer`（仅版本号与安装包，未合并）
+- 开放 PR：`#69 release/v6.0.0-installer`（仅版本号与安装包，未合并；已被 #71 的 6.0.1 取代并留言说明）、`#71 feature/v6.0.1-market-closure`（本次工作分支）
 - 合并 PR：`#70` 六大中心页 V6 重构，已合并；合并提交 `45de2c0`
 - 审计时 main 的 CI：`47529974140` 正在运行；PR #70 的六项必需检查已全部通过
 
@@ -32,6 +32,8 @@
 5. **真实账本被误计为导入**：账本记录的 `transfer_sources` 为空，旧逻辑按 `source_id is None` 计入 imported，自动采集覆盖被低估。
 6. **学习顺序晚一轮**：被动引擎先跑学习桥、后同步账本，新交易要到下一次 tick 才学习。
 7. **打包桌面端不自动开启被动同步**：仅源码环境变量或用户手动点击才启动，不能做到“新存档首次载入自动初始化”。
+8. **窗口国家依赖可能缺失的经理生涯记录**：`resolve_club_scope()` 取不到经理俱乐部时窗口退化为 UNKNOWN，即使存档本身有俱乐部国家。
+9. **冬窗赛季标签错位**：冬窗日期被记到赛季起始年，2027-01 的窗口被标成 `2027/28`，与 `season_for_date()` 的 `2026/27` 矛盾。
 
 ## 本次修改文件
 
@@ -39,12 +41,13 @@
 | --- | --- |
 | `backend/app/services/fm27_transfer_forensics/schema_registry.py` | 登记 27.1.1+2511875 / schema 36，附本机真实样本证据 |
 | `backend/app/services/market_initialization.py` | 每存档初始化状态、真实来源同步、UNKNOWN 状态、窗口内计数 |
-| `backend/app/services/transfer_windows.py` | 未识别范围返回 UNKNOWN；支持显式可信存档日期 |
+| `backend/app/services/transfer_windows.py` | 未识别范围返回 UNKNOWN；支持显式可信存档日期；由存档 nation_id 解析国家；冬窗赛季标签与 `season_for_date()` 对齐并原地修正旧标签 |
 | `backend/app/services/market_coverage.py` | 账本来源名识别为自动采集，不再误计导入 |
-| `backend/app/services/passive_transfer/engine.py` | 账本同步后再学习；同步后自动建立窗口并记录状态 |
+| `backend/app/services/passive_transfer/engine.py` | 账本同步后再学习；同步后自动建立窗口并记录状态；传递经理俱乐部国家 |
+| `backend/app/services/passive_transfer/sources.py` | `SaveFacts` 记录 `managed_club_nation_id`，供窗口解析国家 |
 | `backend/app/services/transfer_ledger/sync.py` | 同步结果携带真实游戏日期 |
 | `backend/app/main.py` | 打包桌面端自动启动被动同步 |
-| `backend/tests/test_v601_market_closure.py` | 新增 5 项收口测试 |
+| `backend/tests/test_v601_market_closure.py` | 新增 10 项收口测试（含冬窗标签与旧标签修正） |
 | `backend/tests/test_v440_market_learning.py` | 更新严格窗口与 BLOCKED_BY_SOURCE 断言 |
 
 ## 明确不需要重新开发
