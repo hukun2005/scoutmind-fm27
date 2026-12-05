@@ -29,7 +29,7 @@
 | 游戏日期/货币一致性 | PARTIAL | 日期可信；币种未识别，保持 UNKNOWN |
 | 稳定性/性能 | PARTIAL | 58 秒解析已测；无游戏内 profiling |
 | 后端完整回归（本地） | PASS | `pytest -q` 100%，exit 0（2026-12-05） |
-| CI | PENDING | PR #71，run 47535507482 进行中（5/6 job 已 PASS） |
+| CI | PASS | run 47539009317：6 个 job + Quality Gate (required) 全绿 |
 | Windows 安装包构建 | PASS | 6.0.1，193,247,828 字节，SHA256 `39ed015b...5bd430` |
 | Windows 干净环境安装 | NOT_RUN | 见 `WINDOWS_RELEASE_ACCEPTANCE.md` |
 
@@ -47,5 +47,6 @@
 ## 结论
 
 - **核心数据闭环已打通**：真实存档 → 交易 → 条款 → 证据 → AI 学习 → 每存档初始化状态。
-- **不能声明正式发布**：干净环境安装、游戏内交叉验证、游戏运行时卡顿测试均未执行；CI 尚未全绿。
+- **CI 已全绿**（run 47539009317，含 Quality Gate required）；安装包已按最终代码重建为 6.0.1。
+- **仍不能声明正式发布**：干净环境安装/卸载、游戏内逐条交叉验证、游戏运行时卡顿测试均未执行。
 - 两个历史窗口的真实样本只有 1 + 8 条，原因是数据源本身是滚动/未来账本；已如实标记 PARTIAL / BLOCKED_BY_SOURCE，没有伪造完整覆盖。
