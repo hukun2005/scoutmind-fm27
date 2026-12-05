@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>ScoutMind FM27 · V6 大标签页设计效果图</title>
+<style>
+  :root{
+    --bg:#f2f6fc; --card:#fff; --nav:#142d4b; --nav2:#1b3a60; --active:#1d58a8;
+    --blue:#3478f6; --blue-weak:#eaf1ff; --text:#172b4d; --muted:#687d99; --faint:#94a6bd;
+    --line:#e4ebf4; --soft:#f7fafe; --green:#16a36a; --green-weak:#e8f6ef;
+    --orange:#e9a23b; --orange-weak:#fdf4e9; --red:#d94b4b; --red-weak:#fbecec;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:#dfe8f4}
+  body{font-family:'Inter','Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;color:var(--text);font-size:13px;-webkit-font-smoothing:antialiased}
+  .screen{width:1440px;height:900px;display:grid;grid-template-columns:232px 1fr;grid-template-rows:60px 1fr;overflow:hidden;background:var(--bg);position:relative}
+  .ico{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+  .ico-lg{width:20px;height:20px}
+  /* ---------- 侧栏 ---------- */
+  .sidebar{grid-row:1/3;grid-column:1;display:flex;flex-direction:column;padding:14px 12px 12px;background:linear-gradient(180deg,#142d4b 0%,#10253c 100%);color:#b9c8da}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 6px 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+  .brand__mark{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#3478f6,#1d58a8);color:#fff;font-weight:800;font-size:14px;letter-spacing:-.03em}
+  .brand__name{color:#fff;font-size:14px;font-weight:700;letter-spacing:.02em;line-height:1.2}
+  .brand__sub{display:block;color:#7f93aa;font-size:10px;letter-spacing:.14em;margin-top:2px}
+  .nav{display:flex;flex-direction:column;gap:3px;margin-top:14px;flex:1}
+  .nav__group{display:flex;align-items:center;gap:10px;height:34px;padding:0 9px;border-radius:8px;color:#b9c8da;font-size:13px}
+  .nav__group .grow{flex:1}
+  .nav__group.active{background:var(--active);color:#fff;font-weight:600;box-shadow:0 8px 16px -12px #000}
+  .nav__group .chev{width:12px;height:12px;opacity:.7}
+  .nav__sub{display:flex;flex-direction:column;gap:1px;margin:1px 0 4px 18px;padding-left:10px;border-left:1px solid rgba(255,255,255,.09)}
+  .nav__sub a{color:#93a6bd;text-decoration:none;font-size:12px;padding:4px 6px;border-radius:6px}
+  .nav__sub a.on{color:#fff;background:rgba(255,255,255,.08)}
+  .side-foot{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+  .sync-card{border:1px solid rgba(255,255,255,.09);background:var(--nav2);border-radius:10px;padding:9px 10px;font-size:11px;color:#8fa3ba}
+  .sync-card b{display:flex;align-items:center;gap:6px;color:#dbe7f4;font-size:12px;font-weight:500}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(22,163,106,.18)}
+  .save-card{border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.04);border-radius:10px;padding:9px 10px;color:#8fa3ba;font-size:10px}
+  .save-card strong{display:block;color:#fff;font-size:12px;margin-top:2px}
+  /* ---------- 顶栏 ---------- */
+  .topbar{grid-column:2;display:flex;align-items:center;gap:12px;padding:0 20px;background:#fff;border-bottom:1px solid var(--line)}
+  .home-btn{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--muted);background:var(--soft)}
+  .search{display:flex;align-items:center;gap:8px;width:420px;height:36px;padding:0 14px;border-radius:999px;background:var(--soft);color:var(--faint);font-size:12px}
+  .search .ico{width:15px;height:15px}
+  .top-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .sync{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted)}
+  .sync b{display:block;color:var(--text);font-size:12px;font-weight:600}
+  .sync small{display:block;color:var(--faint);font-size:10px}
+  .pill{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:12px;background:#fff;white-space:nowrap}
+  .bell{position:relative;display:grid;place-items:center;width:32px;height:32px;color:var(--muted)}
+  .bell i{position:absolute;top:1px;right:1px;min-width:15px;height:15px;padding:0 4px;border-radius:99px;background:var(--red);color:#fff;font-style:normal;font-size:9px;line-height:15px;text-align:center}
+  .avatar{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#1d58a8;color:#fff;font-size:12px;font-weight:600}
+  /* ---------- 页面头 ---------- */
+  .main{grid-column:2;overflow:hidden;min-width:0}
+  .page-head{background:#fff;padding:18px 24px 0;border-bottom:1px solid var(--line)}
+  .head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
+  .head-left{display:flex;align-items:center;gap:14px}
+  .head-badge{display:grid;place-items:center;width:46px;height:46px;border-radius:12px;background:var(--blue-weak);color:var(--blue)}
+  .head-badge .ico{width:23px;height:23px}
+  .head-title{font-size:24px;font-weight:700;letter-spacing:-.02em;color:var(--text);line-height:1.25;margin:0}
+  .head-desc{margin:4px 0 0;color:var(--muted);font-size:12.5px}
+  .head-meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+  .chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border:1px solid var(--line);border-radius:99px;background:var(--soft);color:var(--muted);font-size:10.5px;white-space:nowrap}
+  .chip.green{color:var(--green);border-color:#c9ead9;background:var(--green-weak)}
+  .chip.orange{color:#c9862a;border-color:#f4dfc0;background:var(--orange-weak)}
+  .head-actions{display:flex;align-items:center;gap:8px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);font-size:12px;font-weight:500;white-space:nowrap}
+  .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 8px 16px -12px var(--blue)}
+  .btn .ico{width:14px;height:14px}
+  .head-note{display:inline-flex;align-items:center;gap:6px;margin:0 0 6px;color:var(--faint);font-size:10px;border:1px dashed #cfdcec;border-radius:99px;padding:2px 8px}
+  .tabs{display:flex;gap:26px;margin-top:12px;overflow:hidden}
+  .tab{display:flex;align-items:center;height:42px;color:var(--muted);font-size:13px;white-space:nowrap;border-bottom:2px solid transparent}
+  .tab.on{color:var(--blue);font-weight:600;border-bottom-color:var(--blue)}
+  /* ---------- 内容 ---------- */
+  .content{padding:16px 24px 24px;display:flex;flex-direction:column;gap:14px;height:calc(900px - 60px)}
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+  .kpi{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 1px 2px rgba(23,43,77,.03)}
+  .kpi__top{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11.5px}
+  .kpi__icon{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--blue-weak);color:var(--blue)}
+  .kpi__icon.green{background:var(--green-weak);color:var(--green)}
+  .kpi__icon.orange{background:var(--orange-weak);color:#d98e22}
+  .kpi__icon.violet{background:#f1edff;color:#7a5cdc}
+  .kpi__delta{margin-left:auto;font-size:10px;padding:1px 6px;border-radius:99px;background:var(--green-weak);color:#118455}
+  .kpi__delta.down{background:var(--red-weak);color:#c23f3f}
+  .kpi__delta.flat{background:var(--soft);color:var(--muted)}
+  .kpi__value{margin-top:8px;font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+  .kpi__value small{font-size:12px;color:var(--faint);font-weight:500;margin-left:3px}
+  .kpi__hint{margin-top:4px;color:var(--faint);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .grid{display:grid;gap:14px;min-height:0}
+  .grid.cols-3{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr)}
+  .grid.cols-2{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}
+  .grid.cols-2r{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr)}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(23,43,77,.03);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .card__head{display:flex;align-items:center;gap:8px;padding:12px 15px 8px}
+  .card__title{font-size:13.5px;font-weight:650;color:var(--text);white-space:nowrap}
+  .card__sub{margin-left:2px;color:var(--faint);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card__link{margin-left:auto;color:var(--blue);font-size:11px;white-space:nowrap}
+  .card__body{padding:4px 15px 13px;min-height:0;flex:1;overflow:hidden}
+  .card__foot{padding:9px 15px;border-top:1px solid var(--line);color:var(--faint);font-size:10.5px;display:flex;align-items:center;gap:8px}
+  .toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .field{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--muted);font-size:11.5px}
+  .field.search{flex:1;min-width:180px;background:var(--soft);border-color:transparent;color:var(--faint)}
+  .seg{display:flex;padding:2px;background:var(--soft);border-radius:8px;gap:2px}
+  .seg span{padding:4px 10px;border-radius:6px;color:var(--muted);font-size:11px}
+  .seg span.on{background:#fff;color:var(--blue);font-weight:600;box-shadow:0 1px 2px rgba(23,43,77,.08)}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{padding:6px 8px;background:var(--soft);color:var(--muted);font-size:10px;font-weight:600;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+  td{padding:7px 8px;border-bottom:1px solid #edf2f9;color:var(--text);white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  .who{display:flex;align-items:center;gap:8px;min-width:0}
+  .face{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--blue-weak);color:var(--blue);font-size:10px;font-weight:600;flex:0 0 auto}
+  .who b{display:block;font-size:12px;font-weight:600;line-height:1.25}
+  .who small{display:block;color:var(--faint);font-size:10px}
+  .pos{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;background:var(--soft);color:var(--muted);font-size:10px}
+  .pos.mid{background:var(--blue-weak);color:var(--blue)}
+  .pos.def{background:var(--green-weak);color:#118455}
+  .pos.fwd{background:var(--orange-weak);color:#c9862a}
+  .tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:99px;background:var(--soft);color:var(--muted);font-size:10px}
+  .tag.green{background:var(--green-weak);color:#118455}
+  .tag.blue{background:var(--blue-weak);color:var(--blue)}
+  .tag.orange{background:var(--orange-weak);color:#c9862a}
+  .tag.red{background:var(--red-weak);color:var(--red)}
+  .num{font-variant-numeric:tabular-nums}
+  .muted{color:var(--muted)}
+  .faint{color:var(--faint)}
+  .list{display:flex;flex-direction:column}
+  .row{display:flex;align-items:center;gap:9px;padding:8px 2px;border-bottom:1px solid #edf2f9}
+  .row:last-child{border-bottom:0}
+  .row__main{flex:1;min-width:0}
+  .row__main b{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row__main small{display:block;color:var(--faint);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row__side{text-align:right;flex:0 0 auto}
+  .row__side b{display:block;font-size:12px;font-weight:600}
+  .row__side small{display:block;color:var(--faint);font-size:10px}
+  .bars{display:flex;flex-direction:column;gap:9px}
+  .bar-row{display:grid;grid-template-columns:56px 1fr 34px;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
+  .bar{height:7px;border-radius:99px;background:var(--soft);overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:99px;background:var(--blue)}
+  .bar i.green{background:var(--green)}
+  .bar i.orange{background:var(--orange)}
+  .bar i.red{background:var(--red)}
+  .donut{display:flex;align-items:center;gap:16px;padding:6px 4px}
+  .donut svg{width:96px;height:96px;flex:0 0 auto}
+  .legend{display:flex;flex-direction:column;gap:6px;font-size:10.5px;color:var(--muted)}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .legend i{width:7px;height:7px;border-radius:50%}
+  .callout{display:flex;gap:9px;padding:9px 10px;border-radius:9px;background:var(--soft);border:1px solid var(--line);font-size:11px;color:var(--muted);line-height:1.5}
+  .callout.warn{background:var(--orange-weak);border-color:#f4dfc0}
+  .callout.danger{background:var(--red-weak);border-color:#f4cccc}
+  .callout b{display:block;color:var(--text);font-size:11.5px;font-weight:600;margin-bottom:1px}
+  .advice{display:flex;align-items:center;gap:9px;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--soft);margin-bottom:7px}
+  .advice__badge{padding:2px 7px;border-radius:99px;background:var(--blue-weak);color:var(--blue);font-size:9.5px;font-weight:600;flex:0 0 auto}
+  .advice__badge.red{background:var(--red-weak);color:var(--red)}
+  .advice__badge.orange{background:var(--orange-weak);color:#c9862a}
+  .advice__main{flex:1;min-width:0}
+  .advice__main b{display:block;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .advice__main small{display:block;color:var(--faint);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .link{color:var(--blue);font-size:10.5px;white-space:nowrap}
+  .pitch{position:relative;height:210px;border-radius:10px;background:linear-gradient(180deg,#eaf5ee,#e2f1e8);border:1px solid #d5e9dc;overflow:hidden}
+  .pitch .line{position:absolute;border:1px solid rgba(22,163,106,.18)}
+  .pitch .half{left:0;right:0;top:50%;border-width:1px 0 0}
+  .pitch .circle{width:64px;height:64px;border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%)}
+  .pitch .box{width:120px;height:52px;left:50%;transform:translateX(-50%)}
+  .pitch .box.top{top:0;border-top:0}
+  .pitch .box.bottom{bottom:0;border-bottom:0}
+  .dots{position:absolute;inset:0}
+  .pdot{position:absolute;width:26px;height:26px;border-radius:50%;background:#fff;border:2px solid var(--blue);color:var(--blue);display:grid;place-items:center;font-size:9px;font-weight:700;box-shadow:0 2px 6px rgba(23,43,77,.12)}
+  .pdot.gk{border-color:var(--orange);color:#c9862a}
+  .pdot.df{border-color:var(--green);color:#118455}
+  .pdot.mf{border-color:var(--blue);color:var(--blue)}
+  .pdot.fw{border-color:var(--red);color:var(--red)}
+  .pname{position:absolute;font-size:8px;color:#3f5a72;white-space:nowrap;transform:translateX(-50%);background:rgba(255,255,255,.7);padding:0 3px;border-radius:3px}
+  .depth{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .depth-col{background:var(--soft);border:1px solid var(--line);border-radius:9px;padding:8px}
+  .depth-col b{display:block;font-size:10.5px;color:var(--muted);margin-bottom:5px}
+  .depth-col span{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--text);padding:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .depth-col em{width:5px;height:5px;border-radius:50%;background:var(--green);flex:0 0 auto}
+  .depth-col em.warn{background:var(--orange)}
+  .depth-col em.bad{background:var(--red)}
+  .progress{height:8px;border-radius:99px;background:var(--soft);overflow:hidden}
+  .progress i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#3478f6,#6b9bfa)}
+  .steps{display:flex;flex-direction:column;gap:8px}
+  .step{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
+  .step .st{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:9px;background:var(--green-weak);color:var(--green);font-weight:700}
+  .step .st.run{background:var(--blue-weak);color:var(--blue)}
+  .step .st.wait{background:var(--soft);color:var(--faint)}
+  .step b{color:var(--text);font-weight:500}
+  .candidates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .cand{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--soft);display:flex;flex-direction:column;gap:7px;min-width:0}
+  .cand__top{display:flex;align-items:center;gap:8px;min-width:0}
+  .cand__top b{display:block;font-size:11.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cand__top small{display:block;color:var(--faint);font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .score{margin-left:auto;font-size:14px;font-weight:700;color:var(--blue);font-variant-numeric:tabular-nums}
+  .cand ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px;font-size:10px;color:var(--muted)}
+  .cand li{display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cand li i{width:5px;height:5px;border-radius:50%;background:var(--green);flex:0 0 auto}
+  .cand__foot{display:flex;align-items:center;justify-content:space-between;margin-top:1px}
+  .cand__foot span{font-size:10px;color:var(--faint)}
+  .cand__foot a{font-size:10.5px;color:var(--blue)}
+  .split-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+  .split-head b{font-size:12px;font-weight:650}
+  .split-head small{color:var(--faint);font-size:10px}
+  .mini-chart{width:100%;height:100px}
+  .setting-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .setting{border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff;display:flex;flex-direction:column;gap:8px}
+  .setting__head{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:650}
+  .setting__head .ico{color:var(--blue)}
+  .setting p{margin:0;color:var(--muted);font-size:10.5px;line-height:1.5}
+  .setting__row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--muted);border-top:1px solid #edf2f9;padding-top:7px}
+  .setting__row b{color:var(--text);font-weight:600}
+  .switch{width:30px;height:17px;border-radius:99px;background:var(--blue);position:relative;flex:0 0 auto}
+  .switch::after{content:'';position:absolute;top:2px;right:2px;width:13px;height:13px;border-radius:50%;background:#fff}
+  .switch.off{background:#d7e0ea}
+  .switch.off::after{left:2px;right:auto}
+  .watermark{display:none}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 20c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17" cy="9" r="2.2"/><path d="M15.8 15.6c2.4-.1 4.2 1.2 4.7 3.9"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5"/><path d="m4 16.5 8 4.5 8-4.5"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-transfer" viewBox="0 0 24 24"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="m12 3 2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></symbol>
+    <symbol id="i-data" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 19a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12.5 5 5L20 6.5"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M14.5 9.2c-.6-.8-1.5-1.2-2.6-1.2-1.6 0-2.6.9-2.6 2.1 0 1.1.8 1.7 2.6 2 2 .3 2.9 1 2.9 2.2 0 1.3-1.2 2.2-2.9 2.2-1.2 0-2.2-.4-2.8-1.3M12 6.5v11"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 10l6.1-.9z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21 20H3z"/><path d="M12 9v5M12 17.2v.1"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M14 6l6 6-6 6"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M4 6h7M4 18h7M13 6h7M13 18h7"/><path d="M8 6v12M16 6v12"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+  </defs>
+</svg>
+<div id="root"></div>
+<script>
+const icon = (name, cls = 'ico') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
+
+const NAV = [
+  ['home', '总览', ''],
+  ['users', '球员中心', ''],
+  ['layers', '阵容与发展', ''],
+  ['target', '球探与引援', ''],
+  ['transfer', '转会情报', ''],
+  ['sparkle', 'AI 转会总监', ''],
+  ['data', '数据中心', ''],
+  ['settings', '设置', ''],
+];
+
+function sidebar(active) {
+  const items = NAV.map(([ic, label]) => `
+    <div class="nav__group ${label === active ? 'active' : ''}">
+      ${icon(ic)}<span class="grow">${label}</span>${['数据中心','设置'].includes(label) ? icon('chev','ico chev') : ''}
+    </div>`).join('');
+  return `
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand__mark">SM</div>
+      <div><span class="brand__name">ScoutMind</span><span class="brand__sub">FM27</span></div>
+    </div>
+    <nav class="nav">${items}</nav>
+    <div class="side-foot">
+      <div class="sync-card"><b><span class="dot"></span>已同步</b>最近同步：今天 14:32</div>
+      <div class="save-card">当前存档<strong>Manchester United</strong></div>
+    </div>
+  </aside>`;
+}
+
+function topbar() {
+  return `
+  <header class="topbar">
+    <div class="home-btn">${icon('home')}</div>
+    <div class="search">${icon('search')}搜索球员、俱乐部、转会记录…</div>
+    <div class="top-right">
+      <div class="sync">${icon('check')}<div><b>数据已同步</b><small>今天 14:32</small></div></div>
+      <div class="pill">EUR ${icon('chev')}</div>
+      <div class="pill">${icon('data')}当前存档 ${icon('chev')}</div>
+      <div class="bell">${icon('bell')}<i>2</i></div>
+      <div class="avatar">M</div>
+    </div>
+  </header>`;
+}
+
+function header({ title, desc, iconName, active, tabs = [], actions = '', meta = '' }) {
+  return `
+  <div class="page-head">
+    <div class="head-row">
+      <div class="head-left">
+        <div class="head-badge">${icon(iconName, 'ico ico-lg')}</div>
+        <div>
+          <h1 class="head-title">${title}</h1>
+          <p class="head-desc">${desc}</p>
+          ${meta ? `<div class="head-meta">${meta}</div>` : ''}
+        </div>
+      </div>
+      <div class="head-actions">
+        <span class="head-note">设计效果图 · 示例数据</span>
+        ${actions}
+      </div>
+    </div>
+    <div class="tabs">${tabs.map((t, i) => `<div class="tab ${i === active ? 'on' : ''}">${t}</div>`).join('')}</div>
+  </div>`;
+}
+
+const kpi = ({ label, value, unit = '', hint = '', delta = '', tone = '', iconName = 'users', iconTone = '' }) => `
+  <div class="kpi">
+    <div class="kpi__top">
+      <span class="kpi__icon ${iconTone}">${icon(iconName, 'ico')}</span>
+      <span>${label}</span>
+      ${delta ? `<span class="kpi__delta ${tone}">${delta}</span>` : ''}
+    </div>
+    <div class="kpi__value">${value}${unit ? `<small>${unit}</small>` : ''}</div>
+    <div class="kpi__hint">${hint}</div>
+  </div>`;
+
+const face = (name) => `<span class="face">${name.slice(0, 1)}</span>`;
+
+const screens = {
+  players: {
+    active: '球员中心',
+    navSub: ['球员探索', '关注名单', '球员对比'],
+    render() {
+      return header({
+        title: '球员中心',
+        desc: '搜索、筛选并管理候选球员，快速对比身价、能力与合同状态。',
+        iconName: 'users',
+        active: 0,
+        tabs: ['球员探索', '关注名单', '球员对比'],
+        actions: `<button class="btn">${icon('upload')}导入候选</button><button class="btn primary">${icon('compare')}新建对比</button>`,
+        meta: `<span class="chip green">${icon('check')}已加载 1,248 名球员</span><span class="chip">当前存档 · Manchester United</span><span class="chip">游戏日期 2024-07-01</span>`,
+      }) + `
+      <div class="content">
+        <div class="kpis">
+          ${kpi({ label: '球员总数', value: '1,248', hint: '当前存档可检索球员', delta: '+12', iconName: 'users' })}
+          ${kpi({ label: '平均能力', value: '68.4', hint: '当前能力（CA）均值', delta: '+0.8', iconName: 'star', iconTone: 'violet' })}
+          ${kpi({ label: '总身价', value: '€1.86B', hint: '身价字段覆盖率 96%', delta: '+4.2%', iconName: 'coin', iconTone: 'orange' })}
+          ${kpi({ label: '合同到期', value: '37', unit: '人', hint: '6 个月内到期 · 需要关注', delta: '风险', tone: 'down', iconName: 'calendar', iconTone: 'green' })}
+        </div>
+        <div class="grid cols-2" style="flex:1">
+          <div class="card">
+            <div class="card__head"><span class="card__title">球员列表</span><span class="card__sub">按身价排序 · 共 1,248 人</span><span class="card__link">保存为候选名单 →</span></div>
+            <div class="card__body" style="display:flex;flex-direction:column;gap:10px">
+              <div class="toolbar">
+                <div class="field search">${icon('search')}搜索中文名 / 英文名 / 俱乐部</div>
+                <div class="field">位置：全部 ${icon('chev')}</div>
+                <div class="field">年龄：16–40 ${icon('chev')}</div>
+                <div class="field">身价：不限 ${icon('chev')}</div>
+                <div class="field">${icon('settings')}更多筛选</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <div class="seg"><span class="on">全部</span><span>门将</span><span>后卫</span><span>中场</span><span>前锋</span></div>
+                <span class="chip">默认排序</span><span class="chip green">已筛选 0 项</span>
+              </div>
+              <table>
+                <thead><tr><th>球员</th><th>俱乐部</th><th>位置</th><th>年龄</th><th>身价</th><th>能力</th><th>合同</th><th></th></tr></thead>
+                <tbody>
+                  ${[
+                    ['布鲁诺·费尔南德斯','Bruno Fernandes','曼彻斯特联','中场','30','€60M','87','2026-06-30','mid'],
+                    ['拉什福德','Marcus Rashford','曼彻斯特联','前锋','27','€65M','84','2026-06-30','fwd'],
+                    ['卡塞米罗','Casemiro','曼彻斯特联','中场','32','€30M','82','2026-06-30','mid'],
+                    ['埃里克森','Christian Eriksen','曼彻斯特联','中场','32','€18M','80','2026-06-30','mid'],
+                    ['加纳乔','Alejandro Garnacho','曼彻斯特联','前锋','20','€45M','79','2028-06-30','fwd'],
+                    ['利桑德罗·马丁内斯','Lisandro Martínez','曼彻斯特联','后卫','26','€50M','83','2027-06-30','def'],
+                    ['奥纳纳','André Onana','曼彻斯特联','门将','28','€38M','82','2028-06-30',''],
+                    ['梅努','Kobbie Mainoo','曼彻斯特联','中场','19','€32M','76','2027-06-30','mid'],
+                  ].map(([zh, en, club, pos, age, val, ca, contract, cls]) => `
+                    <tr>
+                      <td><div class="who">${face(zh)}<div><b>${zh}</b><small>${en}</small></div></div></td>
+                      <td class="muted">${club}</td>
+                      <td><span class="pos ${cls}">${pos}</span></td>
+                      <td class="num">${age}</td>
+                      <td class="num"><b>${val}</b></td>
+                      <td class="num"><b style="color:#1d58a8">${ca}</b></td>
+                      <td class="muted num">${contract}</td>
+                      <td class="faint">${icon('chev')}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+            <div class="card__foot"><span>显示 1–8 / 1,248</span><span style="margin-left:auto">${icon('chev')} 下一页</span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+            <div class="card" style="flex:0 0 auto">
+              <div class="card__head"><span class="card__title">位置分布</span><span class="card__sub">按人数</span></div>
+              <div class="card__body">
+                <div class="bars">
+                  <div class="bar-row"><span>门将</span><div class="bar"><i style="width:12%"></i></div><span class="num">3</span></div>
+                  <div class="bar-row"><span>后卫</span><div class="bar"><i style="width:78%"></i></div><span class="num">11</span></div>
+                  <div class="bar-row"><span>中场</span><div class="bar"><i style="width:100%"></i></div><span class="num">14</span></div>
+                  <div class="bar-row"><span>前锋</span><div class="bar"><i style="width:62%"></i></div><span class="num">8</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="flex:1;min-height:0">
+              <div class="card__head"><span class="card__title">关注名单</span><span class="card__sub">5 人</span><span class="card__link">查看全部 →</span></div>
+              <div class="card__body">
+                <div class="list">
+                  ${[['维克托·吉克雷斯','前锋 · 26 岁','92'],['本·耶德','中场 · 24 岁','89'],['亚历克斯·巴埃纳','中场 · 23 岁','87'],['若昂·内维斯','中场 · 19 岁','86']].map(([n,m,s]) => `
+                    <div class="row">${face(n)}<div class="row__main"><b>${n}</b><small>${m}</small></div><div class="row__side"><b style="color:#1d58a8">${s}</b><small>适配</small></div></div>`).join('')}
+                </div>
+              </div>
+              <div class="card__foot"><span>${icon('eye')} 对比已选 2 人</span><span class="link" style="margin-left:auto">去对比 →</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="watermark">设计效果图 · 数据为示例</div>
+      </div>`;
+    },
+  },
+
+  squad: {
+    active: '阵容与发展',
+    render() {
+      return header({
+        title: '阵容与发展',
+        desc: '看清首发、替补与位置深度，识别短板并规划球员成长。',
+        iconName: 'layers',
+        active: 0,
+        tabs: ['阵容分析', '球员发展', '表现分析'],
+        actions: `<button class="btn">${icon('compare')}对比阵型</button><button class="btn primary">${icon('sparkle')}生成发展建议</button>`,
+        meta: `<span class="chip green">${icon('check')}阵型 4-3-3</span><span class="chip">当前存档 · Manchester United</span><span class="chip">数据完整度 92%</span>`,
+      }) + `
+      <div class="content">
+        <div class="kpis">
+          ${kpi({ label: '一线队人数', value: '28', unit: '人', hint: '含 3 名 U21 球员', delta: '+1', iconName: 'users' })}
+          ${kpi({ label: '平均年龄', value: '25.4', unit: '岁', hint: '中位年龄 25 岁', delta: '-0.3', iconName: 'calendar', iconTone: 'green' })}
+          ${kpi({ label: '阵容评分', value: '82.6', hint: '模板：控球压迫', delta: '+0.4', iconName: 'star', iconTone: 'violet' })}
+          ${kpi({ label: '短板位置', value: '中场', hint: '深度 1.8 · 建议补强', delta: '优先', tone: 'down', iconName: 'alert', iconTone: 'orange' })}
+        </div>
+        <div class="grid cols-3" style="flex:1">
+          <div class="card">
+            <div class="card__head"><span class="card__title">首发阵容</span><span class="card__sub">4-3-3</span><span class="card__link">切换阵型 →</span></div>
+            <div class="card__body" style="padding-top:2px">
+              <div class="pitch">
+                <div class="line half" style="top:50%"></div>
+                <div class="line circle"></div>
+                <div class="line box top"></div>
+                <div class="line box bottom"></div>
+                <div class="dots">
+                  ${[['奥纳纳','50%','88%','gk'],['达洛特','82%','72%','df'],['瓦拉内','62%','74%','df'],['马丁内斯','38%','74%','df'],['肖','18%','72%','df'],['卡塞米罗','50%','55%','mf'],['梅努','70%','45%','mf'],['费尔南德斯','30%','35%','mf'],['安东尼','82%','18%','fw'],['霍伊伦','50%','12%','fw'],['拉什福德','18%','18%','fw']].map(([n,l,t,c]) => `<div class="pdot ${c}" style="left:${l};top:${t};transform:translate(-50%,-50%)">${n.slice(0,2)}</div><div class="pname" style="left:${l};top:calc(${t} + 17px)">${n}</div>`).join('')}
+                </div>
+              </div>
+              <div class="depth" style="margin-top:10px">
+                <div class="depth-col"><b>门将 · 3</b><span><em></em>奥纳纳</span><span><em></em>巴因迪尔</span><span><em class="warn"></em>希顿</span></div>
+                <div class="depth-col"><b>后卫 · 8</b><span><em></em>达洛特</span><span><em></em>瓦拉内</span><span><em></em>马丁内斯</span><span><em class="warn"></em>肖</span></div>
+                <div class="depth-col"><b>中场 · 6</b><span><em></em>卡塞米罗</span><span><em></em>梅努</span><span><em class="bad"></em>费尔南德斯</span></div>
+                <div class="depth-col"><b>前锋 · 7</b><span><em></em>拉什福德</span><span><em></em>霍伊伦</span><span><em></em>加纳乔</span><span><em class="warn"></em>安东尼</span></div>
+              </div>
+              <div class="split-head" style="margin-top:12px"><b>替补与轮换</b><small>按出场时间排序</small></div>
+              <div class="list">
+                ${[['麦克托米奈','中场 · 27 岁','1,842','7.1'],['万-比萨卡','后卫 · 26 岁','1,205','6.8'],['马夏尔','前锋 · 28 岁','980','6.6']].map(([n,m,min,r]) => `
+                  <div class="row">${face(n)}<div class="row__main"><b>${n}</b><small>${m} · ${min} 分钟</small></div><div class="row__side"><b class="num">${r}</b><small>评分</small></div></div>`).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card__head"><span class="card__title">年龄结构</span><span class="card__sub">与理想占比对比</span></div>
+            <div class="card__body">
+              <div class="donut">
+                <svg viewBox="0 0 42 42">
+                  <circle cx="21" cy="21" r="15.9" fill="none" stroke="#eef3fa" stroke-width="6"/>
+                  <circle cx="21" cy="21" r="15.9" fill="none" stroke="#3478f6" stroke-width="6" stroke-dasharray="32 68" stroke-dashoffset="25"/>
+                  <circle cx="21" cy="21" r="15.9" fill="none" stroke="#16a36a" stroke-width="6" stroke-dasharray="28 72" stroke-dashoffset="-7"/>
+                  <circle cx="21" cy="21" r="15.9" fill="none" stroke="#e9a23b" stroke-width="6" stroke-dasharray="24 76" stroke-dashoffset="-35"/>
+                  <circle cx="21" cy="21" r="15.9" fill="none" stroke="#d94b4b" stroke-width="6" stroke-dasharray="16 84" stroke-dashoffset="-59"/>
+                </svg>
+                <div class="legend">
+                  <span><i style="background:#3478f6"></i>U21 · 9 人</span>
+                  <span><i style="background:#16a36a"></i>22–25 · 8 人</span>
+                  <span><i style="background:#e9a23b"></i>26–29 · 7 人</span>
+                  <span><i style="background:#d94b4b"></i>30+ · 4 人</span>
+                </div>
+              </div>
+              <div class="split-head" style="margin-top:8px"><b>位置深度</b><small>1.0 为健康线</small></div>
+              <div class="bars">
+                <div class="bar-row"><span>门将</span><div class="bar"><i style="width:30%"></i></div><span class="num">3</span></div>
+                <div class="bar-row"><span>后卫</span><div class="bar"><i style="width:80%"></i></div><span class="num">8</span></div>
+                <div class="bar-row"><span>中场</span><div class="bar"><i class="orange" style="width:55%"></i></div><span class="num">6</span></div>
+                <div class="bar-row"><span>前锋</span><div class="bar"><i class="green" style="width:70%"></i></div><span class="num">7</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card__head"><span class="card__title">短板与建议</span><span class="card__sub">按影响排序</span></div>
+            <div class="card__body">
+              <div class="callout warn" style="margin-bottom:8px"><div><b>中场深度不足</b>当前仅 6 人，其中 2 人合同将在 12 个月内到期；建议引进 1 名 22–25 岁中场。</div></div>
+              <div class="callout" style="margin-bottom:8px"><div><b>右后卫年龄偏大</b>主力与替补平均 30.5 岁，建议关注年轻边后卫。</div></div>
+              <div class="callout danger"><div><b>合同风险</b>3 名主力合同进入最后 12 个月，需尽快续约或挂牌。</div></div>
+              <div class="split-head" style="margin-top:12px"><b>成长趋势</b><small>U23 球员 CA 变化</small></div>
+              <svg class="mini-chart" viewBox="0 0 260 90" preserveAspectRatio="none">
+                <path d="M0 70 C30 62 45 58 70 54 S120 44 145 38 S200 26 260 18" fill="none" stroke="#3478f6" stroke-width="2"/>
+                <path d="M0 78 C30 74 60 70 90 64 S150 56 190 50 S230 46 260 42" fill="none" stroke="#16a36a" stroke-width="2"/>
+              </svg>
+              <div class="card__foot" style="border:0;padding:2px 0 0"><span>${icon('users')} 加纳乔 +3.2</span><span>${icon('users')} 梅努 +2.8</span><span style="margin-left:auto" class="link">发展详情 →</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="watermark">设计效果图 · 数据为示例</div>
+      </div>`;
+    },
+  },
+
+  recruitment: {
+    active: '球探与引援',
+    render() {
+      return header({
+        title: '球探与引援',
+        desc: '按位置、角色与预算筛选机会，优先推荐适配当前阵容的目标。',
+        iconName: 'target',
+        active: 0,
+        tabs: ['引援机会', '角色球探'],
+        actions: `<button class="btn">${icon('settings')}筛选条件</button><button class="btn primary">${icon('sparkle')}刷新推荐</button>`,
+        meta: `<span class="chip green">${icon('check')}24 个可操作机会</span><span class="chip">预算 €120M</span><span class="chip">数据可信度 86%</span>`,
+      }) + `
+      <div class="content">
+        <div class="kpis">
+          ${kpi({ label: '引援机会', value: '24', unit: '个', hint: '符合当前阵型与预算', delta: '+6', iconName: 'target' })}
+          ${kpi({ label: '隐藏价值', value: '9', unit: '人', hint: '身价低于同位置均值', delta: '+2', iconName: 'eye', iconTone: 'green' })}
+          ${kpi({ label: '合同年球员', value: '17', unit: '人', hint: '6–12 个月内到期', delta: '机会', tone: 'flat', iconName: 'calendar', iconTone: 'orange' })}
+          ${kpi({ label: '平均适配度', value: '78', unit: '%', hint: '基于战术角色与联赛强度', delta: '+4%', iconName: 'star', iconTone: 'violet' })}
+        </div>
+        <div class="grid cols-2" style="flex:1">
+          <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+            <div class="card" style="flex:0 0 auto">
+              <div class="card__head"><span class="card__title">筛选条件</span><span class="card__sub">实时生效</span></div>
+              <div class="card__body">
+                <div class="toolbar" style="margin-bottom:8px">
+                  <div class="field">位置：中场 ${icon('chev')}</div>
+                  <div class="field">年龄：19–25 ${icon('chev')}</div>
+                  <div class="field">预算：≤ €40M ${icon('chev')}</div>
+                  <div class="field">角色：组织核心 ${icon('chev')}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <span class="chip green">合同年</span><span class="chip">隐藏价值</span><span class="chip">可租借</span><span class="chip">非欧名额</span><span class="chip">伤病风险低</span>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="flex:1;min-height:0">
+              <div class="card__head"><span class="card__title">推荐球员</span><span class="card__sub">按适配度排序</span><span class="card__link">查看全部 24 →</span></div>
+              <div class="card__body">
+                <div class="candidates">
+                  ${[
+                    ['若昂·内维斯','中场 · 19 岁 · 本菲卡','91','€35M','传球成功率 89% · 压迫下出球稳定','合同 2028'],
+                    ['亚历克斯·巴埃纳','中场 · 23 岁 · 比利亚雷亚尔','88','€28M','上赛季 8 球 12 助攻 · 多位置适配','解约金 €35M'],
+                    ['曼努·科内','中场 · 23 岁 · 门兴','85','€22M','对抗成功率 61% · 覆盖面积大','合同年'],
+                  ].map(([n,m,s,v,r,c]) => `
+                    <div class="cand">
+                      <div class="cand__top">${face(n)}<div style="min-width:0"><b>${n}</b><small>${m}</small></div><span class="score">${s}</span></div>
+                      <ul><li><i></i>${r}</li><li><i></i>预计费用 ${v}</li><li><i></i>${c}</li></ul>
+                      <div class="cand__foot"><span>可信度 86%</span><a>加入关注 →</a></div>
+                    </div>`).join('')}
+                </div>
+                <div class="callout" style="margin-top:10px"><div><b>AI 推荐说明</b>基于当前存档 2,856 条真实转会样本与阵容短板生成；评分不等于成交概率，未知费用显示为 —。</div></div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+            <div class="card" style="flex:0 0 auto">
+              <div class="card__head"><span class="card__title">引援优先级</span><span class="card__sub">按短板影响</span></div>
+              <div class="card__body">
+                <div class="list">
+                  ${[['1','中场 · 组织核心','缺口 2 人','高'],['2','右后卫 · 进攻型','年龄偏大','中'],['3','替补门将','深度不足','低']].map(([i,p,d,t]) => `
+                    <div class="row"><span class="tag ${t === '高' ? 'red' : t === '中' ? 'orange' : 'blue'}">${t}</span><div class="row__main"><b>${p}</b><small>${d}</small></div><span class="faint">${icon('chev')}</span></div>`).join('')}
+                </div>
+              </div>
+            </div>
+            <div class="card" style="flex:0 0 auto">
+              <div class="card__head"><span class="card__title">预算分配</span><span class="card__sub">€120M</span></div>
+              <div class="card__body">
+                <div class="bars">
+                  <div class="bar-row"><span>中场</span><div class="bar"><i style="width:42%"></i></div><span class="num">50M</span></div>
+                  <div class="bar-row"><span>后卫</span><div class="bar"><i class="green" style="width:25%"></i></div><span class="num">30M</span></div>
+                  <div class="bar-row"><span>前锋</span><div class="bar"><i class="orange" style="width:25%"></i></div><span class="num">30M</span></div>
+                  <div class="bar-row"><span>门将</span><div class="bar"><i style="width:8%"></i></div><span class="num">10M</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="flex:1;min-height:0">
+              <div class="card__head"><span class="card__title">市场提示</span></div>
+              <div class="card__body">
+                <div class="callout" style="margin-bottom:8px"><div><b>中场需求上升</b>本赛季同位置平均成交价上涨 12%，建议尽早谈判。</div></div>
+                <div class="callout warn"><div><b>合同年窗口</b>6 名目标进入合同最后一年，可在冬窗压低报价。</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="watermark">设计效果图 · 数据为示例</div>
+      </div>`;
+    },
+  },
+
+  transfers: {
+    active: '转会情报',
+    render() {
+      return header({
+        title: '转会情报',
+        desc: '查看真实成交、费用结构与合同条款，区分约定、已触发与已支付。',
+        iconName: 'transfer',
+        active: 0,
+        tabs: ['成交记录', '费用结构', '俱乐部画像'],
+        actions: `<button class="btn">${icon('upload')}导出记录</button><button class="btn primary">${icon('search')}高级筛选</button>`,
+        meta: `<span class="chip green">${icon('check')}已验证 126 笔</span><span class="chip">游戏日期 2024-07-01</span><span class="chip">覆盖率 92%</span><span class="chip">最近同步 今天 14:32</span>`,
+      }) + `
+      <div class="content">
+        <div class="kpis">
+          ${kpi({ label: '已验证成交', value: '126', unit: '笔', hint: '不含传闻与演示数据', delta: '+8', iconName: 'check', iconTone: 'green' })}
+          ${kpi({ label: '买入总额', value: '€248M', hint: '42 笔 · 按交易日汇率', delta: '+€32M', iconName: 'coin', iconTone: 'orange' })}
+          ${kpi({ label: '卖出总额', value: '€162M', hint: '31 笔 · 含浮动条款', delta: '-€18M', tone: 'down', iconName: 'transfer' })}
+          ${kpi({ label: '附加条款', value: '74', unit: '条', hint: '已触发 21 · 未知 9', delta: '查看', tone: 'flat', iconName: 'alert', iconTone: 'violet' })}
+        </div>
+        <div class="grid cols-2" style="flex:1">
+          <div class="card">
+            <div class="card__head"><span class="card__title">转会记录</span><span class="card__sub">2024/25 赛季 · 126 笔</span><span class="card__link">下载 CSV →</span></div>
+            <div class="card__body" style="display:flex;flex-direction:column;gap:10px">
+              <div class="toolbar">
+                <div class="field search">${icon('search')}搜索球员 / 俱乐部</div>
+                <div class="field">类型：全部 ${icon('chev')}</div>
+                <div class="field">状态：已成交 ${icon('chev')}</div>
+                <div class="field">可信度：全部 ${icon('chev')}</div>
+              </div>
+              <table>
+                <thead><tr><th>球员</th><th>原俱乐部</th><th>新俱乐部</th><th>类型</th><th>基础费用</th><th>已支付</th><th>日期</th><th>可信度</th></tr></thead>
+                <tbody>
+                  ${[
+                    ['拉斯穆斯·霍伊伦','亚特兰大','曼彻斯特联','转会','€64.0M','€64.0M','2023-08-05','已验证','green'],
+                    ['梅森·芒特','切尔西','曼彻斯特联','转会','€55.0M','€55.0M','2023-07-01','已验证','green'],
+                    ['安德烈·奥纳纳','国际米兰','曼彻斯特联','转会','€47.5M','€47.5M','2023-07-20','已验证','green'],
+                    ['迪恩·亨德森','曼彻斯特联','水晶宫','转会','€15.0M','€15.0M','2023-08-01','已验证','green'],
+                    ['安东尼·马夏尔','曼彻斯特联','塞维利亚','租借','€5.0M','€5.0M','2024-01-10','部分验证','blue'],
+                    ['索菲扬·阿姆拉巴特','佛罗伦萨','曼彻斯特联','租借','€10.0M','€10.0M','2023-09-01','部分验证','blue'],
+                    ['梅森·格林伍德','曼彻斯特联','赫塔费','租借','€6.0M','€6.0M','2023-09-01','已验证','green'],
+                    ['埃里克·拜利','曼彻斯特联','贝西克塔斯','自由转会','—','—','2023-08-01','已验证','green'],
+                  ].map(([n,f,t,ty,base,paid,d,trust,tc]) => `
+                    <tr>
+                      <td><div class="who">${face(n)}<div><b>${n}</b><small>${ty}</small></div></div></td>
+                      <td class="muted">${f}</td><td class="muted">${t}</td>
+                      <td><span class="tag ${ty === '租借' ? 'orange' : ty === '自由转会' ? '' : 'blue'}">${ty}</span></td>
+                      <td class="num"><b>${base}</b></td><td class="num">${paid}</td>
+                      <td class="muted num">${d}</td>
+                      <td><span class="tag ${tc}">${trust}</span></td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+            <div class="card__foot"><span>显示 1–8 / 126</span><span style="margin-left:auto">${icon('chev')} 下一页</span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+            <div class="card" style="flex:0 0 auto">
+              <div class="card__head"><span class="card__title">当前页费用结构</span><span class="card__sub">按真实字段拆分</span></div>
+              <div class="card__body">
+                <div class="donut">
+                  <svg viewBox="0 0 42 42">
+                    <circle cx="21" cy="21" r="15.9" fill="none" stroke="#eef3fa" stroke-width="6"/>
+                    <circle cx="21" cy="21" r="15.9" fill="none" stroke="#3478f6" stroke-width="6" stroke-dasharray="62 38" stroke-dashoffset="25"/>
+                    <circle cx="21" cy="21" r="15.9" fill="none" stroke="#16a36a" stroke-width="6" stroke-dasharray="18 82" stroke-dashoffset="-37"/>
+                    <circle cx="21" cy="21" r="15.9" fill="none" stroke="#e9a23b" stroke-width="6" stroke-dasharray="12 88" stroke-dashoffset="-55"/>
+                    <circle cx="21" cy="21" r="15.9" fill="none" stroke="#d94b4b" stroke-width="6" stroke-dasharray="8 92" stroke-dashoffset="-67"/>
+                  </svg>
+                  <div class="legend">
+                    <span><i style="background:#3478f6"></i>基础费用 · €211.5M</span>
+                    <span><i style="background:#16a36a"></i>附加条款 · €42.0M</span>
+                    <span><i style="background:#e9a23b"></i>租借费用 · €21.0M</span>
+                    <span><i style="background:#d94b4b"></i>工资承担 · €9.5M</span>
+                  </div>
+                </div>
+                <div class="split-head" style="margin-top:6px"><b>条款状态</b><small>不计入已支付</small></div>
+                <div class="list">
+                  ${[['已触发','21 条','€18.0M','green'],['未触发','44 条','€24.0M',''],['未知','9 条','—','orange']].map(([a,b,c,tc]) => `
+                    <div class="row"><span class="tag ${tc}">${a}</span><div class="row__main"><small>${b}</small></div><div class="row__side"><b class="num">${c}</b></div></div>`).join('')}
+                </div>
+              </div>
+            </div>
+            <div class="card" style="flex:1;min-height:0">
+              <div class="card__head"><span class="card__title">俱乐部交易画像</span><span class="card__sub">近 3 个赛季</span></div>
+              <div class="card__body">
+                <div class="bars">
+                  <div class="bar-row"><span>曼城</span><div class="bar"><i style="width:88%"></i></div><span class="num">€512M</span></div>
+                  <div class="bar-row"><span>阿森纳</span><div class="bar"><i class="green" style="width:72%"></i></div><span class="num">€418M</span></div>
+                  <div class="bar-row"><span>切尔西</span><div class="bar"><i style="width:96%"></i></div><span class="num">€556M</span></div>
+                  <div class="bar-row"><span>利物浦</span><div class="bar"><i class="orange" style="width:60%"></i></div><span class="num">€348M</span></div>
+                  <div class="bar-row"><span>曼联</span><div class="bar"><i class="green" style="width:78%"></i></div><span class="num">€452M</span></div>
+                </div>
+                <div class="callout" style="margin-top:10px"><div><b>数据说明</b>成交统计只含已完成交易；附加条款上限不计入实际支付，未知金额显示为 —。</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="watermark">设计效果图 · 数据为示例</div>
+      </div>`;
+    },
+  },
+
+  data: {
+    active: '数据中心',
+    render() {
+      return header({
+        title: '数据中心',
+        desc: '查看游戏连接、当前存档与同步进度，一键修复数据问题。',
+        iconName: 'data',
+        active: 0,
+        tabs: ['游戏数据', '存档管理'],
+        actions: `<button class="btn">${icon('settings')}高级诊断</button><button class="btn primary">${icon('check')}一键重新同步</button>`,
+        meta: `<span class="chip green">${icon('check')}游戏已连接</span><span class="chip">当前存档 · Manchester United</span><span class="chip">最近同步 今天 14:32</span>`,
+      }) + `
+      <div class="content">
+        <div class="kpis">
+          ${kpi({ label: '游戏连接', value: '已连接', hint: 'FM27 · 27.1.0 · 后台读取', delta: '正常', iconName: 'check', iconTone: 'green' })}
+          ${kpi({ label: '数据完整度', value: '92', unit: '%', hint: '关键字段非空比例', delta: '+3%', iconName: 'data' })}
+          ${kpi({ label: '数据问题', value: '3', unit: '项', hint: '1 项需处理 · 2 项提示', delta: '待处理', tone: 'down', iconName: 'alert', iconTone: 'orange' })}
+          ${kpi({ label: '最近同步', value: '今天 14:32', hint: '手动同步 · 耗时 12 秒', delta: '成功', iconName: 'calendar', iconTone: 'violet' })}
+        </div>
+        <div class="grid cols-2r" style="flex:1">
+          <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+            <div class="card" style="flex:0 0 auto">
+              <div class="card__head"><span class="card__title">同步进度</span><span class="card__sub">最近一次同步</span><span class="card__link">查看日志 →</span></div>
+              <div class="card__body">
+                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:6px"><span>已完成 5 / 6 步</span><span>83%</span></div>
+                <div class="progress"><i style="width:83%"></i></div>
+                <div class="steps" style="margin-top:10px">
+                  <div class="step"><span class="st">${icon('check')}</span><b>连接游戏</b><span class="faint">· 0.4s</span></div>
+                  <div class="step"><span class="st">${icon('check')}</span><b>读取存档与日期</b><span class="faint">· 0.8s</span></div>
+                  <div class="step"><span class="st">${icon('check')}</span><b>同步球员与合同</b><span class="faint">· 6.2s</span></div>
+                  <div class="step"><span class="st run">${icon('arrow')}</span><b>同步转会与条款</b><span class="faint">· 4.1s</span></div>
+                  <div class="step"><span class="st wait">${icon('chev')}</span><b>校验与去重</b><span class="faint">· 等待中</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="flex:1;min-height:0">
+              <div class="card__head"><span class="card__title">数据问题</span><span class="card__sub">3 项</span><span class="card__link">一键修复 →</span></div>
+              <div class="card__body">
+                <div class="advice"><span class="advice__badge red">需处理</span><div class="advice__main"><b>12 名球员缺少合同到期日</b><small>影响合同风险与续约提醒</small></div><span class="link">修复</span></div>
+                <div class="advice"><span class="advice__badge orange">提示</span><div class="advice__main"><b>3 笔转会缺少附加条款明细</b><small>不影响已支付金额统计</small></div><span class="link">查看</span></div>
+                <div class="advice"><span class="advice__badge">提示</span><div class="advice__main"><b>2 名球员中文姓名缺失</b><small>页面会回退显示英文原名</small></div><span class="link">查看</span></div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+            <div class="card" style="flex:0 0 auto">
+              <div class="card__head"><span class="card__title">字段覆盖度</span><span class="card__sub">关键字段</span></div>
+              <div class="card__body">
+                <div class="bars">
+                  <div class="bar-row"><span>球员姓名</span><div class="bar"><i class="green" style="width:100%"></i></div><span class="num">100%</span></div>
+                  <div class="bar-row"><span>合同日期</span><div class="bar"><i class="orange" style="width:88%"></i></div><span class="num">88%</span></div>
+                  <div class="bar-row"><span>身价</span><div class="bar"><i style="width:96%"></i></div><span class="num">96%</span></div>
+                  <div class="bar-row"><span>能力 / 潜力</span><div class="bar"><i style="width:92%"></i></div><span class="num">92%</span></div>
+                  <div class="bar-row"><span>转会条款</span><div class="bar"><i class="orange" style="width:74%"></i></div><span class="num">74%</span></div>
+                  <div class="bar-row"><span>联赛 / 俱乐部</span><div class="bar"><i class="green" style="width:99%"></i></div><span class="num">99%</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="flex:1;min-height:0;overflow:hidden">
+              <div class="card__head"><span class="card__title">高级诊断</span><span class="card__sub">面向排查</span></div>
+              <div class="card__body">
+                <div class="setting__row"><span>读取器版本</span><b>live-reader 6.0.0</b></div>
+                <div class="setting__row"><span>数据库</span><b>SQLite · 2.2 MB</b></div>
+                <div class="setting__row"><span>AI 学习</span><b>2,856 条样本</b></div>
+                <div class="setting__row"><span>最近错误</span><b style="color:var(--green)">无</b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="watermark">设计效果图 · 数据为示例</div>
+      </div>`;
+    },
+  },
+
+  settings: {
+    active: '设置',
+    render() {
+      return header({
+        title: '设置',
+        desc: '管理货币显示、游戏连接、存档与界面偏好。',
+        iconName: 'settings',
+        active: 0,
+        tabs: ['系统设置'],
+        actions: `<button class="btn">${icon('settings')}高级诊断</button><button class="btn primary">保存设置</button>`,
+        meta: `<span class="chip green">${icon('check')}设置已保存</span><span class="chip">版本 v6.0.0</span><span class="chip">当前存档 · Manchester United</span>`,
+      }) + `
+      <div class="content">
+        <div class="kpis">
+          ${kpi({ label: '显示货币', value: 'EUR', unit: '€', hint: '原始金额与币种保持不变', iconName: 'coin', iconTone: 'orange' })}
+          ${kpi({ label: '游戏连接', value: '已连接', hint: 'FM27 · 后台被动读取', delta: '正常', iconName: 'check', iconTone: 'green' })}
+          ${kpi({ label: '当前存档', value: '1', unit: '个', hint: 'Manchester United · 2024/25', iconName: 'data' })}
+          ${kpi({ label: '通知', value: '2', unit: '项', hint: '合同到期与关注球员提醒', iconName: 'bell', iconTone: 'violet' })}
+        </div>
+        <div class="grid cols-2" style="flex:1">
+          <div class="card">
+            <div class="card__head"><span class="card__title">偏好设置</span><span class="card__sub">更改后立即生效</span></div>
+            <div class="card__body">
+              <div class="setting-grid">
+                <div class="setting">
+                  <div class="setting__head">${icon('coin')}货币显示</div>
+                  <p>只改变显示币种，历史交易保留原始金额与交易日汇率。</p>
+                  <div class="setting__row"><span>当前</span><b>EUR €</b></div>
+                </div>
+                <div class="setting">
+                  <div class="setting__head">${icon('data')}游戏连接</div>
+                  <p>游戏运行时后台读取，无需切换到游戏页面。</p>
+                  <div class="setting__row"><span>状态</span><b style="color:var(--green)">已连接</b></div>
+                </div>
+                <div class="setting">
+                  <div class="setting__head">${icon('layers')}存档管理</div>
+                  <p>不同存档的球员、转会与关注名单完全隔离。</p>
+                  <div class="setting__row"><span>存档数</span><b>1 个</b></div>
+                </div>
+                <div class="setting">
+                  <div class="setting__head">${icon('bell')}通知</div>
+                  <p>合同到期、关注球员状态与数据同步结果提醒。</p>
+                  <div class="setting__row"><span>合同提醒</span><span class="switch"></span></div>
+                </div>
+                <div class="setting">
+                  <div class="setting__head">${icon('eye')}外观</div>
+                  <p>统一浅色主题，跟随系统字体缩放。</p>
+                  <div class="setting__row"><span>主题</span><b>浅色</b></div>
+                </div>
+                <div class="setting">
+                  <div class="setting__head">${icon('settings')}高级诊断</div>
+                  <p>读取器日志、数据库与身份冲突排查入口。</p>
+                  <div class="setting__row"><span>入口</span><b class="link">打开 →</b></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+            <div class="card" style="flex:0 0 auto">
+              <div class="card__head"><span class="card__title">存档信息</span><span class="card__sub">当前使用</span></div>
+              <div class="card__body">
+                <div class="setting__row"><span>存档名称</span><b>Manchester United</b></div>
+                <div class="setting__row"><span>游戏版本</span><b>FM27 · 27.1.0</b></div>
+                <div class="setting__row"><span>最近导入</span><b>2026-12-05 14:32</b></div>
+                <div class="setting__row"><span>数据完整度</span><b style="color:var(--green)">92%</b></div>
+              </div>
+            </div>
+            <div class="card" style="flex:0 0 auto">
+              <div class="card__head"><span class="card__title">通知中心</span><span class="card__sub">2 条未读</span><span class="card__link">全部已读</span></div>
+              <div class="card__body">
+                <div class="row"><span class="tag red">合同</span><div class="row__main"><b>3 名球员合同进入最后 12 个月</b><small>10 分钟前</small></div></div>
+                <div class="row"><span class="tag blue">同步</span><div class="row__main"><b>数据同步完成，新增 12 条转会记录</b><small>今天 14:32</small></div></div>
+              </div>
+            </div>
+            <div class="card" style="flex:1;min-height:0">
+              <div class="card__head"><span class="card__title">关于</span></div>
+              <div class="card__body">
+                <div class="setting__row"><span>应用版本</span><b>ScoutMind FM27 v6.0.0</b></div>
+                <div class="setting__row"><span>读取器</span><b>live-reader 6.0.0</b></div>
+                <div class="setting__row"><span>AI</span><b>已连接 · 本地规则兜底</b></div>
+                <div class="callout" style="margin-top:10px"><div><b>数据真实性</b>所有统计来自当前存档；未知字段显示 —，演示数据不会进入真实统计。</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="watermark">设计效果图 · 数据为示例</div>
+      </div>`;
+    },
+  },
+};
+
+function show(name) {
+  const spec = screens[name] || screens.players;
+  document.getElementById('root').innerHTML = `
+    <div class="screen" id="screen" data-screen="${name}">
+      ${sidebar(spec.active)}
+      ${topbar()}
+      <main class="main">${spec.render()}</main>
+    </div>`;
+}
+
+window.showScreen = show;
+show(location.hash.replace('#', '') || 'players');
+</script>
+</body>
+</html>

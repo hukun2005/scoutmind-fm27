@@ -315,13 +315,14 @@ test('首页：四项关键指标、合同风险与真实转会资金流向', as
   await expect(page.getByText(/买入 1 笔/)).toBeVisible()
 })
 
-test('转会页：五项关键指标、右侧分析区与交易明细抽屉', async ({ page }) => {
+test('转会页：四项关键指标、租借口径、右侧分析区与交易明细抽屉', async ({ page }) => {
   await mockCommon(page)
   await open(page, '/transfers')
 
-  for (const label of ['已验证成交', '买入总额（EUR）', '出售总额（EUR）', '租借交易', '附加条款记录']) {
-    await expect(page.locator('.stat-strip').getByText(label, { exact: true })).toBeVisible()
+  for (const label of ['已验证成交', '买入总额（EUR）', '卖出总额（EUR）', '附加条款']) {
+    await expect(page.locator('.kpi').getByText(label, { exact: true })).toBeVisible()
   }
+  await expect(page.getByText(/租借 1 笔/).first()).toBeVisible()
 
   const analysis = page.getByTestId('transfer-analysis')
   await expect(analysis).toBeVisible()

@@ -205,6 +205,52 @@ const hiddenValue = {
   algorithm_version: 'recruitment-2',
 }
 
+/** 引援搜索截图用的固定演示候选；仅用于布局验收，不代表真实业务数据。 */
+const recruitmentCandidates = [
+  {
+    player: hiddenValue.items[0].player,
+    score: 82.4,
+    grade: 'A',
+    grade_label: '优先关注',
+    score_coverage: 0.86,
+    dimensions: [
+      { key: 'ability', label: '当前能力', value: 78, weight: 0.3, source: 'ca', evidence: 'CA 138', missing: [] },
+      { key: 'potential', label: '潜力', value: 88, weight: 0.25, source: 'pa', evidence: 'PA 163', missing: [] },
+      { key: 'fit', label: '战术适配', value: 80, weight: 0.2, source: 'position', evidence: '中锋模板匹配', missing: [] },
+      { key: 'form', label: '状态', value: 76, weight: 0.1, source: 'minutes', evidence: '出场时间稳定', missing: [] },
+      { key: 'value', label: '性价比', value: 90, weight: 0.1, source: 'market_value', evidence: '合同年低估', missing: [] },
+      { key: 'room', label: '成长空间', value: 85, weight: 0.05, source: 'age', evidence: '24 岁', missing: [] },
+    ],
+    position_template: { position: 'ST', weights: {}, attribute_score: 78, coverage: 0.86 },
+    strengths: ['合同剩余 7 个月', '身价低于同位置中位数'],
+    risks: ['工资字段缺失'],
+    cost_estimate: hiddenValue.items[0].cost_estimate,
+    algorithm_version: 'recruitment-2',
+    weights: {},
+  },
+  {
+    player: hiddenValue.items[1].player,
+    score: 74.8,
+    grade: 'B',
+    grade_label: '可关注',
+    score_coverage: 0.72,
+    dimensions: [
+      { key: 'ability', label: '当前能力', value: 70, weight: 0.3, source: 'ca', evidence: 'CA 132', missing: [] },
+      { key: 'potential', label: '潜力', value: 88, weight: 0.25, source: 'pa', evidence: 'PA 172', missing: [] },
+      { key: 'fit', label: '战术适配', value: 72, weight: 0.2, source: 'position', evidence: '前腰模板匹配', missing: [] },
+      { key: 'form', label: '状态', value: 68, weight: 0.1, source: 'minutes', evidence: '轮换出场', missing: [] },
+      { key: 'value', label: '性价比', value: 66, weight: 0.1, source: 'market_value', evidence: '身价偏高', missing: [] },
+      { key: 'room', label: '成长空间', value: 82, weight: 0.05, source: 'age', evidence: '21 岁', missing: [] },
+    ],
+    position_template: { position: 'AMC', weights: {}, attribute_score: 70, coverage: 0.72 },
+    strengths: ['潜力比当前能力高 40 点', '同年龄段出场时间前 15%'],
+    risks: ['身价高于同位置中位数'],
+    cost_estimate: hiddenValue.items[1].cost_estimate,
+    algorithm_version: 'recruitment-2',
+    weights: {},
+  },
+]
+
 const transfers = [
   { id: 1, player_instance_id: 12, player_name: '马可·比安奇', from_club: '金斯波特城', to_club: '北桥联', transfer_type: 'permanent', status: 'completed', transfer_date: '2026-07-01', base_fee: 50_000_000, fee_paid: 50_000_000, addons_potential: 6_000_000, effective_fee: 50_000_000, currency: 'EUR', player_age_at_transfer: 24, player_ca_at_transfer: 148, player_pa_at_transfer: 168, contract_remaining_months: 24, season: '2026/27', source: 'save_parser', confidence: 0.92, fee_components: null },
   { id: 2, player_instance_id: 20, player_name: '奥利弗·贝克', from_club: '北桥联', to_club: '罗马', transfer_type: 'permanent', status: 'completed', transfer_date: '2026-08-14', base_fee: 38_000_000, fee_paid: 38_000_000, addons_potential: null, effective_fee: 38_000_000, currency: 'EUR', player_age_at_transfer: 27, player_ca_at_transfer: 150, player_pa_at_transfer: 152, contract_remaining_months: 12, season: '2026/27', source: 'save_parser', confidence: 0.9, fee_components: null },
@@ -288,7 +334,7 @@ async function mock(page) {
     if (path.endsWith('/recruitment/model')) return jsonRoute(route, { position_templates: {}, dimension_weights: {}, note: '' })
     if (path.endsWith('/recruitment/hidden-value')) return jsonRoute(route, hiddenValue)
     if (path.endsWith('/recruitment/shortlists')) return jsonRoute(route, { items: [], total: 0 })
-    if (path.endsWith('/recruitment/search')) return jsonRoute(route, { items: [], total: 0, data_gaps: [], grade_rules: 'S≥85 / A≥75 / B≥65 / C≥55 / D<55。', criteria: {}, algorithm_version: 'recruitment-2' })
+    if (path.endsWith('/recruitment/search')) return jsonRoute(route, { items: recruitmentCandidates, total: recruitmentCandidates.length, data_gaps: [], grade_rules: 'S≥85 / A≥75 / B≥65 / C≥55 / D<55。', criteria: {}, algorithm_version: 'recruitment-2' })
     if (path.endsWith('/transfers/stats')) return jsonRoute(route, transferStats)
     if (path.endsWith('/transfers/categories')) return jsonRoute(route, { categories: [], total: 0, currency: 'EUR', algorithm_version: 'x' })
     if (path.endsWith('/transfers/review')) return jsonRoute(route, { summary: null, items: [], note: null })

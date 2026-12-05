@@ -13,6 +13,8 @@ import { getDataHubStatus } from '../api/datahub'
 import { asApiError, type ApiError } from '../api/client'
 import type { HealthResponse } from '../types/bootstrap'
 import type { DataHubStatus } from '../types/datahub'
+import { listAlerts } from '../api/watchlist'
+import KpiCard from '../components/KpiCard.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionCard from '../components/SectionCard.vue'
 import AppLogo from '../components/AppLogo.vue'
@@ -39,6 +41,8 @@ const onboarding = useOnboardingStore()
 
 const health = ref<HealthResponse | null>(null)
 const hub = ref<DataHubStatus | null>(null)
+/** 未读提醒数量：来自提醒接口，读取失败时显示 —。 */
+const unreadAlerts = ref<number | null>(null)
 const hubUnavailable = ref(false)
 const loading = ref(false)
 const loadError = ref<ApiError | null>(null)
@@ -303,6 +307,16 @@ async function load(): Promise<void> {
   loading.value = false
 }
 
+/** 读取未读提醒数量；接口不可用时保持 —。 */
+async function loadUnreadAlerts(): Promise<void> {
+  try {
+    const response = await listAlerts(session.activeSaveId ?? undefined, true)
+    unreadAlerts.value = response.total ?? 0
+  } catch {
+    unreadAlerts.value = null
+  }
+}
+
 /** 读取桌面外壳信息；浏览器中静默跳过。 */
 async function loadDesktop(): Promise<void> {
   const bridge = window.scoutmindDesktop
@@ -358,6 +372,7 @@ function clearToken(): void {
 onMounted(() => {
   void load()
   void loadDesktop()
+  void loadUnreadAlerts()
   void loadSaveCurrency()
   void loadFm27Preference()
   if (autoRefreshRates.value) {
@@ -374,11 +389,50 @@ onMounted(() => {
 
 <template>
   <div class="sm-page">
-    <PageHeader icon="settings" title="系统设置" description="查看版本与游戏连接，调整金额显示和界面外观。">
+    <PageHeader icon="settings" title="系统设置" description="管理货币显示、游戏连接、存档与界面偏好。">
+      <template #meta>
+        <span class="settings-meta">版本 v{{ versionText }}</span>
+        <span class="settings-meta">当前存档 {{ displayText(session.activeSave?.name) }}</span>
+      </template>
       <template #actions>
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
       </template>
     </PageHeader>
+
+    <div class="sm-grid sm-grid--4">
+      <KpiCard
+        label="显示货币"
+        :value="currency"
+        :unit="CURRENCY_SYMBOLS[currency]"
+        hint="原始金额与币种保持不变"
+        icon="transfers"
+        icon-tone="orange"
+      />
+      <KpiCard
+        label="游戏连接"
+        :value="hub?.game.running ? '已连接' : hub ? '未连接' : '未知'"
+        hint="FM27 · 后台被动读取"
+        icon="data"
+        icon-tone="green"
+        :loading="loading && !hub"
+      />
+      <KpiCard
+        label="当前存档"
+        :value="formatInt(session.saves.length)"
+        unit="个"
+        :hint="displayText(session.activeSave?.name)"
+        icon="overview"
+        icon-tone="blue"
+      />
+      <KpiCard
+        label="未读通知"
+        :value="unreadAlerts === null ? '—' : formatInt(unreadAlerts)"
+        unit="项"
+        hint="合同到期与关注球员提醒"
+        icon="alert"
+        icon-tone="violet"
+      />
+    </div>
 
     <el-alert
       v-if="loadError"
@@ -757,5 +811,18 @@ onMounted(() => {
   border-color: var(--sm-border-glow);
   color: var(--sm-text-primary);
   text-decoration: none;
+}
+
+.settings-meta {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-surface-2);
+  color: var(--sm-text-secondary);
+  font-size: var(--sm-fs-2xs);
+  white-space: nowrap;
 }
 </style>

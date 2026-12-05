@@ -17,6 +17,7 @@ import EChart from '../components/EChart.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
+import KpiCard from '../components/KpiCard.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PositionHeatmapCard from '../components/PositionHeatmapCard.vue'
@@ -585,8 +586,13 @@ onMounted(async () => {
     <PageHeader
       icon="squad"
       title="阵容分析"
-      description="评估球队阵容实力、位置配置和阵容短板。"
+      description="看清首发、替补与位置深度，识别短板并规划球员成长。"
     >
+      <template #meta>
+        <span class="squad-meta">当前存档 {{ displayText(session.activeSave?.name) }}</span>
+        <span v-if="overview?.club" class="squad-meta">本队 {{ overview.club.name }}</span>
+        <span v-if="overview?.profile" class="squad-meta">模板 {{ overview.profile.name }}</span>
+      </template>
       <template #actions>
         <el-select v-model="selectedProfile" size="small" class="squad__profile" aria-label="权重模板" @change="load">
           <el-option v-for="item in profileOptions" :key="item.value" :label="item.label" :value="item.value" />
@@ -594,6 +600,44 @@ onMounted(async () => {
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
       </template>
     </PageHeader>
+
+    <div class="sm-grid sm-grid--4">
+      <KpiCard
+        label="一线队人数"
+        :value="overview ? formatInt(overview.squad_size) : EMPTY"
+        unit="人"
+        hint="当前存档一线队球员"
+        icon="squad"
+        icon-tone="blue"
+        :loading="loading && !overview"
+      />
+      <KpiCard
+        label="平均年龄"
+        :value="overview?.age_structure.average_age == null ? EMPTY : formatDecimal(overview.age_structure.average_age, 1)"
+        unit="岁"
+        :hint="`中位年龄 ${overview?.age_structure.median_age == null ? '—' : formatDecimal(overview.age_structure.median_age, 1)}`"
+        icon="development"
+        icon-tone="green"
+        :loading="loading && !overview"
+      />
+      <KpiCard
+        label="阵容评分"
+        :value="overview?.score == null ? EMPTY : formatDecimal(overview.score, 1)"
+        hint="六维加权综合评分"
+        icon="performance"
+        icon-tone="violet"
+        :loading="loading && !overview"
+      />
+      <KpiCard
+        label="短板位置"
+        :value="overview?.weakness[0]?.slot_name ?? EMPTY"
+        hint="按缺口评分排序的第一位"
+        icon="alert"
+        icon-tone="orange"
+        tone="warn"
+        :loading="loading && !overview"
+      />
+    </div>
 
     <ErrorState v-if="error" :error="error" title="阵容数据加载失败" :retained="overview !== null" @retry="load" />
     <LoadingBlock v-if="loading && !overview" :rows="4" label="正在计算阵容评分与位置深度…" />
@@ -1955,5 +1999,18 @@ onMounted(async () => {
 
 :deep(.depth-row--thin) td:first-child {
   box-shadow: inset 2px 0 0 var(--sm-warn);
+}
+
+.squad-meta {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-surface-2);
+  color: var(--sm-text-secondary);
+  font-size: var(--sm-fs-2xs);
+  white-space: nowrap;
 }
 </style>

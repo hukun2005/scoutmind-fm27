@@ -20,11 +20,11 @@ import EChart from '../components/EChart.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import InsightPanel from '../components/InsightPanel.vue'
+import KpiCard from '../components/KpiCard.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ScoreBadge from '../components/ScoreBadge.vue'
 import SectionCard from '../components/SectionCard.vue'
-import StatStrip from '../components/StatStrip.vue'
 import AppTag from '../components/AppTag.vue'
 import type { TagTone } from '../utils/tags'
 import { useSessionStore } from '../stores/session'
@@ -36,7 +36,7 @@ import type {
   ShortlistSummary,
 } from '../types/recruitment'
 import type { TableColumn } from '../types/table'
-import type { InsightItem, InsightTone, StatItem } from '../types/ui'
+import type { InsightItem, InsightTone } from '../types/ui'
 import { buildRadarChart, type RadarSeries } from '../utils/chart'
 import { EMPTY, displayText, formatDecimal, formatInt, formatMoney, formatPercent, playerDisplayName } from '../utils/format'
 import { positionLabel } from '../utils/labels'
@@ -173,6 +173,15 @@ const lowCoverageCount = computed(
   () => candidates.value.filter((item) => typeof item.score_coverage === 'number' && item.score_coverage < 0.6).length,
 )
 
+/** 平均评分覆盖率：直接取候选返回的 score_coverage，缺字段时不计算。 */
+const averageScoreCoverage = computed(() => {
+  const values = candidates.value
+    .map((item) => item.score_coverage)
+    .filter((value): value is number => typeof value === 'number')
+  if (values.length === 0) return null
+  return values.reduce((sum, value) => sum + value, 0) / values.length
+})
+
 /** Candidate counts grouped by the returned grade, without inventing missing grades. */
 const gradeGroups = computed(() => {
   const order = ['S', 'A', 'B', 'C', 'D', 'insufficient']
@@ -234,32 +243,8 @@ const insightItems = computed<InsightItem[]>(() => {
   return items
 })
 
-/** Compact metrics replacing the former KPI card stack. */
-const statItems = computed<StatItem[]>(() => [
-  { label: '命中候选', value: formatInt(total.value), hint: '后端匹配总数' },
-  { label: '本次返回', value: formatInt(candidates.value.length), hint: '当前结果条数' },
-  {
-    label: '最高评分',
-    value: topScore.value === null ? EMPTY : formatDecimal(topScore.value, 1),
-    hint: '返回结果中的最高分',
-    tone: 'accent',
-  },
-  {
-    label: '平均评分',
-    value: averageScore.value === null ? EMPTY : formatDecimal(averageScore.value, 1),
-    hint: `参与均值 ${formatInt(scoreValues.value.length)} 名`,
-  },
-  {
-    label: '已评估规则',
-    value: hidden.value ? formatInt(hidden.value.rules.evaluated.length) : EMPTY,
-    hint: '隐藏价值规则',
-  },
-  {
-    label: '无法评估规则',
-    value: hidden.value ? formatInt(hidden.value.rules.unavailable.length) : EMPTY,
-    hint: '缺少字段，悬停查看原因',
-  },
-])
+/** 隐藏价值命中数：只使用后端返回的真实条目。 */
+const hiddenHitCount = computed(() => (hidden.value ? hidden.value.items.length : null))
 
 /** Empty-state copy for the priority section. */
 const emptyOppsDescription = computed(() => `${emptyReason.value}放宽筛选条件，或先运行隐藏价值扫描。`)
@@ -473,8 +458,48 @@ onMounted(() => {
     <PageHeader
       icon="scouting"
       title="引援机会"
-      description="寻找符合球队阵容、预算和发展计划的引援目标。"
-    />
+      description="按位置、角色与预算筛选机会，优先推荐适配当前阵容的目标。"
+    >
+      <template #meta>
+        <span class="recruit-meta">位置 {{ SLOT_OPTIONS.find((option) => option.value === form.slot)?.label ?? '不限' }}</span>
+        <span class="recruit-meta">预算 {{ form.budgetWan === undefined ? '不限' : formatMoney(form.budgetWan * 10_000) }}</span>
+        <span class="recruit-meta">评分覆盖率 {{ averageScoreCoverage === null ? '—' : formatPercent(averageScoreCoverage, 0) }}</span>
+      </template>
+    </PageHeader>
+
+    <div class="sm-grid sm-grid--4">
+      <KpiCard
+        label="引援机会"
+        :value="formatInt(total)"
+        unit="个"
+        hint="后端匹配总数"
+        icon="scouting"
+        icon-tone="blue"
+        :loading="loading && !searched"
+      />
+      <KpiCard
+        label="隐藏价值"
+        :value="hiddenHitCount === null ? EMPTY : formatInt(hiddenHitCount)"
+        unit="人"
+        hint="命中隐藏价值规则的球员"
+        icon="watchlist"
+        icon-tone="green"
+      />
+      <KpiCard
+        label="最高评分"
+        :value="topScore === null ? EMPTY : formatDecimal(topScore, 1)"
+        hint="返回结果中的最高分"
+        icon="performance"
+        icon-tone="violet"
+      />
+      <KpiCard
+        label="平均评分"
+        :value="averageScore === null ? EMPTY : formatDecimal(averageScore, 1)"
+        :hint="`参与均值 ${formatInt(scoreValues.length)} 名`"
+        icon="development"
+        icon-tone="orange"
+      />
+    </div>
 
     <InsightPanel
       title="引援结论"
@@ -484,8 +509,6 @@ onMounted(() => {
       :items="insightItems"
       footnote="评分覆盖率低于 60% 时推荐等级记为「数据不足」；未设置预算时不做预算过滤。"
     />
-
-    <StatStrip :items="statItems" dense />
 
     <div v-if="gradeGroups.length > 0" class="recruit__grades" aria-label="推荐等级分布">
       <span class="sm-text-2xs sm-text-faint">推荐等级分布</span>
@@ -1102,5 +1125,18 @@ onMounted(() => {
   border-color: rgba(183, 121, 31, 0.35);
   background: var(--sm-warn-weak);
   color: var(--sm-warn);
+}
+
+.recruit-meta {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--sm-border);
+  border-radius: var(--sm-radius-pill);
+  background: var(--sm-surface-2);
+  color: var(--sm-text-secondary);
+  font-size: var(--sm-fs-2xs);
+  white-space: nowrap;
 }
 </style>
