@@ -236,6 +236,10 @@ def test_proposals_use_historical_structure_ratios(db, save) -> None:
     assert result["structure_evidence"]["metrics"]["installments_share"]["basis"] == "OBSERVED"
     assert result["structure_evidence"]["metrics"]["loan_fee_ratio"]["basis"] == "DEFAULT_TEMPLATE"
     assert result["structure_evidence"]["basis"] in {"MIXED", "OBSERVED"}
+    sample_evidence = result["structure_evidence"]["sample_evidence"]
+    assert sample_evidence["permanent"] and len(sample_evidence["permanent"]) <= 5
+    assert all(item["transfer_id"] for item in sample_evidence["permanent"])
+    assert len(sample_evidence["clause_transfer_ids"]) == 5
     assert result["plans"]["low_risk"]["structure_type"] == "LOAN_WITH_OPTION"
     assert by_type["LOAN_WITH_OPTION"]["confidence"] in {"INFERRED", "LOW_CONFIDENCE"}
 

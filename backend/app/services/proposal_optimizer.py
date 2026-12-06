@@ -145,11 +145,29 @@ def _structure_evidence(session: Session, save_id: int) -> dict[str, Any]:
         basis = BASIS_OBSERVED
     else:
         basis = BASIS_MIXED
+    def _samples(rows: list[Transfer], limit: int = 5) -> list[dict[str, Any]]:
+        return [
+            {
+                "transfer_id": row.id,
+                "source_record_id": row.source_record_id,
+                "transfer_date": row.transfer_date.isoformat() if row.transfer_date else None,
+                "transfer_type": row.transfer_type,
+                "base_fee": row.base_fee,
+                "currency": row.currency_original,
+            }
+            for row in rows[:limit]
+        ]
+
     return {
         "metrics": metrics,
         "basis": basis,
         "fee_sample": fee_sample,
         "loan_sample": loan_sample,
+        "sample_evidence": {
+            "permanent": _samples(permanent),
+            "loans": _samples(loans),
+            "clause_transfer_ids": sorted(installment_ids)[:5],
+        },
         "note": "结构比例来自本存档已完成交易；样本不足的指标退回默认模板并标注。",
     }
 

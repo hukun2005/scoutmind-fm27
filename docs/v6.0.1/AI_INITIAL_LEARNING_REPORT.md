@@ -47,6 +47,12 @@
 
 回归：`test_learning_adjustment_applies_only_with_samples` 断言 3 条样本的 `source_record_id` 为 `t0/t1/t2` 且 `transfer_id` 非空，证明推荐可回溯到真实交易。
 
+附加条款建议（`proposal_optimizer`）同时输出 `structure_evidence.sample_evidence`：
+
+- `permanent` / `loans`：最多 5 条真实 `transfer_id`、`source_record_id`、日期、类型、费用；
+- `clause_transfer_ids`：参与分期/强制买断比例计算的交易 ID；
+- 回归：`test_proposals_use_historical_structure_ratios` 断言样本引用非空且条款样本 ID 为 5 条。
+
 真实限制：
 
 - 埃弗顿窗口事件金额非空 0 条（币种 UNKNOWN），逐球员调整返回 `sample_size=0` 并明确回退；
