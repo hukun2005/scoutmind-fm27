@@ -204,6 +204,7 @@ class PassiveTransferSyncSupervisor:
         self.memory = TransferMemoryChangeDetector()
         self.auditor = SelectedLeagueTransferCoverageAuditor(nation_ids=nation_ids)
         self.last_registration_error: str | None = None
+        self.last_raw_observation_counts: dict[str, object] | None = None
 
     def _import_registration_history(
         self,
@@ -294,6 +295,63 @@ class PassiveTransferSyncSupervisor:
             self.last_registration_error = f"{type(exc).__name__}: {exc}"
             return None
 
+    def _snapshot_raw_observations(
+        self,
+        fm_save_id: int,
+        result,
+        *,
+        scope: str,
+        save_scope_key: str | None,
+    ) -> None:
+        """V6.3：把本轮原始交易追加快照到永久账本并刷新采集健康。
+
+        任何失败都只记录、不阻断账本事实入库。
+        """
+        try:
+            from .. import raw_transfer_ledger as raw
+
+            counts = raw.record_observations(
+                self.db,
+                fm_save_id,
+                result.records,
+                save_scope_key=save_scope_key or scope,
+                game_version=result.build,
+                game_date=result.game_date,
+            )
+            self.db.flush()
+            completed = counts.status_counts.get(raw.STATUS_COMPLETED, 0)
+            raw.update_capture_health(
+                self.db,
+                fm_save_id,
+                save_scope_key=save_scope_key or scope,
+                current_save_id=save_scope_key or scope,
+                discovered_count=counts.total,
+                completed_count=completed,
+                saved_count=counts.created,
+                scan_health=raw.SCAN_HEALTH_OK,
+                success=True,
+            )
+            self.last_raw_observation_counts = counts.to_dict()
+        except Exception as exc:  # noqa: BLE001 - 原始账本失败不阻断主流程
+            self.last_registration_error = f"raw_observation: {type(exc).__name__}: {exc}"
+            try:
+                from .. import raw_transfer_ledger as raw
+
+                raw.update_capture_health(
+                    self.db,
+                    fm_save_id,
+                    save_scope_key=save_scope_key or scope,
+                    current_save_id=save_scope_key or scope,
+                    discovered_count=0,
+                    completed_count=0,
+                    saved_count=0,
+                    scan_health=raw.SCAN_HEALTH_FAILED,
+                    error=f"{type(exc).__name__}: {exc}",
+                    success=False,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+
     def _sync_currency(self, fm_save_id: int) -> dict[str, object]:
         """识别存档币种，并在币种可用时自动归一化真实金额。
 
@@ -330,6 +388,7 @@ class PassiveTransferSyncSupervisor:
         base_currency: str = "GBP",
     ) -> LedgerSyncOutcome:
         path = Path(save_path)
+        self.last_raw_observation_counts = None
         stat = path.stat()
         # 毫秒/纳秒级 mtime：秒级精度在同一秒内两次保存且大小相同时会误判“未变化”。
         mtime_ns = int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1_000_000_000)))
@@ -389,6 +448,23 @@ class PassiveTransferSyncSupervisor:
         outcome.counts = self.incremental.apply(
             save.id, result, game_date=result.game_date, schema=result.schema
         )
+        # V6.3：先把本轮读到的每一笔原始交易（含未完成）追加快照到永久账本，
+        # 再更新采集健康状态。这样即使 FM27 之后清空历史窗口，证据也已落库。
+        self._snapshot_raw_observations(
+            save.id, result, scope=scope, save_scope_key=save_scope_key
+        )
+        if self.last_raw_observation_counts:
+            outcome.counts.update(self.last_raw_observation_counts)
+            outcome.notes.append(
+                "原始交易永久账本：本轮观测 %d 条（新增快照 %d，已完成 %d 条）"
+                % (
+                    self.last_raw_observation_counts.get("raw_observation_total", 0),
+                    self.last_raw_observation_counts.get("raw_observation_created", 0),
+                    self.last_raw_observation_counts.get("raw_observation_status_counts", {}).get(
+                        "COMPLETED", 0
+                    ),
+                )
+            )
         registration = self._import_registration_history(
             save.id, path, game_date=result.game_date, country=country
         )

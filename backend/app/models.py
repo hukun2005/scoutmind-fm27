@@ -585,6 +585,71 @@ class PlayerSeasonClub(TimestampMixin, Base):
     raw_payload_json: Mapped[str | None] = mapped_column(Text)
 
 
+class RawTransferObservation(TimestampMixin, Base):
+    """V6.3 永久原始交易观测账本（追加式，永不覆盖）。
+
+    每读到一笔原始交易（任何生命周期状态）就快照一条，``observation_key`` 由
+    ``source_type|source_record_id|transfer_status|raw_payload_hash`` 生成；同一状态
+    的同一笔交易重复扫描不会重复入库，但状态变化会产生新快照，从而在 FM27 清空
+    历史账本前把证据永久留在 ScoutMind 自己的数据库里。
+    """
+
+    __tablename__ = "raw_transfer_observations"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "observation_key", name="uq_raw_obs_save_key"),
+        Index("ix_raw_obs_save_record", "fm_save_id", "source_record_id"),
+        Index("ix_raw_obs_save_status", "fm_save_id", "transfer_status"),
+        Index("ix_raw_obs_save_observed", "fm_save_id", "observed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False)
+    save_scope_key: Mapped[str | None] = mapped_column(String(64), index=True)
+    observation_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    raw_payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    raw_payload_hash: Mapped[str | None] = mapped_column(String(64))
+    observed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    game_date: Mapped[date | None] = mapped_column(Date)
+    game_version: Mapped[str | None] = mapped_column(String(64))
+    player_uid: Mapped[str | None] = mapped_column(String(64))
+    buyer_club_uid: Mapped[str | None] = mapped_column(String(64))
+    seller_club_uid: Mapped[str | None] = mapped_column(String(64))
+    transfer_type: Mapped[str | None] = mapped_column(String(24))
+    transfer_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    source_confidence: Mapped[float | None] = mapped_column(Float)
+    verification_status: Mapped[str] = mapped_column(
+        String(24), default="UNVERIFIED", nullable=False
+    )
+
+
+class CaptureHealth(TimestampMixin, Base):
+    """V6.3 采集健康状态：每个存档一行，记录最近扫描/成功时间与各计数。
+
+    采集服务停止时 ``last_scan_at`` 会变旧、``scan_health`` 变 ``STALE``，据此提示用户。
+    """
+
+    __tablename__ = "capture_health"
+    __table_args__ = (UniqueConstraint("fm_save_id", name="uq_capture_health_save"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
+    save_scope_key: Mapped[str | None] = mapped_column(String(64))
+    current_save_id: Mapped[str | None] = mapped_column(String(64))
+    last_scan_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime)
+    discovered_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    saved_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    parse_failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    source_gap_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    scan_health: Mapped[str] = mapped_column(
+        String(16), default="UNKNOWN", server_default="UNKNOWN", nullable=False
+    )
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
 class Watchlist(TimestampMixin, Base):
     """A named watchlist; the default one is created lazily per save."""
 
