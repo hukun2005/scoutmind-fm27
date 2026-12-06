@@ -22,7 +22,7 @@ NEW_REVISION = "b1f4d7e82c90"
 # -> b4c5d6e7f8a9 (V4.4.0 市场学习) -> c5d6e7f8a9b0 (V4.5.0 真实存档快照与合同事件)
 # -> d6e7f8a9b0c1 (V4.5.1 身份绑定与转会还原)。
 # 该常量与 alembic 实际 head 的一致性由 ``test_v421_migration_head_sync.py`` 守卫。
-HEAD_REVISION = "a7c9e1f3b5d7"
+HEAD_REVISION = "g3c4d5e6f7a8"
 
 
 def _alembic(database_url: str, *args: str) -> None:

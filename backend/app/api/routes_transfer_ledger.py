@@ -255,3 +255,41 @@ def ledger_sync(
         ) from exc
     outcome = PassiveTransferSyncSupervisor(db).sync(path)
     return outcome.to_dict()
+
+
+@router.get("/transfer-ledger/capture-health")
+def capture_health(db: Session = Depends(get_db), save: FmSave = Depends(get_active_save)) -> dict[str, Any]:
+    """V6.3 采集健康：原始交易永久账本是否仍在捕获、最近一次成功时间与各计数。"""
+
+    from ..models import CaptureHealth, RawTransferObservation
+    from ..services.raw_transfer_ledger import health_payload
+
+    row = db.scalar(select(CaptureHealth).where(CaptureHealth.fm_save_id == save.id))
+    total = int(
+        db.scalar(
+            select(func.count())
+            .select_from(RawTransferObservation)
+            .where(RawTransferObservation.fm_save_id == save.id)
+        )
+        or 0
+    )
+    completed = int(
+        db.scalar(
+            select(func.count())
+            .select_from(RawTransferObservation)
+            .where(
+                RawTransferObservation.fm_save_id == save.id,
+                RawTransferObservation.transfer_status == "COMPLETED",
+            )
+        )
+        or 0
+    )
+    payload = health_payload(row) if row is not None else {"scan_health": "UNKNOWN"}
+    payload.update(
+        {
+            "raw_observation_rows": total,
+            "raw_observation_completed": completed,
+            "note": "原始交易观测为永久追加账本，不随 FM27 历史窗口清空而删除。",
+        }
+    )
+    return payload
