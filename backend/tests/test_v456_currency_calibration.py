@@ -57,6 +57,27 @@ def test_builtin_calibration_requires_matching_build(
     assert other_build.mapping_resolution["status"] == "BUILD_MISMATCH"
 
 
+def test_fm27_1_1_save_does_not_inherit_27_1_0_currency_mapping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """真实 27.1.1 存档：索引 7 可读，但不得沿用 27.1.0 的 EUR 校准。"""
+    _write_pref(
+        tmp_path,
+        selected=7,
+        last_saved="C:/Users/hukun/Documents/Sports Interactive/Football Manager 27/games/hu kun-布莱顿.fm",
+    )
+    monkeypatch.setenv(fm_preferences.ENV_PREFERENCES_DIR, str(tmp_path))
+
+    snapshot = fm_preferences.read_currency_preference(game_build="27.1.1+2511875")
+    assert snapshot.available is True
+    assert snapshot.selected_currency_index == 7
+    assert snapshot.currency_index == 0
+    assert snapshot.last_saved_game is not None and "布莱顿" in snapshot.last_saved_game
+    assert snapshot.detected_iso is None
+    assert snapshot.mapping_status == fm_preferences.MAPPING_UNRESOLVED
+    assert snapshot.mapping_resolution["status"] == "BUILD_MISMATCH"
+
+
 def test_second_real_calibration_point_from_in_game_switch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

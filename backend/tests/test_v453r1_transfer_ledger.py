@@ -10,7 +10,13 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Transfer, TransferClause, TransferPaymentInstallment
+from app.models import (
+    Club,
+    PlayerInstance,
+    Transfer,
+    TransferClause,
+    TransferPaymentInstallment,
+)
 from app.services.fm27_transfer_forensics.constants import (
     CLAUSE_APPEARANCE,
     CLAUSE_INSTALLMENT,
@@ -38,6 +44,7 @@ from app.services.transfer_ledger.constants import (
     PARTIALLY_VERIFIED,
     STATUS_COMPLETED,
     STATUS_PENDING,
+    TRANSFER_FREE_UNVERIFIED,
     TRANSFER_LOAN,
     TRANSFER_PERMANENT,
     UNVERIFIED,
@@ -311,3 +318,169 @@ def test_loan_records_never_enter_fact_price_stats() -> None:
         terms_status="INACCESSIBLE",
     )
     assert record.learning_eligible is False
+
+
+def _identity_record(**overrides: object) -> LedgerRecord:
+    base: dict[str, object] = dict(
+        source_record_id="tm-club-1",
+        ordinal=1,
+        player_uid="1001",
+        player_name="身份球员",
+        player_age=24,
+        buyer_team_id=20,
+        buyer_club_uid="2001",
+        buyer_club_name="买方",
+        buyer_nation_id=1,
+        seller_team_id=10,
+        seller_club_uid="1001",
+        seller_club_name="卖方",
+        seller_nation_id=1,
+        record_kind=2,
+        raw_status_code=20,
+        transfer_type=TRANSFER_PERMANENT,
+        transaction_status=STATUS_COMPLETED,
+        verification=VERIFIED,
+        verification_reasons=[],
+        fee_raw=2_000_000,
+        transfer_date=date(2027, 7, 1),
+        submitted_on=None,
+        terms_status=TERMS_READ_COMPLETE,
+    )
+    base.update(overrides)
+    return LedgerRecord(**base)  # type: ignore[arg-type]
+
+
+def _instance_for(db: Session, save, uid: str = "1001") -> PlayerInstance:
+    instance = db.scalar(
+        select(PlayerInstance).where(
+            PlayerInstance.fm_save_id == save.id, PlayerInstance.save_local_uid == uid
+        )
+    )
+    assert instance is not None
+    return instance
+
+
+def test_permanent_transfer_binds_player_current_club_from_save_field(db: Session, save) -> None:
+    repository = TransferLedgerRepository(db)
+    record = _identity_record(player_current_club_uid="2001", player_current_club_name="买方")
+    transfer, _ = repository.upsert_record(save.id, record, game_date=date(2027, 8, 1), schema=36)
+    db.commit()
+
+    instance = _instance_for(db, save)
+    buyer = db.scalar(select(Club).where(Club.fm_save_id == save.id, Club.uid == "2001"))
+    seller = db.scalar(select(Club).where(Club.fm_save_id == save.id, Club.uid == "1001"))
+    assert buyer is not None and seller is not None
+    assert instance.club_id == buyer.id
+    assert instance.club_link_source == "player_club_field"
+    assert instance.club_linked_at is not None
+    assert transfer.from_club_id == seller.id
+    assert transfer.to_club_id == buyer.id
+    assert repository.identity_club_bound_count == 1
+
+
+def test_current_club_never_guessed_from_buyer_or_seller(db: Session, save) -> None:
+    repository = TransferLedgerRepository(db)
+    # 球员在历史交易之后又转会，存档当前俱乐部既不是买方也不是卖方。
+    record = _identity_record(player_current_club_uid="3001", player_current_club_name="现俱乐部")
+    repository.upsert_record(save.id, record, game_date=date(2027, 8, 1), schema=36)
+    db.commit()
+
+    instance = _instance_for(db, save)
+    current = db.scalar(select(Club).where(Club.fm_save_id == save.id, Club.uid == "3001"))
+    buyer = db.scalar(select(Club).where(Club.fm_save_id == save.id, Club.uid == "2001"))
+    assert current is not None and buyer is not None
+    assert instance.club_id == current.id
+    assert instance.club_id != buyer.id
+
+
+def test_missing_current_club_keeps_null_and_does_not_overwrite_verified_link(db: Session, save) -> None:
+    repository = TransferLedgerRepository(db)
+    repository.upsert_record(
+        save.id,
+        _identity_record(source_record_id="tm-a", player_current_club_uid=None),
+        game_date=date(2027, 8, 1),
+        schema=36,
+    )
+    db.commit()
+    instance = _instance_for(db, save)
+    assert instance.club_id is None
+
+    # 先绑定一个本存档内已验证俱乐部，再用不同当前俱乐部的记录同步：不得覆盖。
+    seller = db.scalar(select(Club).where(Club.fm_save_id == save.id, Club.uid == "1001"))
+    assert seller is not None
+    instance.club_id = seller.id
+    instance.club_link_source = "snapshot_backfill"
+    db.commit()
+
+    repository.upsert_record(
+        save.id,
+        _identity_record(
+            source_record_id="tm-b",
+            player_current_club_uid="2001",
+            player_current_club_name="买方",
+        ),
+        game_date=date(2027, 8, 1),
+        schema=36,
+    )
+    db.commit()
+    refreshed = _instance_for(db, save)
+    assert refreshed.club_id == seller.id
+    assert refreshed.club_link_source == "snapshot_backfill"
+
+
+def test_loan_and_free_transfers_share_verified_club_binding(db: Session, save) -> None:
+    repository = TransferLedgerRepository(db)
+    repository.upsert_record(
+        save.id,
+        _identity_record(
+            source_record_id="tm-loan",
+            player_uid="2002",
+            player_name="租借球员",
+            record_kind=3,
+            transfer_type=TRANSFER_LOAN,
+            fee_raw=None,
+            player_current_club_uid="2001",
+            player_current_club_name="买方",
+        ),
+        game_date=date(2027, 8, 1),
+        schema=36,
+    )
+    repository.upsert_record(
+        save.id,
+        _identity_record(
+            source_record_id="tm-free",
+            player_uid="2003",
+            player_name="自由球员",
+            seller_team_id=0,
+            seller_club_uid=None,
+            seller_club_name=None,
+            transfer_type=TRANSFER_FREE_UNVERIFIED,
+            fee_raw=0,
+            player_current_club_uid="2001",
+            player_current_club_name="买方",
+        ),
+        game_date=date(2027, 8, 1),
+        schema=36,
+    )
+    db.commit()
+
+    buyer = db.scalar(select(Club).where(Club.fm_save_id == save.id, Club.uid == "2001"))
+    assert buyer is not None
+    for uid, record_id in (("2002", "tm-loan"), ("2003", "tm-free")):
+        instance = _instance_for(db, save, uid)
+        assert instance.club_id == buyer.id
+        transfer = db.scalar(
+            select(Transfer).where(
+                Transfer.fm_save_id == save.id, Transfer.source_record_id == record_id
+            )
+        )
+        assert transfer is not None
+        assert transfer.player_instance_id == instance.id
+        assert transfer.to_club_id == buyer.id
+    # 自由转会没有可验证卖方，from_club 必须保持 NULL，而不是猜一个俱乐部。
+    free = db.scalar(
+        select(Transfer).where(
+            Transfer.fm_save_id == save.id, Transfer.source_record_id == "tm-free"
+        )
+    )
+    assert free is not None and free.from_club_id is None
