@@ -3,16 +3,25 @@
 日期：2026-12-07
 PR：#79 `https://github.com/hukun2005/scoutmind-fm27/pull/79`
 
-## 1. PR #79 首轮 CI（提交 8eba053）
+## 1. PR #79 CI（提交 b1e89b2，run 47675521881）
+
+结果：**全部通过**。
 
 | 检查 | 结果 |
 |---|---|
-| .NET readers and agent | PASS (1m18s) |
-| Frontend (typecheck + build) | PASS (1m15s) |
-| Playwright (governance) | PASS (5m46s) |
-| PostgreSQL migration compatibility | PASS (53s) |
-| Upload / identity / agent isolation regressions | PASS (4m26s) |
-| Backend (pytest + migrations) | 见最新一次运行（V6.4 提交后重新触发） |
+| .NET readers and agent | PASS (1m5s) |
+| Frontend (typecheck + build) | PASS (1m20s) |
+| Playwright (governance) | PASS (5m42s) |
+| PostgreSQL migration compatibility | PASS (55s) |
+| Upload / identity / agent isolation regressions | PASS (3m12s) |
+| Backend (pytest + migrations) | PASS |
+
+PR #79 已于 `2026-12-06T18:02:37Z` 合并进 `main`。
+
+## 1.1 PR #80（V6.2 取证整合）
+
+PR #80 将 #78 的历史取证成果整合进已合并 V6.3/V6.4 的 `main`，并解决唯一文档 add/add 冲突。
+其 CI 结果以 GitHub Actions 为准。
 
 ## 2. 本地测试
 
