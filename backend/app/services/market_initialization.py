@@ -24,7 +24,13 @@ from typing import Any, Callable
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import FmSave, Transfer, TransferLearningSession
+from ..models import (
+    FmSave,
+    Transfer,
+    TransferClause,
+    TransferLearningSession,
+    TransferPaymentInstallment,
+)
 from ..utils import utcnow
 from . import (
     game_clock,
@@ -49,6 +55,12 @@ INIT_PARTIAL = "PARTIAL"
 INIT_COMPLETED = "COMPLETED"
 INIT_BLOCKED = "BLOCKED"
 INIT_BLOCKED_BY_SOURCE = "BLOCKED_BY_SOURCE"
+INIT_WINDOW_RULE_UNKNOWN = transfer_windows.WINDOW_RULE_UNKNOWN
+INIT_DATE_UNVERIFIED = transfer_windows.DATE_UNVERIFIED
+INIT_FAILED = "FAILED"
+INIT_SCANNING = "SCANNING"
+
+WINDOW_NAME = {transfer_windows.WINDOW_SUMMER: "夏窗", transfer_windows.WINDOW_WINTER: "冬窗"}
 
 
 def _load_cursor(session_row: TransferLearningSession | None) -> dict[str, Any]:
@@ -95,8 +107,9 @@ def _write_initialization_state(
 
 def _window_counts(session: Session, save_id: int, window: Any) -> dict[str, int]:
     """按窗口日期统计真实记录；窗口未知时返回全 0，不做任何推算。"""
+    zero = {"discovered": 0, "completed": 0, "verified": 0, "learning_eligible": 0}
     if not window.start_date or not window.end_date:
-        return {"discovered": 0, "completed": 0, "verified": 0, "learning_eligible": 0}
+        return zero
     base = (
         Transfer.fm_save_id == save_id,
         Transfer.transfer_date >= window.start_date,
@@ -124,6 +137,7 @@ def _window_counts(session: Session, save_id: int, window: Any) -> dict[str, int
         )
         or 0
     )
+    # 以入库时维护的 learning_eligible 为准，避免窗口统计与 AI 学习准入各有一套类型白名单。
     eligible = (
         session.scalar(
             select(func.count())
@@ -131,10 +145,8 @@ def _window_counts(session: Session, save_id: int, window: Any) -> dict[str, int
             .where(
                 *base,
                 Transfer.status == "completed",
-                Transfer.confidence >= 0.5,
-                Transfer.transfer_type.in_(
-                    ("PERMANENT", "FREE_UNVERIFIED", "LOAN", "permanent", "free", "loan")
-                ),
+                Transfer.learning_eligible.is_(True),
+                Transfer.source.notin_(("synthetic", "simulated", "fixture")),
             )
         )
         or 0
@@ -147,21 +159,173 @@ def _window_counts(session: Session, save_id: int, window: Any) -> dict[str, int
     }
 
 
-def _window_payload(session: Session, save_id: int, windows: list[Any]) -> list[dict[str, Any]]:
-    return [
-        {
-            "id": window.id,
-            "season_id": window.season_id,
-            "window_type": window.window_type,
-            "start_date": window.start_date.isoformat() if window.start_date else None,
-            "end_date": window.end_date.isoformat() if window.end_date else None,
-            "source": window.source,
-            "scan_status": window.scan_status,
-            "coverage_status": window.coverage_status,
-            **_window_counts(session, save_id, window),
+def _window_terms(session: Session, save_id: int, window: Any) -> dict[str, int]:
+    """窗口内结构化条款与分期数量；未知窗口返回 0。"""
+    zero = {
+        "clause_records": 0,
+        "transfers_with_clauses": 0,
+        "clause_verified": 0,
+        "installments": 0,
+    }
+    if not window.start_date or not window.end_date:
+        return zero
+    base = (
+        Transfer.fm_save_id == save_id,
+        Transfer.transfer_date >= window.start_date,
+        Transfer.transfer_date <= window.end_date,
+    )
+    clause_join = select(func.count(TransferClause.id)).join(
+        Transfer, Transfer.id == TransferClause.transfer_id
+    ).where(*base)
+    clause_records = session.scalar(clause_join) or 0
+    transfers_with_clauses = (
+        session.scalar(
+            select(func.count(func.distinct(TransferClause.transfer_id))).join(
+                Transfer, Transfer.id == TransferClause.transfer_id
+            ).where(*base)
+        )
+        or 0
+    )
+    clause_verified = (
+        session.scalar(
+            select(func.count(TransferClause.id))
+            .join(Transfer, Transfer.id == TransferClause.transfer_id)
+            .where(*base, TransferClause.verification_status == "VERIFIED")
+        )
+        or 0
+    )
+    installments = (
+        session.scalar(
+            select(func.count(TransferPaymentInstallment.id))
+            .join(Transfer, Transfer.id == TransferPaymentInstallment.transfer_id)
+            .where(*base)
+        )
+        or 0
+    )
+    return {
+        "clause_records": int(clause_records),
+        "transfers_with_clauses": int(transfers_with_clauses),
+        "clause_verified": int(clause_verified),
+        "installments": int(installments),
+    }
+
+
+def _window_status(window: Any, counts: dict[str, int], game_date: date | None) -> str:
+    """单个窗口的显式状态，不使用模糊的“学习中”。"""
+    if not window.start_date or not window.end_date:
+        return INIT_DATE_UNVERIFIED if game_date is None else INIT_WINDOW_RULE_UNKNOWN
+    scan = window.scan_status or "NOT_STARTED"
+    if scan == "FAILED":
+        return INIT_FAILED
+    if scan in {"QUEUED", "SCANNING"}:
+        return INIT_SCANNING
+    if scan == "COMPLETED" and counts["verified"] > 0:
+        return INIT_COMPLETED
+    if counts["learning_eligible"] or counts["verified"]:
+        return INIT_PARTIAL
+    if scan == "NOT_STARTED":
+        # 已经结束的历史窗口在同步后仍无任何真实记录：这是数据源阻断，不是“尚未开始”。
+        if window.end_date and game_date and window.end_date < game_date:
+            return INIT_BLOCKED_BY_SOURCE
+        return INIT_NOT_STARTED
+    return INIT_BLOCKED_BY_SOURCE
+
+
+def _window_payload(
+    session: Session, save_id: int, windows: list[Any], *, game_date: date | None = None
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for window in windows:
+        counts = _window_counts(session, save_id, window)
+        terms = _window_terms(session, save_id, window)
+        status = _window_status(window, counts, game_date)
+        excluded = max(0, counts["discovered"] - counts["learning_eligible"])
+        complete_terms = min(terms["transfers_with_clauses"], counts["learning_eligible"])
+        partial_terms = max(0, counts["learning_eligible"] - complete_terms)
+        rows.append(
+            {
+                "id": window.id,
+                "batch_id": f"{save_id}:{window.season_id}:{window.window_type}",
+                "window_name": WINDOW_NAME.get(window.window_type, "未知窗口"),
+                "season_id": window.season_id,
+                "window_type": window.window_type,
+                "start_date": window.start_date.isoformat() if window.start_date else None,
+                "end_date": window.end_date.isoformat() if window.end_date else None,
+                "source": window.source,
+                "scan_status": window.scan_status,
+                "coverage_status": window.coverage_status,
+                "status": status,
+                **counts,
+                **terms,
+                "complete_terms": int(complete_terms),
+                "partial_terms": int(partial_terms),
+                "excluded": {
+                    "total": int(excluded),
+                    "reasons": {
+                        "not_completed": int(max(0, counts["discovered"] - counts["completed"])),
+                        "not_verified": int(max(0, counts["completed"] - counts["verified"])),
+                        "type_not_learning_eligible": int(
+                            max(0, counts["verified"] - counts["learning_eligible"])
+                        ),
+                    },
+                },
+                "learning_version": _learning_version(),
+                "selection_rule_version": transfer_windows.SELECTION_RULE_VERSION,
+                "last_scanned_at": (
+                    window.last_scanned_at.isoformat() if window.last_scanned_at else None
+                ),
+                "updated_at": utcnow().isoformat(),
+                "progress": {
+                    "stage": window.scan_status or "NOT_STARTED",
+                    "terminal": status
+                    in {INIT_COMPLETED, INIT_PARTIAL, INIT_BLOCKED_BY_SOURCE, INIT_FAILED},
+                },
+            }
+        )
+    return rows
+
+
+def _selection_from_windows(
+    save_id: int,
+    windows: list[Any],
+    window_rows: list[dict[str, Any]],
+    game_date: date | None,
+) -> dict[str, Any]:
+    by_type = {row["window_type"]: row for row in window_rows}
+    summer = by_type.get(transfer_windows.WINDOW_SUMMER, {})
+    winter = by_type.get(transfer_windows.WINDOW_WINTER, {})
+    if game_date is None:
+        status = INIT_DATE_UNVERIFIED
+        evidence = transfer_windows.SOURCE_UNKNOWN
+    elif all(row.get("start_date") for row in (summer, winter)):
+        status = transfer_windows.SELECTION_SELECTED
+        evidence = transfer_windows.SOURCE_REFERENCE_POLICY
+    else:
+        status = INIT_WINDOW_RULE_UNKNOWN
+        evidence = transfer_windows.SOURCE_DEFAULT_REFERENCE
+
+    def entry(row: dict[str, Any]) -> dict[str, Any] | None:
+        if not row.get("start_date"):
+            return None
+        return {
+            "window_type": row["window_type"],
+            "season_id": row["season_id"],
+            "start_date": row["start_date"],
+            "end_date": row["end_date"],
+            "completion_status": transfer_windows.SELECTION_COMPLETED,
+            "source": row.get("source"),
         }
-        for window in windows
-    ]
+
+    return {
+        "save_id": save_id,
+        "verified_game_date": game_date.isoformat() if game_date else None,
+        "selection_timestamp": utcnow().isoformat(),
+        "selection_rule_version": transfer_windows.SELECTION_RULE_VERSION,
+        "evidence_source": evidence,
+        "status": status,
+        "latest_completed_summer_window": entry(summer),
+        "latest_completed_winter_window": entry(winter),
+    }
 
 
 def record_passive_window_state(
@@ -171,16 +335,18 @@ def record_passive_window_state(
     *,
     game_date: date | None,
     source: str = "passive_sync",
+    selection: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """被动同步后记录窗口状态，保证不点“开始学习”也能得到每存档初始化结果。
 
-    只有两个窗口都有明确日期且扫描状态为 COMPLETED 时才允许 COMPLETED；
-    真实数据源不能证明全球完整覆盖时保持 PARTIAL / BLOCKED_BY_SOURCE。
+    两个窗口各自生成独立学习批次；只有两个窗口都有明确日期、扫描完成且都有准入样本时
+    才允许 COMPLETED。数据源无法证明完整覆盖时保持 PARTIAL / BLOCKED_BY_SOURCE；
+    日期不可信或无窗口规则时分别返回 DATE_UNVERIFIED / WINDOW_RULE_UNKNOWN。
     """
     from . import market_coverage
 
     evidence = market_coverage.breakdown(session, save_id)
-    window_rows = _window_payload(session, save_id, windows)
+    window_rows = _window_payload(session, save_id, windows, game_date=game_date)
     known = [w for w in windows if w.start_date and w.end_date]
     window_eligible = sum(int(row["learning_eligible"]) for row in window_rows)
     window_verified = sum(int(row["verified"]) for row in window_rows)
@@ -190,16 +356,30 @@ def record_passive_window_state(
         and all(window.scan_status == market_coverage.SCAN_COMPLETED for window in windows)
         and all(int(row["learning_eligible"]) > 0 for row in window_rows)
     )
-    if complete:
+    if game_date is None and not known:
+        status = INIT_DATE_UNVERIFIED
+        reason = "当前存档没有可信游戏日期，未生成历史窗口"
+    elif not known:
+        status = INIT_WINDOW_RULE_UNKNOWN
+        reason = "该国家/联赛没有可验证的窗口日期规则"
+    elif complete:
         status = INIT_COMPLETED
+        reason = None
     elif window_verified or window_eligible:
         status = INIT_PARTIAL
+        reason = "真实来源只能证明部分覆盖，不能标记全球完整"
     else:
         status = INIT_BLOCKED_BY_SOURCE
+        reason = "两个窗口均没有合格的真实成交样本"
+    selection_payload = selection or _selection_from_windows(
+        save_id, windows, window_rows, game_date
+    )
     payload = {
         "save_id": save_id,
         "status": status,
         "windows": window_rows,
+        "batches": window_rows,
+        "selection": selection_payload,
         "game_date": game_date.isoformat() if game_date else None,
         "source": source,
         "completed_at": utcnow().isoformat() if status == INIT_COMPLETED else None,
@@ -214,7 +394,7 @@ def record_passive_window_state(
             "verified": evidence.verified,
             "auto_captured": evidence.auto_captured,
         },
-        "reason": None if complete else "真实来源只能证明部分覆盖，不能标记全球完整",
+        "reason": reason,
     }
     return _write_initialization_state(session, save_id, payload)
 
@@ -385,6 +565,8 @@ def initialize_market(
     save_id: int,
     *,
     resume: bool = False,
+    country: str | None = None,
+    league: str | None = None,
     cancel_cb: Callable[[], bool] | None = None,
     progress_cb: Callable[[str, int, int], None] | None = None,
 ) -> dict[str, Any]:
@@ -458,10 +640,21 @@ def initialize_market(
     real_date: date | None = real_sync.get("game_date")
     game_date: date | None = clock.game_date if clock.is_verified else real_date
     window_trust = True if (real_date is not None and not clock.is_verified) else None
+    scope_country, scope_league = transfer_windows.resolve_club_scope(session, save_id)
+    if country is not None or league is not None:
+        scope_country, scope_league = country or scope_country, league or scope_league
+    selection = transfer_windows.select_historical_windows(
+        save_id,
+        game_date,
+        country=scope_country,
+        league=scope_league,
+    )
     windows = transfer_windows.ensure_windows(
         session,
         save_id,
         game_date,
+        country=scope_country,
+        league=scope_league,
         include_open=False,
         trusted_game_date=window_trust,
     )
@@ -471,11 +664,9 @@ def initialize_market(
             "window_type": window.window_type,
             "start_date": window.start_date.isoformat() if window.start_date else None,
             "end_date": window.end_date.isoformat() if window.end_date else None,
-            "window_status": (
-                transfer_windows.classify_window(window.start_date, window.end_date, game_date)
-                if window.start_date
-                else transfer_windows.WINDOW_DATE_UNKNOWN
-            ),
+            "window_status": selection.get(
+                "summer" if window.window_type == transfer_windows.WINDOW_SUMMER else "winter", {}
+            ).get("status"),
             "scan_status": window.scan_status,
         }
         for window in windows
@@ -565,7 +756,12 @@ def initialize_market(
 
     # 6. 更新学习会话与每存档初始化状态
     initialization = record_passive_window_state(
-        session, save_id, windows, game_date=game_date, source="market_initialize"
+        session,
+        save_id,
+        windows,
+        game_date=game_date,
+        source="market_initialize",
+        selection=selection,
     )
     session_row = _learning_session(session, save_id)
     session_row.last_learning_at = utcnow()
@@ -592,6 +788,8 @@ def initialize_market(
         "game_date": clock.payload(),
         "real_source": real_sync,
         "initialization": initialization,
+        "selection": selection,
+        "batches": initialization.get("batches", []),
         "windows": [
             {
                 "id": window.id,

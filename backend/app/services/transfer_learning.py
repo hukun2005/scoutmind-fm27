@@ -1954,6 +1954,44 @@ def _stats_ratio(stats: dict[str, Any], side: str) -> tuple[float | None, int]:
     return median, len(values)
 
 
+def _sample_evidence(
+    db: Session, save_id: int, club_id: int, side: str, limit: int = 5
+) -> list[dict[str, Any]]:
+    """返回实际可追溯的历史成交样本引用（最近 N 条），供推荐解释与验收核对。
+
+    只读取真实、已完成且金额/币种可用的学习事件；没有样本时返回空列表，
+    不生成占位样本，也不把 LLM 文本当成样本。
+    """
+    event_type = "LOAN_COMPLETED" if side == "loans" else "TRANSFER_COMPLETED"
+    rows = list(
+        db.scalars(
+            select(TransferLearningEvent)
+            .where(
+                TransferLearningEvent.fm_save_id == save_id,
+                TransferLearningEvent.selling_club_id == club_id,
+                TransferLearningEvent.event_type == event_type,
+                TransferLearningEvent.amount.is_not(None),
+                TransferLearningEvent.currency.is_not(None),
+            )
+            .order_by(TransferLearningEvent.game_date.desc().nullslast())
+            .limit(limit)
+        )
+    )
+    return [
+        {
+            "event_id": row.id,
+            "event_key": row.event_key[:16],
+            "game_date": iso(row.game_date),
+            "amount": row.amount,
+            "currency": row.currency,
+            "source": row.source,
+            "transfer_id": _loads(row.evidence_json).get("transfer_id"),
+            "source_record_id": _loads(row.evidence_json).get("source_record_id"),
+        }
+        for row in rows
+    ]
+
+
 def learning_adjustment(
     db: Session,
     save_id: int,
@@ -1972,6 +2010,7 @@ def learning_adjustment(
         "confidence": tier,
         "club_id": None,
         "club_priority": None,
+        "sample_evidence": [],
         "basis": "没有可用的俱乐部学习样本，沿用原有确定性规则",
     }
     if base_amount is None or float(base_amount) <= 0:
@@ -2006,12 +2045,14 @@ def learning_adjustment(
             "basis": "该俱乐部样本包含多种币种，不能混算，沿用原有规则",
         }
     ratio, sample = _stats_ratio(stats, side)
+    evidence = _sample_evidence(db, save_id, club_id, side)
     if ratio is None or sample < ADJUSTMENT_MIN_SAMPLES:
         return {
             **empty,
             "club_id": club_id,
             "club_priority": profile.priority,
             "sample_size": sample,
+            "sample_evidence": evidence,
             "confidence": transfer_strategy.confidence_tier(sample),
             "basis": f"可用样本只有 {sample} 个，低于最低样本 {ADJUSTMENT_MIN_SAMPLES}，未调整报价",
         }
@@ -2026,6 +2067,7 @@ def learning_adjustment(
         "confidence": _loads(profile.confidence_json) or transfer_strategy.confidence_tier(sample),
         "club_id": club_id,
         "club_priority": profile.priority,
+        "sample_evidence": evidence,
         "basis": "该俱乐部相似交易成交金额与球员身价的比值中位数（倍数限制在 0.85–1.15）"
         if applied
         else "该俱乐部相似交易的成交金额与身价基本一致，无需调整",
