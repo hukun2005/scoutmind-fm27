@@ -44,6 +44,15 @@ SOURCE_UNKNOWN = "unknown_no_trusted_date"
 SOURCE_REFERENCE_POLICY = "reference_policy"
 SOURCE_DEFAULT_REFERENCE = "default_reference"
 
+#: 统一窗口选择规则版本；窗口日期规则变更时递增，便于追溯历史选择结果。
+SELECTION_RULE_VERSION = "window-selection-1"
+
+#: 明确区分“日期不可信”和“该国家/联赛没有窗口规则”，不再统一塞进 UNKNOWN。
+DATE_UNVERIFIED = "DATE_UNVERIFIED"
+WINDOW_RULE_UNKNOWN = "WINDOW_RULE_UNKNOWN"
+SELECTION_SELECTED = "SELECTED"
+SELECTION_COMPLETED = "COMPLETED"
+
 # 参考区间：只用于把真实交易归入大致窗口，不代表官方公告日期。
 # 结构为 (开始月, 开始日, 结束月, 结束日)，月份相对赛季起始年。
 #: FM27 国家数据库 ID → 窗口策略国家。仅登记真实存档中已由具名俱乐部核对的 ID；
@@ -274,6 +283,139 @@ def derive_recent_windows(
             )
         )
     return specs
+
+
+@dataclass(frozen=True)
+class WindowSelection:
+    """一个窗口类型的独立选择结果。
+
+    ``status`` 只使用 ``DATE_UNVERIFIED`` / ``WINDOW_RULE_UNKNOWN`` / ``SELECTED``，
+    不把“没有可信日期”和“缺少联赛规则”混为一谈，也不返回未来或开放窗口。
+    """
+
+    window_type: str
+    status: str
+    spec: WindowSpec | None = None
+    reason: str | None = None
+
+    def payload(self) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "window_type": self.window_type,
+            "status": self.status,
+            "reason": self.reason,
+        }
+        if self.spec is not None:
+            payload.update(
+                {
+                    "season_id": self.spec.season_id,
+                    "start_date": self.spec.start_date.isoformat() if self.spec.start_date else None,
+                    "end_date": self.spec.end_date.isoformat() if self.spec.end_date else None,
+                    "completion_status": SELECTION_COMPLETED,
+                    "country": self.spec.country,
+                    "league": self.spec.league,
+                    "source": self.spec.source,
+                    "policy_key": self.spec.policy_key,
+                }
+            )
+        return payload
+
+
+def window_rule_known(country: str | None, league: str | None) -> bool:
+    """该国家/联赛是否有可用的窗口日期规则。"""
+    return _policy_key(country, league) != "default"
+
+
+def select_historical_windows(
+    save_id: int,
+    verified_game_date: date | None,
+    *,
+    country_id: int | None = None,
+    league_id: int | str | None = None,
+    country: str | None = None,
+    league: str | None = None,
+) -> dict[str, object]:
+    """统一的历史窗口选择服务。
+
+    只返回“已经结束”的最近一个夏窗与最近一个冬窗，两者独立计算：
+    - 游戏日期不可信 → 两个窗口均为 ``DATE_UNVERIFIED``，不生成任何日期；
+    - 国家/联赛无规则 → 两个窗口均为 ``WINDOW_RULE_UNKNOWN``，不猜默认区间；
+    - 窗口结束日等于游戏日期时仍视为开放（沿用既有窗口语义），不选入初始学习。
+    """
+    resolved_country = country or country_for_nation_id(country_id)
+    resolved_league = league or (str(league_id) if league_id is not None else None)
+    base: dict[str, object] = {
+        "save_id": save_id,
+        "verified_game_date": verified_game_date.isoformat() if verified_game_date else None,
+        "country_id": country_id,
+        "league_id": resolved_league,
+        "selection_timestamp": utcnow().isoformat(),
+        "selection_rule_version": SELECTION_RULE_VERSION,
+        "country": resolved_country,
+        "league": resolved_league,
+    }
+
+    def empty_selection(window_type: str, status: str, reason: str) -> WindowSelection:
+        return WindowSelection(window_type=window_type, status=status, reason=reason)
+
+    if verified_game_date is None:
+        summer = empty_selection(WINDOW_SUMMER, DATE_UNVERIFIED, "当前存档没有可信游戏日期")
+        winter = empty_selection(WINDOW_WINTER, DATE_UNVERIFIED, "当前存档没有可信游戏日期")
+        return {
+            **base,
+            "evidence_source": SOURCE_UNKNOWN,
+            "status": DATE_UNVERIFIED,
+            "latest_completed_summer_window": None,
+            "latest_completed_winter_window": None,
+            "summer": summer.payload(),
+            "winter": winter.payload(),
+        }
+
+    policy_key = _policy_key(resolved_country, resolved_league)
+    if policy_key == "default":
+        summer = empty_selection(WINDOW_SUMMER, WINDOW_RULE_UNKNOWN, "该国家/联赛没有可验证的窗口日期规则")
+        winter = empty_selection(WINDOW_WINTER, WINDOW_RULE_UNKNOWN, "该国家/联赛没有可验证的窗口日期规则")
+        return {
+            **base,
+            "evidence_source": SOURCE_DEFAULT_REFERENCE,
+            "status": WINDOW_RULE_UNKNOWN,
+            "latest_completed_summer_window": None,
+            "latest_completed_winter_window": None,
+            "summer": summer.payload(),
+            "winter": winter.payload(),
+        }
+
+    def choose(window_type: str) -> WindowSelection:
+        candidates = _candidates(verified_game_date, window_type, policy_key)
+        # 只有“结束日严格早于游戏日期”才算已经结束；结束日当天仍属于开放窗口。
+        completed = [row for row in candidates if row[2] < verified_game_date]
+        if not completed:
+            return empty_selection(window_type, WINDOW_RULE_UNKNOWN, "没有可用的已结束窗口样本")
+        season_id, start, end = completed[-1]
+        spec = WindowSpec(
+            season_id,
+            window_type,
+            start,
+            end,
+            SOURCE_REFERENCE_POLICY,
+            classify_window(start, end, verified_game_date),
+            policy_key,
+            resolved_country,
+            resolved_league,
+        )
+        return WindowSelection(window_type=window_type, status=SELECTION_SELECTED, spec=spec)
+
+    summer = choose(WINDOW_SUMMER)
+    winter = choose(WINDOW_WINTER)
+    both_selected = summer.status == SELECTION_SELECTED and winter.status == SELECTION_SELECTED
+    return {
+        **base,
+        "evidence_source": SOURCE_REFERENCE_POLICY,
+        "status": SELECTION_SELECTED if both_selected else WINDOW_RULE_UNKNOWN,
+        "latest_completed_summer_window": summer.payload() if summer.spec else None,
+        "latest_completed_winter_window": winter.payload() if winter.spec else None,
+        "summer": summer.payload(),
+        "winter": winter.payload(),
+    }
 
 
 def window_policies() -> list[dict[str, object]]:

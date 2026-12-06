@@ -364,6 +364,14 @@ def test_learning_adjustment_applies_only_with_samples(save: FmSave, db: Session
     assert 0.85 <= adjustment["multiplier"] <= 1.15
     assert adjustment["sample_size"] == 3
     assert adjustment["club_id"] == seller.id
+    # 推荐必须能回溯到真实学习事件与原始交易，而不是只给一个汇总数字。
+    assert len(adjustment["sample_evidence"]) == 3
+    assert {item["source_record_id"] for item in adjustment["sample_evidence"]} == {
+        "t0",
+        "t1",
+        "t2",
+    }
+    assert all(item["transfer_id"] for item in adjustment["sample_evidence"])
 
     scarce = learning.learning_adjustment(db, save.id, target, None, "purchase")
     assert scarce["applied"] is False

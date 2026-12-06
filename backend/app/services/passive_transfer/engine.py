@@ -476,6 +476,9 @@ class BackgroundTransferIntelligenceEngine:
         try:
             from .. import market_coverage, market_initialization, transfer_windows
 
+            selection = transfer_windows.select_historical_windows(
+                fm_save_id, game_date, country=country
+            )
             windows = transfer_windows.ensure_windows(
                 self.db,
                 fm_save_id,
@@ -512,6 +515,7 @@ class BackgroundTransferIntelligenceEngine:
                 windows,
                 game_date=game_date,
                 source="passive_sync",
+                selection=selection,
             )
             notes.append(
                 "历史窗口：%s；初始化状态 %s"

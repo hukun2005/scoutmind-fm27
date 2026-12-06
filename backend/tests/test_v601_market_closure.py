@@ -30,6 +30,7 @@ def _transfer(save_id: int, record: str = "v601-1") -> Transfer:
         source="fm27_transfer_man",
         source_id=None,
         confidence=0.9,
+        learning_eligible=True,
     )
 
 

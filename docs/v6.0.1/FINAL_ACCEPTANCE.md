@@ -50,3 +50,50 @@
 - **CI 已全绿**（run 47539009317，含 Quality Gate required）；安装包已按最终代码重建为 6.0.1。
 - **仍不能声明正式发布**：干净环境安装/卸载、游戏内逐条交叉验证、游戏运行时卡顿测试均未执行。
 - 两个历史窗口的真实样本只有 1 + 8 条，原因是数据源本身是滚动/未来账本；已如实标记 PARTIAL / BLOCKED_BY_SOURCE，没有伪造完整覆盖。
+
+---
+
+# 2026-12-06 动态历史窗口 + AI 初始学习验收
+
+- 分支：`feature/v6.0.1-dynamic-windows`
+- 状态口径：PASS / PARTIAL / FAIL / BLOCKED / NOT_RUN
+
+## 决策
+
+**READY_WITH_DECLARED_LIMITATIONS**
+
+## 验收矩阵
+
+| 项目 | 状态 | 证据 |
+| --- | --- | --- |
+| 动态识别夏窗/冬窗 | PASS | 8 个日期矩阵、结束边界、国家差异测试 |
+| 禁止固定赛季/系统日期 | PASS | 无硬编码；日期缺失返回 `DATE_UNVERIFIED` |
+| 只选已结束窗口 | PASS | 开放/未来窗口不选；结束日当天仍属开放 |
+| 缺失规则显式状态 | PASS | `WINDOW_RULE_UNKNOWN`，不生成默认日期 |
+| 每窗口独立学习批次 | PASS | `initialization.batches` 含计数/排除原因/条款/版本/来源 |
+| 最近夏窗真实数据 | BLOCKED_BY_SOURCE（布莱顿）/ PARTIAL（埃弗顿 1 条） | `SUMMER_WINDOW_DATA_REPORT.md` |
+| 最近冬窗真实数据 | BLOCKED_BY_SOURCE（布莱顿）/ PARTIAL（埃弗顿 8 条、9 条款） | `WINTER_WINDOW_DATA_REPORT.md` |
+| 样本可追溯 | PASS | `learning_adjustment.sample_evidence` → event / transfer / source_record |
+| 无样本显式回退 | PASS | 布莱顿与币种 UNKNOWN 均 `sample_size=0` 且给出原因 |
+| 存档隔离/重复初始化 | PASS | 双存档测试、已完成存档 `skipped=true` |
+| 增量学习不干扰游戏 | PASS（机制）/ NOT_RUN（自然新交易） | 只读快照；未操作游戏 |
+| 前端窗口状态展示 | PASS（typecheck + build） | 市场学习面板显示批次、状态、进度、来源 |
+| 全量后端测试 | 见 CI | 本地全量运行中；定向 40+ 项通过 |
+
+## 本轮声明的限制
+
+1. 布莱顿新存档不含两个已结束窗口的完整成交历史：`BLOCKED_BY_SOURCE`。
+2. 埃弗顿窗口 9 条样本，但币种 UNKNOWN，金额学习不可用，逐球员调整显式回退。
+3. 游戏内自然新增交易未发生：端到端 `NOT_RUN`。
+4. 本轮未重建 Windows 安装包，安装/升级/卸载不在本轮范围。
+
+## 本轮证据文件
+
+- `DYNAMIC_WINDOW_SELECTION_REPORT.md`
+- `HISTORICAL_TRANSFER_SOURCE_REPORT.md`
+- `SUMMER_WINDOW_DATA_REPORT.md`
+- `WINTER_WINDOW_DATA_REPORT.md`
+- `AI_INITIAL_LEARNING_REPORT.md`
+- `SAVE_ISOLATION_REPORT.md`
+
+不伪造交易、不虚构日期、不猜测币种、不把 LLM 文本当样本。
