@@ -53,6 +53,7 @@ def _transfer(
     source_name: str = "manual",
     status: str = "completed",
     confidence: float | None = 0.9,
+    verification_status: str = "VERIFIED",
     fee: float | None = 10_000_000,
     transfer_type: str = "permanent",
     transfer_date: date = date(2026, 7, 15),
@@ -86,6 +87,7 @@ def _transfer(
         source=source_name,
         source_id=source_id,
         confidence=confidence,
+        verification_status=verification_status,
     )
     db.add(row)
     db.commit()

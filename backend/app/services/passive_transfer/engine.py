@@ -310,6 +310,7 @@ class BackgroundTransferIntelligenceEngine:
                 state.save_scope_key,
                 notes,
                 save_name=save.name,
+                country=country_for_nation_id(facts.managed_club_nation_id),
             )
             # 账本同步必须先落库，再做学习桥；否则本轮新增真实交易要等下一次 tick 才学习。
             learning = bridge_verified_events(self.db, fm_save_id=save.id, game_date=facts.game_date)
@@ -426,6 +427,7 @@ class BackgroundTransferIntelligenceEngine:
         notes: list[str],
         *,
         save_name: str | None = None,
+        country: str | None = None,
     ) -> dict[str, Any] | None:
         """V4.5.3-R1：把 ``transfer_man`` 原始账本同步进事实库。
 
@@ -441,6 +443,7 @@ class BackgroundTransferIntelligenceEngine:
                 snapshot_path,
                 save_scope_key=save_scope_key,
                 save_name=save_name,
+                country=country,
             )
             if outcome.status != "OK":
                 notes.append(f"转会账本同步未完成：{outcome.status}")
@@ -479,12 +482,11 @@ class BackgroundTransferIntelligenceEngine:
             selection = transfer_windows.select_historical_windows(
                 fm_save_id, game_date, country=country
             )
-            windows = transfer_windows.ensure_windows(
+            windows = transfer_windows.ensure_learning_windows(
                 self.db,
                 fm_save_id,
                 game_date,
                 country=country,
-                include_open=False,
                 trusted_game_date=True,
             )
             states: list[dict[str, Any]] = []

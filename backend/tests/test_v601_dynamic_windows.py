@@ -112,6 +112,7 @@ def _transfer(save_id: int, record: str, when: date, **overrides: object) -> Tra
         source="fm27_transfer_man",
         source_id=None,
         confidence=0.9,
+        verification_status="VERIFIED",
         learning_eligible=True,
     )
     payload.update(overrides)
@@ -160,7 +161,12 @@ def test_per_window_batches_and_statuses(db: Session, save: FmSave) -> None:
     assert summer["learning_eligible"] == 1
     assert summer["excluded"] == {
         "total": 2,
-        "reasons": {"not_completed": 1, "not_verified": 0, "type_not_learning_eligible": 1},
+        "reasons": {
+            "not_completed": 1,
+            "registration_without_terms": 0,
+            "not_verified": 0,
+            "type_not_learning_eligible": 1,
+        },
     }
     assert summer["batch_id"] == f"{save.id}:2026/27:SUMMER"
     assert summer["learning_version"]
