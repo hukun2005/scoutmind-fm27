@@ -1,9 +1,10 @@
 /**
- * 产品信息架构（UIUX 2.0）：八大中心 + 每个中心的一级页面。
+ * 产品信息架构（V6.0.1 最终导航）：八大一级中心 + 中心内二级页面。
  *
- * 这里是导航、页面内页签与路由 meta 的唯一事实来源：
- * - 侧栏按 CENTERS 渲染分组与入口；
- * - 顶栏下方的中心页签由当前路由所属中心推导；
+ * 这里是导航、顶部页签与路由 meta 的唯一事实来源：
+ * - 左侧只渲染 CENTERS 的八个一级入口，点击进入该中心第一个正式页面；
+ * - 顶栏下方的紧凑页签由当前路由所属中心推导，展示该中心全部二级页面；
+ * - 高级诊断是数据中心的二级页面，保留直达路径，不再占用左侧独立分组；
  * - 新增页面只需在对应中心补一条链接，并在 router 中登记同名路由。
  */
 
@@ -39,14 +40,23 @@ export interface NavLink {
 
 export interface NavCenter {
   key: CenterKey
-  /** 两位序号，用于导航分组标题（01–08）。 */
+  /** 两位序号，用于一级入口的顺序标识。 */
   index: string
   label: string
   /** 中心的一句话定位。 */
   hint: string
   icon: NavIcon
+  /** 中心内二级页面；第一项即该中心的默认落地页。 */
   links: NavLink[]
 }
+
+/** 高级诊断：面向排查与人工确认，作为数据中心的二级页面保留直达路径。 */
+export const ADVANCED_LINKS: NavLink[] = [
+  { key: 'identity', label: '身份复核', to: '/identity', hint: '球员身份冲突确认', icon: 'players' },
+  { key: 'identity-center', label: '身份中心', to: '/identity-center', hint: '身份证据与闸门', icon: 'players' },
+  { key: 'unresolved', label: '待确认球员', to: '/unresolved', hint: '需要人工确认的身份', icon: 'alert' },
+  { key: 'governance', label: '数据治理', to: '/governance', hint: '冲突队列与审核记录', icon: 'data' },
+]
 
 export const CENTERS: NavCenter[] = [
   {
@@ -129,24 +139,17 @@ export const CENTERS: NavCenter[] = [
     links: [
       { key: 'data', label: '游戏数据', to: '/data', hint: '同步状态、覆盖范围与修复', icon: 'data' },
       { key: 'save-identity', label: '存档管理', to: '/save-identity', hint: '存档识别、切换与采集状态', icon: 'data' },
+      ...ADVANCED_LINKS,
     ],
   },
   {
     key: 'settings',
     index: '08',
-    label: '设置',
+    label: '系统设置',
     hint: '货币、通知、界面与诊断',
     icon: 'settings',
     links: [{ key: 'settings', label: '系统设置', to: '/settings', hint: '货币显示、自动同步与界面偏好', icon: 'settings' }],
   },
-]
-
-/** 高级诊断：面向排查与人工确认，默认折叠，不占用普通用户视线。 */
-export const ADVANCED_LINKS: NavLink[] = [
-  { key: 'identity', label: '身份复核', to: '/identity', hint: '球员身份冲突确认', icon: 'players' },
-  { key: 'identity-center', label: '身份中心', to: '/identity-center', hint: '身份证据与闸门', icon: 'players' },
-  { key: 'unresolved', label: '待确认球员', to: '/unresolved', hint: '需要人工确认的身份', icon: 'alert' },
-  { key: 'governance', label: '数据治理', to: '/governance', hint: '冲突队列与审核记录', icon: 'data' },
 ]
 
 /** 球员详情归入球员中心，避免详情页脱离上下文。 */
@@ -164,7 +167,7 @@ export function centerOfRoute(routeName: string | undefined | null): NavCenter |
   return null
 }
 
-/** 路由名 → 中心内的一级页签（详情页高亮其父级列表页）。 */
+/** 路由名 → 中心内的二级页签（详情页高亮其父级列表页）。 */
 export function tabOfRoute(routeName: string | undefined | null): NavLink | null {
   if (!routeName) return null
   const center = centerOfRoute(routeName)
@@ -174,9 +177,6 @@ export function tabOfRoute(routeName: string | undefined | null): NavLink | null
   const overridden = ROUTE_CENTER_OVERRIDES[routeName]
   return overridden ? center.links[0] ?? null : null
 }
-
-/** 高级诊断页面的路由名集合。 */
-export const ADVANCED_ROUTE_KEYS = new Set(ADVANCED_LINKS.map((link) => link.key))
 
 /** 单个可导航条目（侧栏链接 + 面包屑共用）。 */
 export interface NavEntry {

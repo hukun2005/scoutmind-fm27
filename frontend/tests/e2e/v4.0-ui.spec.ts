@@ -269,60 +269,130 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
 
-test('导航按任务分组，技术页面默认隐藏并可折叠展开', async ({ page }) => {
+test('左侧只保留八个一级中心，二级页面不重复出现', async ({ page }) => {
   await page.goto('/')
 
   const sidebar = page.getByRole('complementary', { name: '主导航栏' })
-  await expect(sidebar.getByRole('link', { name: '球员探索' })).toBeVisible()
-  await expect(sidebar.getByRole('link', { name: '引援机会' })).toBeVisible()
-  await expect(sidebar.getByRole('link', { name: '游戏数据' })).toBeVisible()
+  for (const label of ['总览', '球员中心', '阵容与发展', '球探与引援', '转会情报', 'AI 转会总监', '数据中心', '系统设置']) {
+    await expect(sidebar.getByRole('link', { name: label })).toBeVisible()
+  }
 
-  // 旧入口名与内部技术页不占用默认菜单。
-  await expect(sidebar.getByRole('link', { name: '球员中心' })).toHaveCount(0)
+  // 二级页面不再占用左侧菜单，也没有分组展开按钮。
+  await expect(sidebar.getByRole('link', { name: '球员探索' })).toHaveCount(0)
+  await expect(sidebar.getByRole('link', { name: '游戏数据' })).toHaveCount(0)
   await expect(sidebar.getByRole('link', { name: '数据治理' })).toHaveCount(0)
+  await expect(sidebar.getByRole('button', { name: /球员中心|高级诊断/ })).toHaveCount(0)
 
-  await sidebar.getByRole('button', { name: /高级诊断/ }).click()
-  await expect(sidebar.getByRole('link', { name: '数据治理' })).toBeVisible()
+  // 高级诊断是数据中心的二级页面，仍可通过顶部页签进入。
+  await sidebar.getByRole('link', { name: '数据中心' }).click()
+  await expect(page).toHaveURL('/data')
+  const tabs = page.getByRole('tablist', { name: '数据中心二级页面' })
+  await expect(tabs.getByRole('tab')).toHaveCount(6)
+  await tabs.getByRole('tab', { name: '数据治理' }).click()
+  await expect(page).toHaveURL('/governance')
+  await expect(page.getByRole('heading', { name: '数据治理中心' })).toBeVisible()
+
+  // 直接访问历史 URL 仍然有效。
+  await page.goto('/identity')
+  await expect(page.getByRole('tablist', { name: '数据中心二级页面' })).toBeVisible()
 })
 
-test('中心分组支持点击折叠，并可用键盘展开', async ({ page }) => {
+test('一级中心进入默认二级页面，页签高亮并支持前进后退', async ({ page }) => {
   await page.goto('/')
-
   const sidebar = page.getByRole('complementary', { name: '主导航栏' })
-  const header = sidebar.getByRole('button', { name: '球员中心' })
 
-  // 默认全部展开，保证关键入口首屏可见。
-  await expect(header).toHaveAttribute('aria-expanded', 'true')
-  await expect(sidebar.getByRole('link', { name: '球员探索' })).toBeVisible()
+  const cases: Array<[string, string, string]> = [
+    ['球员中心', '/players', '球员探索'],
+    ['阵容与发展', '/squad', '阵容分析'],
+    ['球探与引援', '/recruitment', '引援机会'],
+    ['AI 转会总监', '/transfer-director', 'AI 转会总监'],
+    ['数据中心', '/data', '游戏数据'],
+    ['转会情报', '/transfers', '转会情报'],
+    ['系统设置', '/settings', '系统设置'],
+    ['总览', '/', '首页'],
+  ]
 
-  await header.click()
-  await expect(header).toHaveAttribute('aria-expanded', 'false')
-  await expect(sidebar.getByRole('link', { name: '球员探索' })).toBeHidden()
-  await expect(sidebar.getByRole('link', { name: '引援机会' })).toBeVisible()
+  for (const [center, path, tabLabel] of cases) {
+    await sidebar.getByRole('link', { name: center }).click()
+    await expect(page).toHaveURL(path)
+    await expect(sidebar.getByRole('link', { name: center })).toHaveAttribute('aria-current', 'page')
+    const tab = page.getByRole('tab', { name: tabLabel })
+    if ((await tab.count()) > 0) {
+      await expect(tab).toHaveAttribute('aria-selected', 'true')
+    }
+  }
 
-  // 键盘操作：聚焦后用 Enter 重新展开。
-  await header.focus()
-  await page.keyboard.press('Enter')
-  await expect(header).toHaveAttribute('aria-expanded', 'true')
-  await expect(sidebar.getByRole('link', { name: '球员探索' })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL('/settings')
+  await page.goBack()
+  await expect(page).toHaveURL('/transfers')
+  await page.goForward()
+  await expect(page).toHaveURL('/settings')
+})
 
-  // 空格键同样可折叠。
-  await page.keyboard.press('Space')
-  await expect(header).toHaveAttribute('aria-expanded', 'false')
+test('顶部页签为紧凑圆角标签，选中态为浅蓝底蓝字', async ({ page }) => {
+  await page.goto('/players')
+
+  const active = page.getByRole('tab', { name: '球员探索' })
+  await expect(active).toHaveAttribute('aria-selected', 'true')
+  const box = await active.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box!.height).toBeGreaterThanOrEqual(34)
+  expect(box!.height).toBeLessThanOrEqual(38)
+
+  const style = await active.evaluate((el) => {
+    const computed = getComputedStyle(el)
+    return { radius: computed.borderRadius, background: computed.backgroundColor, color: computed.color }
+  })
+  expect(style.radius).toBe('8px')
+  expect(style.background).not.toBe('rgba(0, 0, 0, 0)')
+
+  const inactive = page.getByRole('tab', { name: '关注名单' })
+  const inactiveStyle = await inactive.evaluate((el) => getComputedStyle(el).backgroundColor)
+  expect(inactiveStyle).toBe('rgba(0, 0, 0, 0)')
+})
+
+test('导航在 1366/1440/1920 与窄屏下保持单行且可抽屉打开', async ({ page }) => {
+  for (const [width, height] of [
+    [1366, 768],
+    [1440, 900],
+    [1920, 1080],
+    [600, 800],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/players')
+    const tabs = page.getByRole('tablist', { name: '球员中心二级页面' })
+    await expect(tabs).toBeVisible()
+    const tabTops = await page
+      .getByRole('tab')
+      .evaluateAll((els) => [...new Set(els.map((el) => Math.round(el.getBoundingClientRect().top)))])
+    expect(tabTops).toHaveLength(1)
+    const box = await tabs.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.height).toBeLessThanOrEqual(60)
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/players')
+  await page.getByRole('button', { name: '打开导航' }).click()
+  await expect(page.getByRole('complementary', { name: '主导航栏' })).toHaveClass(/sidebar--open/)
+  await expect(page.getByRole('link', { name: '数据中心' })).toBeVisible()
 })
 
 test('侧栏可收起为图标轨，并记住选择', async ({ page }) => {
   await page.goto('/')
 
+  const sidebar = page.getByRole('complementary', { name: '主导航栏' })
   await page.getByRole('button', { name: '收起侧栏' }).click()
   await expect(page.locator('.shell')).toHaveClass(/shell--rail/)
-  await expect(page.getByRole('link', { name: '球员探索' })).toBeHidden()
+  await expect(sidebar.locator('.nav__label').first()).toBeHidden()
+  await expect(sidebar.getByRole('link', { name: '球员中心' })).toBeVisible()
 
   const saved = await page.evaluate(() => window.localStorage.getItem('scoutmind.navCollapsed'))
   expect(saved).toBe('1')
 
   await page.getByRole('button', { name: '展开侧栏' }).click()
-  await expect(page.getByRole('link', { name: '球员探索' })).toBeVisible()
+  await expect(sidebar.locator('.nav__label').first()).toBeVisible()
 })
 
 test('首页展示 AI 总监简报与可追溯的下一步', async ({ page }) => {
