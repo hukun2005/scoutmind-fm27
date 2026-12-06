@@ -297,12 +297,16 @@ class WindowSelection:
     status: str
     spec: WindowSpec | None = None
     reason: str | None = None
+    country_id: int | None = None
+    league_id: str | None = None
 
     def payload(self) -> dict[str, object]:
         payload: dict[str, object] = {
             "window_type": self.window_type,
             "status": self.status,
             "reason": self.reason,
+            "country_id": self.country_id,
+            "league_id": self.league_id,
         }
         if self.spec is not None:
             payload.update(
@@ -355,7 +359,13 @@ def select_historical_windows(
     }
 
     def empty_selection(window_type: str, status: str, reason: str) -> WindowSelection:
-        return WindowSelection(window_type=window_type, status=status, reason=reason)
+        return WindowSelection(
+            window_type=window_type,
+            status=status,
+            reason=reason,
+            country_id=country_id,
+            league_id=resolved_league,
+        )
 
     if verified_game_date is None:
         summer = empty_selection(WINDOW_SUMMER, DATE_UNVERIFIED, "当前存档没有可信游戏日期")
@@ -402,7 +412,13 @@ def select_historical_windows(
             resolved_country,
             resolved_league,
         )
-        return WindowSelection(window_type=window_type, status=SELECTION_SELECTED, spec=spec)
+        return WindowSelection(
+            window_type=window_type,
+            status=SELECTION_SELECTED,
+            spec=spec,
+            country_id=country_id,
+            league_id=resolved_league,
+        )
 
     summer = choose(WINDOW_SUMMER)
     winter = choose(WINDOW_WINTER)

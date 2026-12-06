@@ -80,13 +80,16 @@ def test_unverified_date_and_unknown_rule_are_distinct() -> None:
 
 def test_window_rules_differ_by_country() -> None:
     spain = transfer_windows.select_historical_windows(
-        1, date(2026, 10, 1), country_id=170
+        1, date(2026, 10, 1), country_id=170, league_id="LaLiga"
     )
     china = transfer_windows.select_historical_windows(
         1, date(2026, 10, 1), country="China"
     )
     assert spain["latest_completed_summer_window"]["start_date"] == "2026-07-01"
     assert spain["latest_completed_winter_window"]["start_date"] == "2026-01-02"
+    assert spain["summer"]["country_id"] == 170
+    assert spain["summer"]["league_id"] == "LaLiga"
+    assert spain["winter"]["country_id"] == 170
     assert china["latest_completed_summer_window"]["start_date"] == "2026-06-20"
     assert china["latest_completed_summer_window"]["end_date"] == "2026-07-31"
     assert china["latest_completed_winter_window"]["end_date"] == "2026-02-28"
