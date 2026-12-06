@@ -9,8 +9,8 @@
 |---|---|---|
 | `main` | V6.1 基线 | 未直接改动 |
 | `feature/v62-global-historical-transfer-source`（PR #78） | OPEN | V6.2 历史取证：`person_record_history_*` 等分区取证与文档 |
-| `feature/v63-permanent-transfer-ledger`（PR #79） | OPEN | V6.2 数据源适配层 + V6.3 永久原始交易账本 + V6.4 采集完整性 |
-| `feature/v63-permanent-transfer-ledger` 最新提交 | `8eba053` 之后继续追加 | 本次 V6.4 补强提交见 PR #79 |
+| `feature/v63-permanent-transfer-ledger`（PR #79） | MERGED | V6.2 数据源适配层 + V6.3 永久原始交易账本 + V6.4 采集完整性（`2026-12-06T18:02:37Z`） |
+| `feature/v62-v63-integration`（PR #80） | OPEN | 整合 PR #78 取证成果，解决唯一文档冲突 |
 
 ## 2. 数据库迁移链（Alembic）
 
@@ -46,7 +46,8 @@ g3c4d5e6f7a8   (V6.4: capture_health 增量/累计/监控状态字段)
 
 - V6.2 有两套实现：PR #78（`fm27_transfer_forensics/history_sources.py`）与 PR #79（`historical_transfer_sources.py`）。
 - 两者的新增文件几乎不重叠，唯一冲突文件是 `docs/v6.2/V6_2_HISTORICAL_TRANSFER_SOURCE_BREAKTHROUGH.md`。
-- 合入建议：先合并 #79，再将 #78 rebase 到 main 并解决该文档冲突；不删除任何一方代码。
+- 合入方式：#79 已合并；#78 的成果经 PR #80 在其之上整合，唯一文档冲突已解决（A=取证，B=reader 突破）。
+- 不删除任何一方代码；两份文档合并为一份，避免后续再次冲突。
 
 ## 5. 未提交/本地状态
 
