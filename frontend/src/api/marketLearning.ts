@@ -32,9 +32,15 @@ export interface WindowBatch {
   end_date: string | null
   status: string
   source: string
+  sources?: string[]
+  phase?: 'HISTORICAL' | 'CURRENT'
+  data_quality?: string
   discovered: number
   completed: number
   verified: number
+  partially_verified?: number
+  registration_moves?: number
+  with_fee?: number
   learning_eligible: number
   clause_records: number
   transfers_with_clauses: number

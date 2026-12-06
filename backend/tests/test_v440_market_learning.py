@@ -90,6 +90,7 @@ def _transfer(
         player_age_at_transfer=24,
         source="import",
         confidence=0.9,
+        verification_status="VERIFIED",
     )
     db.add(row)
     db.commit()

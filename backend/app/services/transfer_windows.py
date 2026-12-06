@@ -557,6 +557,45 @@ def ensure_windows(
     return windows
 
 
+def ensure_learning_windows(
+    session: Session,
+    save_id: int,
+    game_date: date | None,
+    *,
+    country: str | None = None,
+    league: str | None = None,
+    trusted_game_date: bool | None = None,
+) -> list[TransferWindow]:
+    """历史初始窗口 + 当前开放窗口，三者同时存在。
+
+    当游戏日期处在夏窗内时，``ensure_windows(include_open=True)`` 会用当前夏窗替换
+    最近已结束夏窗。初始学习必须保留历史夏窗，同时增量学习需要当前夏窗，因此这里
+    合并两组结果：历史夏/冬窗 + 当前开放窗口（按 id 去重）。
+    """
+    historical = ensure_windows(
+        session,
+        save_id,
+        game_date,
+        country=country,
+        league=league,
+        include_open=False,
+        trusted_game_date=trusted_game_date,
+    )
+    current = ensure_windows(
+        session,
+        save_id,
+        game_date,
+        country=country,
+        league=league,
+        include_open=True,
+        trusted_game_date=trusted_game_date,
+    )
+    merged: dict[int, TransferWindow] = {}
+    for window in [*historical, *current]:
+        merged[window.id] = window
+    return list(merged.values())
+
+
 def _window_condition(window: TransferWindow):
     """窗口内交易的筛选条件：优先日期区间，其次赛季。"""
     if window.start_date and window.end_date:

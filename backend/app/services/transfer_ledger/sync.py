@@ -203,6 +203,55 @@ class PassiveTransferSyncSupervisor:
         self.checkpoints = TransferCheckpointManager()
         self.memory = TransferMemoryChangeDetector()
         self.auditor = SelectedLeagueTransferCoverageAuditor(nation_ids=nation_ids)
+        self.last_registration_error: str | None = None
+
+    def _import_registration_history(
+        self,
+        fm_save_id: int,
+        save_path: Path,
+        *,
+        game_date: date | None,
+        country: str | None,
+    ) -> dict[str, int] | None:
+        """账本不含已结束窗口时，用存档真实加盟日期补齐注册变更（无费用）。"""
+        if not game_date or not country:
+            return None
+        try:
+            from ..registration_history import RegistrationWindow, import_registration_history
+            from ..transfer_windows import WINDOW_SUMMER, WINDOW_WINTER, select_historical_windows
+
+            selection = select_historical_windows(
+                fm_save_id, game_date, country=country
+            )
+            windows: list[RegistrationWindow] = []
+            for key, window_type in (("summer", WINDOW_SUMMER), ("winter", WINDOW_WINTER)):
+                entry = selection.get(key) or {}
+                if entry.get("status") != "SELECTED":
+                    continue
+                start = _checkpoint_date(entry.get("start_date"))
+                end = _checkpoint_date(entry.get("end_date"))
+                if not start or not end:
+                    continue
+                windows.append(
+                    RegistrationWindow(
+                        window_type=window_type,
+                        season_id=str(entry.get("season_id") or ""),
+                        start_date=start,
+                        end_date=end,
+                    )
+                )
+            if not windows:
+                return None
+            return import_registration_history(
+                self.db,
+                fm_save_id=fm_save_id,
+                save_path=save_path,
+                windows=windows,
+                game_date=game_date,
+            )
+        except Exception as exc:  # noqa: BLE001 - 补充来源失败不能阻断账本事实
+            self.last_registration_error = f"{type(exc).__name__}: {exc}"
+            return None
 
     def _sync_currency(self, fm_save_id: int) -> dict[str, object]:
         """识别存档币种，并在币种可用时自动归一化真实金额。
@@ -235,6 +284,7 @@ class PassiveTransferSyncSupervisor:
         *,
         save_scope_key: str | None = None,
         save_name: str | None = None,
+        country: str | None = None,
         write: bool = True,
     ) -> LedgerSyncOutcome:
         path = Path(save_path)
@@ -297,6 +347,21 @@ class PassiveTransferSyncSupervisor:
         outcome.counts = self.incremental.apply(
             save.id, result, game_date=result.game_date, schema=result.schema
         )
+        registration = self._import_registration_history(
+            save.id, path, game_date=result.game_date, country=country
+        )
+        if registration:
+            outcome.counts.update(
+                {
+                    "registration_created": registration["created"],
+                    "registration_existing": registration["existing"],
+                    "registration_duplicates": registration["duplicates"],
+                }
+            )
+            outcome.notes.append(
+                "历史窗口注册变更：新增 %d 条（部分证据，无费用，不进入金额学习）"
+                % registration["created"]
+            )
         coverage = self.auditor.audit(result)
         outcome.coverage = coverage
         verified = coverage.get("transfers", {}).get("verified", 0)

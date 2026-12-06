@@ -147,6 +147,9 @@ onMounted(load)
         <div class="row">
           <strong>{{ batch.window_name }} · {{ batch.season_id }}</strong>
           <el-tag size="small" type="info" effect="plain">{{ windowTypeLabel(batch.window_type) }}</el-tag>
+          <el-tag v-if="batch.phase" size="small" type="info" effect="plain">
+            {{ batch.phase === 'CURRENT' ? '当前窗口增量' : '历史初始' }}
+          </el-tag>
           <el-tag size="small" :type="statusTagType(batch.status)" effect="plain">
             {{ WINDOW_STATUS_LABELS[batch.status] ?? batch.status }}
           </el-tag>
@@ -155,12 +158,14 @@ onMounted(load)
           <span>{{ batch.start_date || '日期未知' }} → {{ batch.end_date || '日期未知' }}</span>
           <span>发现 {{ batch.discovered }}</span>
           <span>验证 {{ batch.verified }}</span>
+          <span v-if="batch.registration_moves">注册变更 {{ batch.registration_moves }}</span>
+          <span v-if="batch.with_fee">含费用 {{ batch.with_fee }}</span>
           <span>学习准入 {{ batch.learning_eligible }}</span>
           <span>条款 {{ batch.clause_records }}</span>
           <span>排除 {{ batch.excluded.total }}</span>
         </div>
         <div class="meta">
-          <span>来源 {{ batch.source }}</span>
+          <span>来源 {{ (batch.sources?.length ? batch.sources : [batch.source]).join(' + ') }}</span>
           <span>完整/部分条款 {{ batch.complete_terms }}/{{ batch.partial_terms }}</span>
           <span>更新 {{ batch.updated_at }}</span>
           <span>规则 {{ batch.selection_rule_version }}</span>

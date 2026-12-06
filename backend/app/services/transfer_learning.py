@@ -46,6 +46,7 @@ from ..models import (
     TransferLearningEvent,
     TransferLearningSession,
     TransferNegotiation,
+    TransferWindow,
 )
 from ..utils import iso, utcnow
 from . import club_relationships, transfer_strategy
@@ -496,6 +497,7 @@ def _transfer_event(
     *,
     instances: dict[int, PlayerInstance] | None = None,
     snapshots: dict[int, dict[str, Any]] | None = None,
+    windows: list[Any] | None = None,
 ) -> TransferLearningEvent | None:
     if _is_synthetic(row.source):
         return None
@@ -552,6 +554,18 @@ def _transfer_event(
         verification = "UNVERIFIED"
         eligible = False
     observed = row.updated_at or row.created_at or utcnow()
+    window = None
+    if windows:
+        window = next(
+            (
+                item
+                for item in windows
+                if item.start_date
+                and item.end_date
+                and item.start_date <= row.transfer_date <= item.end_date
+            ),
+            None,
+        )
     evidence = {
         "transfer_id": row.id,
         "source_record_id": row.source_record_id,
@@ -560,6 +574,11 @@ def _transfer_event(
         "fee_raw": row.fee_raw,
         "currency_original": row.currency_original,
         "clubs_known": clubs_known,
+        "window_id": window.id if window else None,
+        "season_id": window.season_id if window else row.season,
+        "window_type": window.window_type if window else None,
+        "evidence_level": "VERIFIED" if verification == "CONFIRMED" else verification,
+        "learning_version": "v6.1",
         **(
             snapshots.get(int(instance.id), {})
             if snapshots is not None
@@ -1266,6 +1285,11 @@ def process_incremental(
             db, save_id, {int(row.player_instance_id) for row in transfers if row.player_instance_id}
         )
         transfer_snapshots = _batch_snapshot_evidence(db, transfer_instances)
+        windows = list(
+            db.scalars(
+                select(TransferWindow).where(TransferWindow.fm_save_id == save_id)
+            ).all()
+        )
         for row in transfers:
             event = _transfer_event(
                 db,
@@ -1273,6 +1297,7 @@ def process_incremental(
                 row,
                 instances=transfer_instances,
                 snapshots=transfer_snapshots,
+                windows=windows,
             )
             if event is None:
                 skipped += 1
@@ -1954,13 +1979,61 @@ def _stats_ratio(stats: dict[str, Any], side: str) -> tuple[float | None, int]:
     return median, len(values)
 
 
+def backfill_event_window_evidence(db: Session, save_id: int) -> int:
+    """把窗口 ID/赛季写回已存在学习事件的 evidence_json（窗口可能晚于事件创建）。"""
+    windows = list(
+        db.scalars(select(TransferWindow).where(TransferWindow.fm_save_id == save_id)).all()
+    )
+    if not windows:
+        return 0
+    updated = 0
+    events = db.scalars(
+        select(TransferLearningEvent).where(TransferLearningEvent.fm_save_id == save_id)
+    )
+    for event in events:
+        try:
+            evidence = json.loads(event.evidence_json or "{}")
+        except (TypeError, ValueError):
+            evidence = {}
+        window = next(
+            (
+                item
+                for item in windows
+                if item.start_date
+                and item.end_date
+                and item.start_date <= event.game_date <= item.end_date
+            ),
+            None,
+        )
+        if window is None:
+            continue
+        changed = False
+        values = {
+            "window_id": window.id,
+            "season_id": window.season_id,
+            "window_type": window.window_type,
+            "learning_version": "v6.1",
+        }
+        for key, value in values.items():
+            if evidence.get(key) != value:
+                evidence[key] = value
+                changed = True
+        if changed:
+            event.evidence_json = json.dumps(evidence, ensure_ascii=False, default=str)
+            updated += 1
+    if updated:
+        db.flush()
+    return updated
+
+
 def _sample_evidence(
     db: Session, save_id: int, club_id: int, side: str, limit: int = 5
 ) -> list[dict[str, Any]]:
     """返回实际可追溯的历史成交样本引用（最近 N 条），供推荐解释与验收核对。
 
-    只读取真实、已完成且金额/币种可用的学习事件；没有样本时返回空列表，
-    不生成占位样本，也不把 LLM 文本当成样本。
+    只读取真实、已完成的学习事件；没有样本时返回空列表，不生成占位样本，也不把
+    LLM 文本当成样本。金额或币种缺失时仍返回样本引用，并用 ``amount_known`` 标注，
+    让推荐可以说明“使用了哪些样本、为什么没有做金额倍数调整”。
     """
     event_type = "LOAN_COMPLETED" if side == "loans" else "TRANSFER_COMPLETED"
     rows = list(
@@ -1970,26 +2043,30 @@ def _sample_evidence(
                 TransferLearningEvent.fm_save_id == save_id,
                 TransferLearningEvent.selling_club_id == club_id,
                 TransferLearningEvent.event_type == event_type,
-                TransferLearningEvent.amount.is_not(None),
-                TransferLearningEvent.currency.is_not(None),
             )
             .order_by(TransferLearningEvent.game_date.desc().nullslast())
             .limit(limit)
         )
     )
-    return [
-        {
-            "event_id": row.id,
-            "event_key": row.event_key[:16],
-            "game_date": iso(row.game_date),
-            "amount": row.amount,
-            "currency": row.currency,
-            "source": row.source,
-            "transfer_id": _loads(row.evidence_json).get("transfer_id"),
-            "source_record_id": _loads(row.evidence_json).get("source_record_id"),
-        }
-        for row in rows
-    ]
+    payload: list[dict[str, Any]] = []
+    for row in rows:
+        evidence = _loads(row.evidence_json)
+        payload.append(
+            {
+                "event_id": row.id,
+                "event_key": row.event_key[:16],
+                "game_date": iso(row.game_date),
+                "amount": row.amount,
+                "currency": row.currency,
+                "amount_known": row.amount is not None and row.currency is not None,
+                "source": row.source,
+                "transfer_id": evidence.get("transfer_id"),
+                "source_record_id": evidence.get("source_record_id"),
+                "window_id": evidence.get("window_id"),
+                "season_id": evidence.get("season_id"),
+            }
+        )
+    return payload
 
 
 def learning_adjustment(
@@ -2034,7 +2111,12 @@ def learning_adjustment(
         )
     )
     if profile is None:
-        return {**empty, "club_id": club_id, "basis": "该俱乐部暂无学习画像"}
+        return {
+            **empty,
+            "club_id": club_id,
+            "sample_evidence": _sample_evidence(db, save_id, club_id, side),
+            "basis": "该俱乐部暂无学习画像；已返回可追溯样本，不做金额调整",
+        }
     stats = _merge_stats(_loads(profile.stats_json))
     currencies = stats.get("currencies") or []
     if len(currencies) > 1:
@@ -2042,6 +2124,7 @@ def learning_adjustment(
             **empty,
             "club_id": club_id,
             "club_priority": profile.priority,
+            "sample_evidence": _sample_evidence(db, save_id, club_id, side),
             "basis": "该俱乐部样本包含多种币种，不能混算，沿用原有规则",
         }
     ratio, sample = _stats_ratio(stats, side)

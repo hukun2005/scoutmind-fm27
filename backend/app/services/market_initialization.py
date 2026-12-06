@@ -107,7 +107,15 @@ def _write_initialization_state(
 
 def _window_counts(session: Session, save_id: int, window: Any) -> dict[str, int]:
     """按窗口日期统计真实记录；窗口未知时返回全 0，不做任何推算。"""
-    zero = {"discovered": 0, "completed": 0, "verified": 0, "learning_eligible": 0}
+    zero = {
+        "discovered": 0,
+        "completed": 0,
+        "verified": 0,
+        "partially_verified": 0,
+        "registration_moves": 0,
+        "with_fee": 0,
+        "learning_eligible": 0,
+    }
     if not window.start_date or not window.end_date:
         return zero
     base = (
@@ -131,8 +139,41 @@ def _window_counts(session: Session, save_id: int, window: Any) -> dict[str, int
             .where(
                 *base,
                 Transfer.status == "completed",
-                Transfer.confidence >= 0.5,
+                Transfer.verification_status == "VERIFIED",
                 Transfer.source.notin_(("synthetic", "simulated", "fixture")),
+            )
+        )
+        or 0
+    )
+    partially_verified = (
+        session.scalar(
+            select(func.count())
+            .select_from(Transfer)
+            .where(
+                *base,
+                Transfer.status == "completed",
+                Transfer.verification_status == "PARTIALLY_VERIFIED",
+                Transfer.source.notin_(("synthetic", "simulated", "fixture")),
+            )
+        )
+        or 0
+    )
+    registration_moves = (
+        session.scalar(
+            select(func.count())
+            .select_from(Transfer)
+            .where(*base, Transfer.status == "completed", Transfer.source == "fm27_club_join")
+        )
+        or 0
+    )
+    with_fee = (
+        session.scalar(
+            select(func.count())
+            .select_from(Transfer)
+            .where(
+                *base,
+                Transfer.status == "completed",
+                (Transfer.base_fee.is_not(None)) | (Transfer.fee_paid.is_not(None)),
             )
         )
         or 0
@@ -155,6 +196,9 @@ def _window_counts(session: Session, save_id: int, window: Any) -> dict[str, int
         "discovered": int(discovered),
         "completed": int(completed),
         "verified": int(verified),
+        "partially_verified": int(partially_verified),
+        "registration_moves": int(registration_moves),
+        "with_fee": int(with_fee),
         "learning_eligible": int(eligible),
     }
 
@@ -223,12 +267,30 @@ def _window_status(window: Any, counts: dict[str, int], game_date: date | None) 
         return INIT_COMPLETED
     if counts["learning_eligible"] or counts["verified"]:
         return INIT_PARTIAL
+    # 加盟日期来源是真实注册事实，但没有费用/卖方/类型，只能 PARTIAL，不能 COMPLETED。
+    if counts.get("partially_verified") or counts.get("registration_moves"):
+        return INIT_PARTIAL
     if scan == "NOT_STARTED":
         # 已经结束的历史窗口在同步后仍无任何真实记录：这是数据源阻断，不是“尚未开始”。
         if window.end_date and game_date and window.end_date < game_date:
             return INIT_BLOCKED_BY_SOURCE
         return INIT_NOT_STARTED
     return INIT_BLOCKED_BY_SOURCE
+
+
+def _window_sources(session: Session, save_id: int, window: Any) -> list[str]:
+    if not window.start_date or not window.end_date:
+        return []
+    rows = session.execute(
+        select(Transfer.source)
+        .where(
+            Transfer.fm_save_id == save_id,
+            Transfer.transfer_date >= window.start_date,
+            Transfer.transfer_date <= window.end_date,
+        )
+        .distinct()
+    ).scalars()
+    return sorted({str(item) for item in rows if item})
 
 
 def _window_payload(
@@ -242,6 +304,18 @@ def _window_payload(
         excluded = max(0, counts["discovered"] - counts["learning_eligible"])
         complete_terms = min(terms["transfers_with_clauses"], counts["learning_eligible"])
         partial_terms = max(0, counts["learning_eligible"] - complete_terms)
+        is_current = bool(
+            game_date and window.start_date and window.end_date
+            and window.start_date <= game_date <= window.end_date
+        )
+        if counts["with_fee"]:
+            data_quality = "FEE_VERIFIED"
+        elif counts["registration_moves"]:
+            data_quality = "REGISTRATION_ONLY"
+        elif counts["discovered"]:
+            data_quality = "PENDING_ONLY"
+        else:
+            data_quality = "NONE"
         rows.append(
             {
                 "id": window.id,
@@ -252,6 +326,9 @@ def _window_payload(
                 "start_date": window.start_date.isoformat() if window.start_date else None,
                 "end_date": window.end_date.isoformat() if window.end_date else None,
                 "source": window.source,
+                "sources": _window_sources(session, save_id, window),
+                "phase": "CURRENT" if is_current else "HISTORICAL",
+                "data_quality": data_quality,
                 "scan_status": window.scan_status,
                 "coverage_status": window.coverage_status,
                 "status": status,
@@ -263,7 +340,17 @@ def _window_payload(
                     "total": int(excluded),
                     "reasons": {
                         "not_completed": int(max(0, counts["discovered"] - counts["completed"])),
-                        "not_verified": int(max(0, counts["completed"] - counts["verified"])),
+                        "registration_without_terms": int(
+                            min(counts["completed"], counts["registration_moves"])
+                        ),
+                        "not_verified": int(
+                            max(
+                                0,
+                                counts["completed"]
+                                - counts["verified"]
+                                - counts["registration_moves"],
+                            )
+                        ),
                         "type_not_learning_eligible": int(
                             max(0, counts["verified"] - counts["learning_eligible"])
                         ),
@@ -291,7 +378,12 @@ def _selection_from_windows(
     window_rows: list[dict[str, Any]],
     game_date: date | None,
 ) -> dict[str, Any]:
-    by_type = {row["window_type"]: row for row in window_rows}
+    historical_rows = [
+        row
+        for row in window_rows
+        if row.get("end_date") and game_date and row["end_date"] < game_date.isoformat()
+    ]
+    by_type = {row["window_type"]: row for row in historical_rows}
     summer = by_type.get(transfer_windows.WINDOW_SUMMER, {})
     winter = by_type.get(transfer_windows.WINDOW_WINTER, {})
     if game_date is None:
@@ -365,7 +457,9 @@ def record_passive_window_state(
     elif complete:
         status = INIT_COMPLETED
         reason = None
-    elif window_verified or window_eligible:
+    elif window_verified or window_eligible or any(
+        int(row.get("partially_verified") or 0) for row in window_rows
+    ):
         status = INIT_PARTIAL
         reason = "真实来源只能证明部分覆盖，不能标记全球完整"
     else:
@@ -374,6 +468,12 @@ def record_passive_window_state(
     selection_payload = selection or _selection_from_windows(
         save_id, windows, window_rows, game_date
     )
+    try:
+        from . import transfer_learning
+
+        transfer_learning.backfill_event_window_evidence(session, save_id)
+    except Exception:  # noqa: BLE001 - 追溯补写不能阻断窗口状态
+        pass
     payload = {
         "save_id": save_id,
         "status": status,
@@ -435,6 +535,14 @@ def source_capabilities() -> list[SourceCapability]:
             SOURCE_AVAILABLE,
             True,
             "只读快照解析全球转会账本；真实存档已验证可读出交易类型、双方、日期、费用原始值与条款块。",
+        ),
+        SourceCapability(
+            "club_join_dates",
+            "FM27 存档球员加盟日期（注册变更）",
+            SOURCE_PARTIAL,
+            True,
+            "真实存档字段 club_join_date：可恢复球员、买方俱乐部与日期；无卖方、费用、类型与条款，"
+            "只按 PARTIALLY_VERIFIED 注册变更入库，不进入金额学习。",
         ),
         SourceCapability(
             "csv_json_import",
@@ -542,8 +650,12 @@ def _try_real_source_sync(session: Session, save: FmSave) -> dict[str, Any]:
             .order_by(PassiveSyncState.updated_at.desc())
         )
         scope = state.save_scope_key if state is not None else save_scope_key_for(path, save.name)
+        country, league = transfer_windows.resolve_club_scope(session, save.id)
         outcome = PassiveTransferSyncSupervisor(session).sync(
-            Path(snapshot.snapshot_path), save_scope_key=scope, save_name=save.name
+            Path(snapshot.snapshot_path),
+            save_scope_key=scope,
+            save_name=save.name,
+            country=country or league,
         )
         return {
             "status": outcome.status,
@@ -649,13 +761,14 @@ def initialize_market(
         country=scope_country,
         league=scope_league,
     )
-    windows = transfer_windows.ensure_windows(
+    # 当前开放窗口不进入历史初始批次，但必须作为 CURRENT 增量批次展示，
+    # 否则用户看不到刚完成的真实交易与 AI 实际学习样本。
+    windows = transfer_windows.ensure_learning_windows(
         session,
         save_id,
         game_date,
         country=scope_country,
         league=scope_league,
-        include_open=False,
         trusted_game_date=window_trust,
     )
     window_states = [
