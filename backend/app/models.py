@@ -518,6 +518,73 @@ class TransferFeeComponent(TimestampMixin, Base):
     transfer: Mapped[Transfer] = relationship(back_populates="components")
 
 
+class ClubTransferAmountMonth(TimestampMixin, Base):
+    """V6.2 历史数据源：俱乐部月度净转会额（聚合口径，非逐笔成交价）。
+
+    ``net_transfers`` 等金额列是存档基础货币的整数单位；正数表示净支出。
+    字段未知时为 ``NULL``，绝不写 0 冒充已知金额。
+    """
+
+    __tablename__ = "club_transfer_amount_months"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "source_record_id", name="uq_club_finance_save_record"),
+        Index("ix_club_finance_save_month", "fm_save_id", "month"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False)
+    club_id: Mapped[int | None] = mapped_column(ForeignKey("clubs.id"), index=True)
+    club_uid: Mapped[str | None] = mapped_column(String(64), index=True)
+    club_name: Mapped[str | None] = mapped_column(String(128))
+    month: Mapped[date] = mapped_column(Date, nullable=False)
+    net_transfers: Mapped[int | None] = mapped_column(BigInteger)
+    balance: Mapped[int | None] = mapped_column(BigInteger)
+    income_excluding_transfers: Mapped[int | None] = mapped_column(BigInteger)
+    expenditure_excluding_transfers: Mapped[int | None] = mapped_column(BigInteger)
+    total_income: Mapped[int | None] = mapped_column(BigInteger)
+    total_expenditure: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False)
+    granularity: Mapped[str] = mapped_column(String(16), default="AGGREGATE", nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    raw_payload_hash: Mapped[str | None] = mapped_column(String(64))
+    verification_status: Mapped[str] = mapped_column(
+        String(24), default="UNVERIFIED", nullable=False
+    )
+    game_date: Mapped[date | None] = mapped_column(Date)
+    raw_payload_json: Mapped[str | None] = mapped_column(Text)
+
+
+class PlayerSeasonClub(TimestampMixin, Base):
+    """V6.2 历史数据源：球员逐赛季所属俱乐部（无逐笔日期/卖方/费用）。
+
+    只证明「球员某赛季在该俱乐部」，不得升级为已完成的付费转会。
+    """
+
+    __tablename__ = "player_season_club_history"
+    __table_args__ = (
+        UniqueConstraint("fm_save_id", "source_record_id", name="uq_player_season_save_record"),
+        Index("ix_player_season_save_season", "fm_save_id", "season_year"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False)
+    player_uid: Mapped[str | None] = mapped_column(String(64), index=True)
+    player_name: Mapped[str | None] = mapped_column(String(128))
+    club_id: Mapped[int | None] = mapped_column(ForeignKey("clubs.id"), index=True)
+    club_uid: Mapped[str | None] = mapped_column(String(64))
+    club_name: Mapped[str | None] = mapped_column(String(128))
+    season_year: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    raw_payload_hash: Mapped[str | None] = mapped_column(String(64))
+    verification_status: Mapped[str] = mapped_column(
+        String(24), default="UNVERIFIED", nullable=False
+    )
+    game_date: Mapped[date | None] = mapped_column(Date)
+    raw_payload_json: Mapped[str | None] = mapped_column(Text)
+
+
 class Watchlist(TimestampMixin, Base):
     """A named watchlist; the default one is created lazily per save."""
 

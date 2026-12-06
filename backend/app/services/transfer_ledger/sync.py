@@ -253,6 +253,47 @@ class PassiveTransferSyncSupervisor:
             self.last_registration_error = f"{type(exc).__name__}: {exc}"
             return None
 
+    def _import_historical_transfer_sources(
+        self,
+        fm_save_id: int,
+        save_path: Path,
+        *,
+        game_date: date | None,
+        base_currency: str,
+    ) -> dict[str, int] | None:
+        """V6.2：导入 fmsave finances() 与 player_season_history()（真实历史事实）。
+
+        两来源均为补充事实、只读、幂等；失败不阻断账本事实入库。
+        """
+        try:
+            from ..historical_transfer_sources import (
+                import_club_finance_history,
+                import_player_season_history,
+            )
+
+            finance = import_club_finance_history(
+                self.db,
+                fm_save_id=fm_save_id,
+                save_path=save_path,
+                currency=base_currency,
+                game_date=game_date,
+            )
+            season = import_player_season_history(
+                self.db,
+                fm_save_id=fm_save_id,
+                save_path=save_path,
+                game_date=game_date,
+            )
+            return {
+                "finance_created": finance["created"],
+                "finance_existing": finance["existing"],
+                "season_created": season["created"],
+                "season_existing": season["existing"],
+            }
+        except Exception as exc:  # noqa: BLE001 - 补充来源失败不能阻断账本事实
+            self.last_registration_error = f"{type(exc).__name__}: {exc}"
+            return None
+
     def _sync_currency(self, fm_save_id: int) -> dict[str, object]:
         """识别存档币种，并在币种可用时自动归一化真实金额。
 
@@ -286,6 +327,7 @@ class PassiveTransferSyncSupervisor:
         save_name: str | None = None,
         country: str | None = None,
         write: bool = True,
+        base_currency: str = "GBP",
     ) -> LedgerSyncOutcome:
         path = Path(save_path)
         stat = path.stat()
@@ -361,6 +403,16 @@ class PassiveTransferSyncSupervisor:
             outcome.notes.append(
                 "历史窗口注册变更：新增 %d 条（部分证据，无费用，不进入金额学习）"
                 % registration["created"]
+            )
+        historical = self._import_historical_transfer_sources(
+            save.id, path, game_date=result.game_date, base_currency=base_currency
+        )
+        if historical:
+            outcome.counts.update(historical)
+            outcome.notes.append(
+                "历史金额/球员流动：俱乐部月度净转会额新增 %d 条、球员赛季俱乐部新增 %d 条"
+                "（聚合口径，非逐笔成交价）"
+                % (historical["finance_created"], historical["season_created"])
             )
         coverage = self.auditor.audit(result)
         outcome.coverage = coverage
