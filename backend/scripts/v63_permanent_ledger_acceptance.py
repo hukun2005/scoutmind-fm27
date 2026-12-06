@@ -81,9 +81,28 @@ def run(name: str, path: str) -> dict:
             "total": counts.total,
             "created": counts.created,
             "existing": counts.existing,
+            "isolated": counts.isolated,
+            "failed": counts.failed,
+            "reconciled": counts.reconciled,
             "status_counts": dict(counts.status_counts),
             "completed": counts.status_counts.get(raw.STATUS_COMPLETED, 0),
         }
+        raw.update_capture_health(
+            session,
+            save.id,
+            save_scope_key=f"{name}-scope",
+            current_save_id=f"{name}-scope",
+            discovered_count=counts.total,
+            completed_count=out["captured"]["completed"],
+            saved_count=counts.created,
+            parse_failed_count=counts.failed,
+            incremental_existing_count=counts.existing,
+            incremental_isolated_count=counts.isolated,
+            incremental_failed_count=counts.failed,
+            game_date=result.game_date,
+            scan_health=raw.SCAN_HEALTH_OK,
+        )
+        session.commit()
         first_total = _count(session, save.id)
 
         # 幂等：重复扫描同一批
@@ -91,13 +110,48 @@ def run(name: str, path: str) -> dict:
             session, save.id, result.records, save_scope_key=f"{name}-scope"
         )
         session.commit()
-        out["rescan"] = {"created": again.created, "existing": again.existing}
+        raw.update_capture_health(
+            session,
+            save.id,
+            save_scope_key=f"{name}-scope",
+            current_save_id=f"{name}-scope",
+            discovered_count=again.total,
+            completed_count=out["captured"]["completed"],
+            saved_count=again.created,
+            incremental_existing_count=again.existing,
+            game_date=result.game_date,
+            scan_health=raw.SCAN_HEALTH_OK,
+        )
+        session.commit()
+        out["rescan"] = {
+            "created": again.created,
+            "existing": again.existing,
+            "reconciled": again.reconciled,
+        }
 
         # 永久性：模拟 FM27 结束窗口后清空账本（给空记录），旧快照必须仍在
         raw.record_observations(session, save.id, [], save_scope_key=f"{name}-scope")
         session.commit()
         out["after_source_cleared"] = _count(session, save.id)
         out["permanence_holds"] = out["after_source_cleared"] == first_total and first_total > 0
+
+        health = raw.update_capture_health(
+            session,
+            save.id,
+            save_scope_key=f"{name}-scope",
+            current_save_id=f"{name}-scope",
+            discovered_count=0,
+            completed_count=out["captured"]["completed"],
+            saved_count=0,
+            game_date=result.game_date,
+            scan_health=raw.SCAN_HEALTH_OK,
+        )
+        session.commit()
+        out["health"] = raw.health_payload(health)
+        out["cumulative_holds_after_rescan_and_clear"] = (
+            health.cumulative_saved_count == first_total
+            and health.cumulative_completed_count == out["captured"]["completed"]
+        )
 
         # 状态分布（数据库口径）
         statuses = collections.Counter(

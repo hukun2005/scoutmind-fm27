@@ -639,15 +639,31 @@ class CaptureHealth(TimestampMixin, Base):
     current_save_id: Mapped[str | None] = mapped_column(String(64))
     last_scan_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime)
+    game_date: Mapped[date | None] = mapped_column(Date)
     discovered_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     completed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     saved_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     parse_failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     source_gap_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: V6.4：本轮增量明细与累计对账（读取数 = 新增 + 已存在 + 隔离 + 失败）。
+    incremental_discovered_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    incremental_created_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    incremental_existing_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    incremental_isolated_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    incremental_failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cumulative_saved_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cumulative_completed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    no_id_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    write_failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    monitor_status: Mapped[str] = mapped_column(
+        String(16), default="UNKNOWN", server_default="UNKNOWN", nullable=False
+    )
     scan_health: Mapped[str] = mapped_column(
         String(16), default="UNKNOWN", server_default="UNKNOWN", nullable=False
     )
     last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class Watchlist(TimestampMixin, Base):

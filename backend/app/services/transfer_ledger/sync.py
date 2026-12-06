@@ -328,6 +328,11 @@ class PassiveTransferSyncSupervisor:
                 discovered_count=counts.total,
                 completed_count=completed,
                 saved_count=counts.created,
+                parse_failed_count=counts.failed,
+                incremental_existing_count=counts.existing,
+                incremental_isolated_count=counts.isolated,
+                incremental_failed_count=counts.failed,
+                game_date=result.game_date,
                 scan_health=raw.SCAN_HEALTH_OK,
                 success=True,
             )

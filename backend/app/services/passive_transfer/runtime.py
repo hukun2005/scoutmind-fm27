@@ -198,8 +198,27 @@ class BackgroundSyncRuntime:
             self._phase = PHASE_STOPPED
             self._phase_reason = "后台同步已停止"
         self._set_enabled(False)
+        self._mark_capture_stopped()
         self._write_phase(PHASE_STOPPED, "后台同步已停止", generation)
         return self.status()
+
+    def _mark_capture_stopped(self) -> None:
+        """V6.4：后台同步停止时把采集健康标记为 STOPPED（尽力而为，不影响停止流程）。"""
+        try:
+            from .. import raw_transfer_ledger as raw
+
+            db = SessionLocal()
+            try:
+                save_ids = list(
+                    db.scalars(select(FmSave.id).where(FmSave.is_active.is_(True)))
+                )
+                for save_id in save_ids:
+                    raw.mark_capture_stopped(db, save_id)
+                db.commit()
+            finally:
+                db.close()
+        except Exception:  # noqa: BLE001 - 健康标记失败不得阻断停止
+            pass
 
     def pause(self, reason: str = "user_paused") -> dict[str, Any]:
         """暂停：停止线程但保留检查点；恢复后从断点继续。"""
@@ -227,6 +246,7 @@ class BackgroundSyncRuntime:
             self._phase = PHASE_PAUSED
             self._phase_reason = reason
         self._write_phase(PHASE_PAUSED, reason, generation)
+        self._mark_capture_stopped()
         return self.status()
 
     def resume(self) -> dict[str, Any]:
