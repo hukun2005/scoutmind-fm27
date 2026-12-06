@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | P0-1 代码合并与 CI | PASS | PR #73 已合并为 `b20845a`；CI run `47606516881` 六个 job 全 PASS（Backend 47m34s）；本地全量 `pytest` 1359 passed / 4 skipped（28:47）；合并后 main CI run `47610730922` |
 | P0-2 真实存档识别/读取/解析 | PASS | 布莱顿构建、日期、经理俱乐部、39 条账本、30 条款、6 分期；只读快照 |
-| P0-3 交易无伪造/错误归属/重复 | PASS | 0 重复 source id；0 跨存档引用；PENDING 不进入学习 |
+| P0-3 交易无伪造/错误归属/重复 | PASS | 39 条交易 source_record_id 重复 0；0 跨存档引用；PENDING 不进入学习 |
 | P0-4 AI 使用历史样本且可追溯 | PARTIAL | 计算链与回退真实；request_id 已加；布莱顿无成交样本；币种阻塞金额调整 |
 | P0-5 后台采集不干扰游戏 | PASS（机制）/ NOT_RUN（新交易） | 未操作游戏；二次同步 UNCHANGED；自然新增交易未发生 |
 | P0-6 日期/币种/金额无严重错误 | PARTIAL | 日期可信；币种保持 UNKNOWN、不换算；27.1.1 自动识别 BLOCKED |

@@ -23,7 +23,7 @@
 | 文件变化发现 | PASS | 以大小 + 纳秒 mtime + schema 组成 run_key |
 | 安全快照 | PASS | 稳定性检查后复制，不读取正在写入的源文件 |
 | 新交易解析 | PASS | 39 条 PENDING 记录、30 条条款、6 条分期 |
-| 去重 | PASS | 重复 source_record_id = 0；第二次同步 `UNCHANGED` |
+| 去重 | PASS | 39 条交易 source_record_id 重复 0；分期按交易 + 序号（`dedupe_key`）区分；第二次同步 `UNCHANGED` |
 | 写入数据库 | PASS | 临时库交易 39、球员实例 39、俱乐部 59 |
 | 触发 AI 增量学习 | PASS（机制） | `process_incremental` 处理 39 条，`events_created=0`、`events_skipped=39`（全部未完成，不能学习） |
 | 重启恢复检查点 | PASS | 新进程再次同步返回 `UNCHANGED`，备注“文件大小与修改时间未变化：跳过整份存档解析” |
