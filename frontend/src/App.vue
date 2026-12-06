@@ -19,15 +19,7 @@ import OnboardingPanel from './components/OnboardingPanel.vue'
 import { useOnboardingStore } from './stores/onboarding'
 import { useSessionStore } from './stores/session'
 import { formatInt } from './utils/format'
-import {
-  ADVANCED_LINKS,
-  ADVANCED_ROUTE_KEYS,
-  CENTERS,
-  centerOfRoute,
-  tabOfRoute,
-  type CenterKey,
-  type NavLink,
-} from './config/navigation'
+import { CENTERS, centerOfRoute, tabOfRoute, type NavLink } from './config/navigation'
 import {
   CURRENCY_CODES,
   CURRENCY_LABELS,
@@ -72,43 +64,20 @@ function onCurrencyChange(code: CurrencyCode): void {
 
 const navOpen = ref(false)
 const collapsed = ref(readCollapsed())
-const advancedOpen = ref(false)
-
-/** 被手动收起的中心（默认全部展开，点击中心标题可收起）。 */
-const collapsedCenters = ref<Set<CenterKey>>(new Set())
-
-function isCenterOpen(key: CenterKey): boolean {
-  return !collapsedCenters.value.has(key)
-}
-
-/** 切换某个中心的展开状态；集合整体替换以触发响应式更新。 */
-function toggleCenter(key: CenterKey): void {
-  const next = new Set(collapsedCenters.value)
-  if (next.has(key)) next.delete(key)
-  else next.add(key)
-  collapsedCenters.value = next
-}
-
-/** 路由变化时确保当前中心处于展开状态，避免选中项被折叠隐藏。 */
-function ensureCenterOpen(key: CenterKey | undefined): void {
-  if (!key || !collapsedCenters.value.has(key)) return
-  const next = new Set(collapsedCenters.value)
-  next.delete(key)
-  collapsedCenters.value = next
-}
 
 /** 当前路由名。 */
 const routeName = computed(() => (typeof route.name === 'string' ? route.name : ''))
 
-/** 当前路由所属中心与一级页签。 */
+/** 当前路由所属中心与中心内二级页签。 */
 const activeCenter = computed(() => centerOfRoute(routeName.value))
 const activeTab = computed(() => tabOfRoute(routeName.value))
-const isAdvancedRoute = computed(() => ADVANCED_ROUTE_KEYS.has(routeName.value))
 
-/** 当前中心名称：高级诊断页面统一显示为「高级诊断」。 */
-const centerLabel = computed(() => (isAdvancedRoute.value ? '高级诊断' : activeCenter.value?.label ?? '工作台'))
+/** 左侧一级入口的选中态：当前页面属于哪个中心。 */
+function isCenterActive(key: string): boolean {
+  return activeCenter.value?.key === key
+}
 
-/** 顶栏下方的页签：当前中心的全部一级页面。 */
+/** 顶栏下方的页签：当前中心的全部二级页面。 */
 const centerTabs = computed<NavLink[]>(() => activeCenter.value?.links ?? [])
 
 /** 侧栏是否处于折叠轨模式。 */
@@ -181,13 +150,11 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && navOpen.value) navOpen.value = false
 }
 
-// 路由变化后关闭移动抽屉，避免遮挡新页面；进入高级诊断页面时自动展开分组。
+// 路由变化后关闭移动抽屉，避免遮挡新页面。
 watch(
   () => route.fullPath,
   () => {
     navOpen.value = false
-    if (isAdvancedRoute.value) advancedOpen.value = true
-    ensureCenterOpen(activeCenter.value?.key)
   },
 )
 
@@ -195,8 +162,6 @@ onMounted(() => {
   void session.load()
   void onboarding.maybeOpen()
   void hydrateCurrencyFromBackend()
-  if (isAdvancedRoute.value) advancedOpen.value = true
-  ensureCenterOpen(activeCenter.value?.key)
   window.addEventListener('keydown', onKeydown)
 })
 
@@ -223,77 +188,19 @@ onBeforeUnmount(() => {
       </div>
 
       <nav class="nav" aria-label="主导航">
-        <div v-for="center in CENTERS" :key="center.key" class="nav-center">
-          <button
-            type="button"
-            class="nav-center__label"
-            :aria-expanded="isCenterOpen(center.key)"
-            :aria-controls="`nav-center-items-${center.key}`"
-            :title="`${center.hint}（点击${isCenterOpen(center.key) ? '收起' : '展开'}）`"
-            @click="toggleCenter(center.key)"
-          >
-            <span class="nav-center__index">{{ center.index }}</span>
-            <span class="nav-center__name">{{ center.label }}</span>
-            <AppIcon
-              class="nav-center__chevron"
-              :class="{ 'nav-center__chevron--closed': !isCenterOpen(center.key) }"
-              name="chevron-down"
-              :size="11"
-            />
-          </button>
-          <div
-            :id="`nav-center-items-${center.key}`"
-            v-show="isCenterOpen(center.key)"
-            class="nav-center__items"
-          >
-          <router-link
-              v-for="link in center.links"
-              :key="link.key"
-              :to="link.to"
-              class="nav__item"
-              :class="{ 'nav__item--active': activeTab?.key === link.key }"
-              :aria-current="activeTab?.key === link.key ? 'page' : undefined"
-              :title="link.hint"
-            >
-              <span class="nav__icon"><AppIcon :name="link.icon" :size="16" /></span>
-              <span class="nav__label">{{ link.label }}</span>
-            </router-link>
-
-            <!-- 高级诊断挂在数据中心之下，默认折叠。 -->
-            <div v-if="center.key === 'data'" class="nav-advanced">
-              <button
-                type="button"
-                class="nav-advanced__toggle"
-                :class="{ 'nav-advanced__toggle--active': isAdvancedRoute }"
-                :aria-expanded="advancedOpen"
-                @click="advancedOpen = !advancedOpen"
-              >
-                <span class="nav__icon"><AppIcon name="alert" :size="16" /></span>
-                <span class="nav__label">高级诊断</span>
-                <AppIcon
-                  class="nav-advanced__chevron"
-                  name="chevron-down"
-                  :size="13"
-                  :class="{ 'nav-advanced__chevron--open': advancedOpen }"
-                />
-              </button>
-              <template v-if="advancedOpen">
-                <router-link
-                  v-for="link in ADVANCED_LINKS"
-                  :key="link.key"
-                  :to="link.to"
-                  class="nav__item nav__item--sub"
-                  :class="{ 'nav__item--active': routeName === link.key }"
-                  :aria-current="routeName === link.key ? 'page' : undefined"
-                  :title="link.hint"
-                >
-                  <span class="nav__icon"><AppIcon :name="link.icon" :size="15" /></span>
-                  <span class="nav__label">{{ link.label }}</span>
-                </router-link>
-              </template>
-            </div>
-          </div>
-        </div>
+        <router-link
+          v-for="center in CENTERS"
+          :key="center.key"
+          :to="center.links[0]?.to ?? '/'"
+          class="nav__item nav__center"
+          :class="{ 'nav__item--active': isCenterActive(center.key) }"
+          :aria-current="isCenterActive(center.key) ? 'page' : undefined"
+          :aria-label="center.label"
+          :title="`${center.label} · ${center.hint}`"
+        >
+          <span class="nav__icon"><AppIcon :name="center.icon" :size="17" /></span>
+          <span class="nav__label">{{ center.label }}</span>
+        </router-link>
       </nav>
 
       <div class="sidebar__foot">
@@ -397,12 +304,12 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <!-- 中心页签：同一中心内的一级页面；AI 转会总监自带工作区页签，避免双行页签。 -->
+      <!-- 中心页签：当前中心内全部二级页面，紧凑单行、可横向滚动。 -->
       <div
-        v-if="centerTabs.length > 1 && routeName !== 'transfer-director'"
+        v-if="centerTabs.length > 1"
         class="center-tabs"
         role="tablist"
-        :aria-label="`${centerLabel}页签`"
+        :aria-label="`${activeCenter?.label ?? '当前中心'}二级页面`"
       >
         <router-link
           v-for="tab in centerTabs"
@@ -412,6 +319,7 @@ onBeforeUnmount(() => {
           class="center-tab"
           :class="{ 'center-tab--active': activeTab?.key === tab.key }"
           :aria-selected="activeTab?.key === tab.key"
+          :title="tab.hint"
         >
           {{ tab.label }}
         </router-link>
@@ -550,83 +458,14 @@ onBeforeUnmount(() => {
   border-radius: 8px;
 }
 
-.nav-center {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.nav-center__label {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  width: 100%;
-  padding: 5px var(--sm-space-2) 2px;
-  border: 0;
-  border-radius: var(--sm-radius-xs);
-  background: none;
-  color: var(--sm-nav-muted);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    color var(--sm-dur-1) var(--sm-ease-out),
-    background-color var(--sm-dur-1) var(--sm-ease-out);
-}
-
-.nav-center__label:hover {
-  background: var(--sm-nav-hover);
-  color: var(--sm-nav-text-strong);
-}
-
-.nav-center__label:focus-visible {
-  outline: 2px solid rgba(143, 180, 255, 0.9);
-  outline-offset: 1px;
-}
-
-.nav-center__chevron {
-  margin-left: auto;
-  color: currentColor;
-  opacity: 0.6;
-  transition:
-    transform var(--sm-dur-2) var(--sm-ease-out),
-    opacity var(--sm-dur-1) var(--sm-ease-out);
-}
-
-.nav-center__label:hover .nav-center__chevron {
-  opacity: 1;
-}
-
-.nav-center__chevron--closed {
-  transform: rotate(-90deg);
-}
-
-.nav-center__items {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.nav-center__index {
-  font-family: var(--sm-font-mono);
-  font-size: 9px;
-  letter-spacing: 0.06em;
-  opacity: 0.75;
-}
-
-.nav-center__name {
-  font-size: 10px;
-  font-weight: var(--sm-fw-semibold);
-  letter-spacing: var(--sm-tracking-wide);
-}
-
+/* 一级中心入口：八个中心，图标 + 名称，垂直对齐一致。 */
 .nav__item {
   position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 32px;
-  padding: 6px var(--sm-space-2);
+  min-height: 38px;
+  padding: 8px 10px;
   border-radius: var(--sm-radius-sm);
   color: var(--sm-nav-text);
   font-size: var(--sm-fs-sm);
@@ -641,6 +480,11 @@ onBeforeUnmount(() => {
   background: var(--sm-nav-hover);
   color: var(--sm-nav-text-strong);
   text-decoration: none;
+}
+
+.nav__item:focus-visible {
+  outline: 2px solid rgba(143, 180, 255, 0.9);
+  outline-offset: 1px;
 }
 
 .nav__item--active {
@@ -667,55 +511,6 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.nav__item--sub {
-  padding-left: 30px;
-  font-size: var(--sm-fs-xs);
-}
-
-/* 高级诊断折叠区 */
-.nav-advanced {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 2px;
-}
-
-.nav-advanced__toggle {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 4px var(--sm-space-2);
-  border: 0;
-  border-radius: var(--sm-radius-sm);
-  background: none;
-  color: var(--sm-nav-muted);
-  font: inherit;
-  font-size: var(--sm-fs-xs);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    color var(--sm-dur-1) var(--sm-ease-out),
-    background-color var(--sm-dur-1) var(--sm-ease-out);
-}
-
-.nav-advanced__toggle:hover,
-.nav-advanced__toggle--active {
-  background: var(--sm-nav-hover);
-  color: var(--sm-nav-text-strong);
-}
-
-.nav-advanced__chevron {
-  margin-left: auto;
-  color: currentColor;
-  opacity: 0.8;
-  transition: transform var(--sm-dur-2) var(--sm-ease-out);
-}
-
-.nav-advanced__chevron--open {
-  transform: rotate(180deg);
 }
 
 .sidebar__foot {
@@ -836,38 +631,15 @@ onBeforeUnmount(() => {
 }
 
 .shell--rail .brand__text,
-.shell--rail .nav-center__name,
 .shell--rail .nav__label,
-.shell--rail .nav-advanced__chevron,
-.shell--rail .nav__item--sub,
 .shell--rail .sidebar__foot,
 .shell--rail .rail-btn__text {
   display: none;
 }
 
-.shell--rail .nav-center__label {
-  justify-content: center;
-  padding: 6px 0 3px;
-}
-
-/* 图标轨下只显示序号，折叠箭头无意义。 */
-.shell--rail .nav-center__chevron {
-  display: none;
-}
-
-.shell--rail .nav-center__index {
-  font-size: 9px;
-  opacity: 1;
-}
-
-.shell--rail .nav__item,
-.shell--rail .nav-advanced__toggle {
+.shell--rail .nav__item {
   justify-content: center;
   padding: 8px;
-}
-
-.shell--rail .nav__item--active::before {
-  left: -8px;
 }
 
 .shell--rail .nav {
@@ -1022,52 +794,57 @@ onBeforeUnmount(() => {
 
 .center-tabs {
   display: flex;
-  align-items: stretch;
-  gap: var(--sm-space-4);
+  align-items: center;
+  gap: 8px;
   flex: 0 0 auto;
-  height: 40px;
-  padding: 0 var(--sm-space-5);
+  padding: 6px var(--sm-space-5);
   border-bottom: 1px solid var(--sm-border);
   background: var(--sm-surface);
   overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
 .center-tabs::-webkit-scrollbar {
   display: none;
 }
 
+/* 紧凑圆角标签：36px 高、8px 圆角；选中为浅蓝底蓝字，不用粗下划线。 */
 .center-tab {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 0 2px;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
   color: var(--sm-text-2);
   font-size: var(--sm-fs-sm);
+  font-weight: var(--sm-fw-medium);
   white-space: nowrap;
   text-decoration: none;
-  transition: color var(--sm-dur-1) var(--sm-ease-out);
+  transition:
+    color var(--sm-dur-1) var(--sm-ease-out),
+    background-color var(--sm-dur-1) var(--sm-ease-out);
 }
 
 .center-tab:hover {
+  background: var(--sm-surface-2);
   color: var(--sm-text-primary);
   text-decoration: none;
 }
 
-.center-tab--active {
-  color: var(--sm-accent-blue);
-  font-weight: var(--sm-fw-semibold);
+.center-tab:focus-visible {
+  outline: 2px solid var(--sm-accent-blue);
+  outline-offset: 2px;
 }
 
-.center-tab--active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: var(--sm-accent-blue);
+.center-tab--active {
+  background: var(--sm-accent-weak);
+  color: var(--sm-accent-blue);
+  font-weight: var(--sm-fw-semibold);
 }
 
 /* ---------- 内容区 ---------- */
@@ -1132,32 +909,15 @@ onBeforeUnmount(() => {
   }
 
   .brand__text,
-  .nav-center__name,
   .nav__label,
-  .nav-advanced__chevron,
-  .nav__item--sub,
   .sidebar__foot,
   .rail-btn__text {
     display: none;
   }
 
-  .nav-center__label {
-    justify-content: center;
-    padding: 6px 0 3px;
-  }
-
-  .nav-center__chevron {
-    display: none;
-  }
-
-  .nav__item,
-  .nav-advanced__toggle {
+  .nav__item {
     justify-content: center;
     padding: 8px;
-  }
-
-  .nav__item--active::before {
-    left: -8px;
   }
 }
 
@@ -1193,26 +953,15 @@ onBeforeUnmount(() => {
   }
 
   .brand__text,
-  .nav-center__name,
   .nav__label,
-  .nav__item--sub,
   .sidebar__foot,
   .rail-btn__text {
     display: flex;
   }
 
-  .sidebar__foot {
-    display: flex;
-  }
-
-  .nav__item,
-  .nav-advanced__toggle {
+  .nav__item {
     justify-content: flex-start;
-    padding: 7px var(--sm-space-2);
-  }
-
-  .nav__item--active::before {
-    left: -10px;
+    padding: 8px 10px;
   }
 
   .scrim {
@@ -1244,8 +993,13 @@ onBeforeUnmount(() => {
   }
 
   .center-tabs {
-    padding: 0 var(--sm-space-3);
-    gap: var(--sm-space-3);
+    padding: 6px var(--sm-space-3);
+    gap: 6px;
+  }
+
+  .center-tab {
+    height: 34px;
+    padding: 0 12px;
   }
 
   .topbar__save {

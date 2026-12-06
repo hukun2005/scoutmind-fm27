@@ -22,6 +22,7 @@ from ...models import (
 )
 from ...utils import normalize_name, utcnow
 from .constants import (
+    CLUB_LINK_SOURCE,
     LEDGER_ALGORITHM_VERSION,
     SOURCE_NAME,
     VERIFIED,
@@ -34,6 +35,8 @@ class TransferLedgerRepository:
         self.db = db
         # 同一批账本里同一个球员会出现多次；缓存避免逐笔查询。
         self._player_instances: dict[tuple[int, str], PlayerInstance] = {}
+        #: 本次同步中由存档 players.club_uid 新绑定/修复的球员俱乐部数。
+        self.identity_club_bound_count = 0
         # 供同步结果统计：本次解析到身份的转会数，以及新建的球员身份数。
         self.identity_linked_count = 0
         self.identity_created_count = 0
@@ -132,6 +135,32 @@ class TransferLedgerRepository:
         self._player_instances[key] = instance
         return instance, created
 
+    def _bind_current_club(
+        self, fm_save_id: int, instance: PlayerInstance, record: LedgerRecord
+    ) -> Club | None:
+        """用存档 players 表给出的真实 club_uid 绑定当前俱乐部。
+
+        只补空值和修复悬空/跨存档引用，不覆盖本存档内已验证的关联；
+        没有 club_uid 时保持 NULL，绝不用买方/卖方或姓名猜测。
+        """
+        uid = record.player_current_club_uid
+        if not uid:
+            return None
+        if instance.club_id is not None:
+            existing = self.db.get(Club, instance.club_id)
+            if existing is not None and existing.fm_save_id == fm_save_id:
+                return existing
+        club = self._ensure_club(
+            fm_save_id, uid, record.player_current_club_name, record.player_current_club_nation_id
+        )
+        if club is None:
+            return None
+        instance.club_id = club.id
+        instance.club_link_source = CLUB_LINK_SOURCE
+        instance.club_linked_at = utcnow()
+        self.identity_club_bound_count += 1
+        return club
+
     # --------------------------------------------------------------- 交易
     def _existing_source_ids(self, fm_save_id: int, ids: Iterable[str]) -> set[str]:
         id_list = list(ids)
@@ -217,6 +246,7 @@ class TransferLedgerRepository:
             )
             transfer.player_instance_id = instance.id
             self.identity_linked_count += 1
+            self._bind_current_club(fm_save_id, instance, record)
         if record.record_kind == 2:
             if record.fee_raw is not None and record.fee_raw > 0:
                 transfer.base_fee = float(record.fee_raw)

@@ -83,6 +83,11 @@ class LedgerRecord:
     terms_status: str
     clauses: list[LedgerClause] = field(default_factory=list)
     installments: list[LedgerInstallment] = field(default_factory=list)
+    #: 存档 ``players`` 表直接给出的“当前俱乐部”引用；用于绑定 PlayerInstance.club_id。
+    #: 缺失时必须保持 None，不得用买方/卖方或姓名猜测代替。
+    player_current_club_uid: str | None = None
+    player_current_club_name: str | None = None
+    player_current_club_nation_id: int | None = None
     raw_payload: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -273,6 +278,7 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                     if row.person_selector
                     else None
                 )
+                current_club_uid = resolver.player_current_club_uid(player_uid)
                 buyer_uid = resolver.club_uid_for_team(row.buyer_team_id)
                 seller_missing = row.seller_team_id in (0, MISSING_REFERENCE)
                 seller_uid = None if seller_missing else resolver.club_uid_for_team(row.seller_team_id)
@@ -355,6 +361,9 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                         terms_status=terms_status,
                         clauses=clauses,
                         installments=installments,
+                        player_current_club_uid=current_club_uid,
+                        player_current_club_name=resolver.club_name(current_club_uid),
+                        player_current_club_nation_id=resolver.club_nation_id(current_club_uid),
                         raw_payload={
                             "row_sha256": row.row_sha256,
                             "row_size": row.row_size,

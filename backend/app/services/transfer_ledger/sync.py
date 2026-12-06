@@ -103,6 +103,7 @@ class TransferIncrementalSyncEngine:
     ) -> dict[str, int]:
         self.repository.identity_linked_count = 0
         self.repository.identity_created_count = 0
+        self.repository.identity_club_bound_count = 0
         existing = self.repository._existing_source_ids(
             fm_save_id, (record.source_record_id for record in result.records)
         )
@@ -158,6 +159,7 @@ class TransferIncrementalSyncEngine:
             "identity_collisions": identity_collisions,
             "identity_linked": self.repository.identity_linked_count,
             "identity_created": self.repository.identity_created_count,
+            "identity_club_bound": self.repository.identity_club_bound_count,
         }
 
 

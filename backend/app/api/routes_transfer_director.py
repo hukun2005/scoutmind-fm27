@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import uuid
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -24,6 +25,26 @@ from ..services import transfer_strategy as strategy
 from .deps import club_in_save_or_404, get_active_save, instance_in_save_or_404
 
 router = APIRouter()
+
+
+def _traced(
+    payload: dict[str, Any], *, save_id: int, instance_id: int, direction: str
+) -> dict[str, Any]:
+    """为一次推荐响应附加请求 ID 与请求元信息，不改变计算结果。
+
+    计算过程、样本质量与回退原因仍由 ``learning_adjustment`` / ``basis`` 提供；
+    这里只解决“每次推荐可唯一定位”的请求级追踪。
+    """
+    return {
+        **payload,
+        "request_id": f"rec-{uuid.uuid4().hex}",
+        "request": {
+            "save_id": save_id,
+            "instance_id": instance_id,
+            "direction": direction,
+            "requested_at": datetime.now(timezone.utc).isoformat(),
+        },
+    }
 
 
 class CreateScanRequest(BaseModel):
@@ -458,9 +479,24 @@ def player_analysis(
 ) -> dict[str, Any]:
     instance = instance_in_save_or_404(db, instance_id, save)
     context = director.enrich_context(db, director.player_transfer_context(db, instance))
-    context["purchase_preview"] = director.generate_purchase_offers(db, instance)
-    context["sale_preview"] = director.generate_sale_offers(db, instance)
-    context["loan_preview"] = director.generate_loan_offers(db, instance)
+    context["purchase_preview"] = _traced(
+        director.generate_purchase_offers(db, instance),
+        save_id=save.id,
+        instance_id=instance.id,
+        direction="purchase",
+    )
+    context["sale_preview"] = _traced(
+        director.generate_sale_offers(db, instance),
+        save_id=save.id,
+        instance_id=instance.id,
+        direction="sale",
+    )
+    context["loan_preview"] = _traced(
+        director.generate_loan_offers(db, instance),
+        save_id=save.id,
+        instance_id=instance.id,
+        direction="loan",
+    )
     return context
 
 
@@ -472,7 +508,12 @@ def purchase_offers(
     save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
     instance = instance_in_save_or_404(db, instance_id, save)
-    return director.generate_purchase_offers(db, instance, budget=payload.budget if payload else None)
+    return _traced(
+        director.generate_purchase_offers(db, instance, budget=payload.budget if payload else None),
+        save_id=save.id,
+        instance_id=instance.id,
+        direction="purchase",
+    )
 
 
 @router.post("/transfer-director/player/{instance_id}/sale-offers", summary="生成三套出售方案")
@@ -482,7 +523,12 @@ def sale_offers(
     save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
     instance = instance_in_save_or_404(db, instance_id, save)
-    return director.generate_sale_offers(db, instance)
+    return _traced(
+        director.generate_sale_offers(db, instance),
+        save_id=save.id,
+        instance_id=instance.id,
+        direction="sale",
+    )
 
 
 @router.post("/transfer-director/player/{instance_id}/loan-offers", summary="生成三套租借方案")
@@ -492,7 +538,12 @@ def loan_offers(
     save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
     instance = instance_in_save_or_404(db, instance_id, save)
-    return director.generate_loan_offers(db, instance)
+    return _traced(
+        director.generate_loan_offers(db, instance),
+        save_id=save.id,
+        instance_id=instance.id,
+        direction="loan",
+    )
 
 
 @router.post("/transfer-director/offers/loan", summary="生成三套租借方案（工作台入口）")
@@ -502,7 +553,12 @@ def loan_offers_workspace(
     save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
     instance = instance_in_save_or_404(db, instance_id, save)
-    return director.generate_loan_offers(db, instance)
+    return _traced(
+        director.generate_loan_offers(db, instance),
+        save_id=save.id,
+        instance_id=instance.id,
+        direction="loan",
+    )
 
 
 @router.get("/transfer-director/offers/{offer_id}", summary="报价详情")

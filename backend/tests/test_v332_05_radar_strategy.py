@@ -437,5 +437,12 @@ def test_strategy_api_endpoints(client: TestClient, db: Session, save: FmSave) -
     assert insights.status_code == 200
     loan = client.post("/api/v1/transfer-director/offers/loan", params={"instance_id": target.id})
     assert loan.status_code == 200
-    assert loan.json()["direction"] == "loan"
+    payload = loan.json()
+    assert payload["direction"] == "loan"
+    # 每次推荐必须有请求级追踪：请求 ID + 存档/球员/方向/时间。
+    assert payload["request_id"].startswith("rec-")
+    assert payload["request"]["save_id"] == save.id
+    assert payload["request"]["instance_id"] == target.id
+    assert payload["request"]["direction"] == "loan"
+    assert payload["request"]["requested_at"]
     assert client.get("/api/v1/transfer-director/offers/999999").status_code == 404

@@ -24,4 +24,6 @@ LEARNING_ELIGIBLE_VERIFICATION = VERIFIED
 LEARNING_ELIGIBLE_STATUS = STATUS_COMPLETED
 
 SOURCE_NAME = "fm27_transfer_man"
+#: 球员俱乐部关联来源：直接来自存档 players 表的 club_uid 字段。
+CLUB_LINK_SOURCE = "player_club_field"
 LEDGER_ALGORITHM_VERSION = "v4.5.3-r1.1"
