@@ -16,6 +16,7 @@
 | --- | --- |
 | `latest_completed_summer_window` / `latest_completed_winter_window` | 两个窗口独立计算；只含已结束窗口 |
 | `season_id` / `window_type` / `start_date` / `end_date` / `completion_status` / `source` | 每个窗口的具体区间与来源 |
+| `country_id` / `league_id` | 每个窗口独立携带所属国家/联赛 ID |
 | `selection_timestamp` | 选择时刻 |
 | `selection_rule_version` | `window-selection-1` |
 | `evidence_source` | `reference_policy` / `unknown_no_trusted_date` / `default_reference` |
