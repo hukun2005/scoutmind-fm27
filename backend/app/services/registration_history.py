@@ -29,7 +29,6 @@ from ..models import Club, Transfer
 SOURCE = "fm27_club_join"
 VERIFICATION = "PARTIALLY_VERIFIED"
 MAX_AGE = 45
-_WINDOW_MAX_DAYS = 120
 
 
 @dataclass(frozen=True, slots=True)
