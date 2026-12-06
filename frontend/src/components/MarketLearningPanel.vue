@@ -27,7 +27,37 @@ const SOURCE_LABELS: Record<string, string> = {
 }
 
 const windows = computed(() => status.value?.windows ?? [])
+const initialization = computed(() => status.value?.initialization ?? null)
+const batches = computed(() => initialization.value?.batches ?? [])
 const transfers = computed(() => status.value?.transfers)
+const selectionWarning = computed(() => {
+  const value = initialization.value?.selection?.status
+  if (value === 'DATE_UNVERIFIED') return '当前存档没有可信游戏日期：未生成任何历史窗口，等待可信日期恢复后重新计算。'
+  if (value === 'WINDOW_RULE_UNKNOWN') return '当前国家/联赛没有可验证的窗口日期规则：未生成窗口，不套用默认赛季。'
+  return ''
+})
+
+const WINDOW_STATUS_LABELS: Record<string, string> = {
+  NOT_STARTED: '未开始',
+  SCANNING: '扫描中',
+  COMPLETED: '已完成',
+  PARTIAL: '部分覆盖',
+  BLOCKED_BY_SOURCE: '数据源阻断',
+  WINDOW_RULE_UNKNOWN: '窗口规则未知',
+  DATE_UNVERIFIED: '日期不可信',
+  FAILED: '失败',
+}
+
+function statusTagType(value: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (value === 'COMPLETED') return 'success'
+  if (value === 'PARTIAL' || value === 'SCANNING' || value === 'NOT_STARTED') return 'warning'
+  if (value === 'DATE_UNVERIFIED' || value === 'WINDOW_RULE_UNKNOWN') return 'info'
+  return 'danger'
+}
+
+function windowTypeLabel(value: string): string {
+  return value === 'SUMMER' ? '夏窗' : value === 'WINTER' ? '冬窗' : '未知窗口'
+}
 const coverageLabel = computed(() => {
   const value = status.value?.coverage.global_status
   if (!value) return '未知'
@@ -104,7 +134,41 @@ onMounted(load)
       </div>
     </div>
 
-    <div v-if="windows.length" class="market-learning__windows">
+    <el-alert
+      v-if="selectionWarning"
+      type="info"
+      :closable="false"
+      :title="selectionWarning"
+      show-icon
+    />
+
+    <div v-if="batches.length" class="market-learning__windows">
+      <div v-for="batch in batches" :key="batch.batch_id" class="market-learning__window">
+        <div class="row">
+          <strong>{{ batch.window_name }} · {{ batch.season_id }}</strong>
+          <el-tag size="small" type="info" effect="plain">{{ windowTypeLabel(batch.window_type) }}</el-tag>
+          <el-tag size="small" :type="statusTagType(batch.status)" effect="plain">
+            {{ WINDOW_STATUS_LABELS[batch.status] ?? batch.status }}
+          </el-tag>
+        </div>
+        <div class="meta">
+          <span>{{ batch.start_date || '日期未知' }} → {{ batch.end_date || '日期未知' }}</span>
+          <span>发现 {{ batch.discovered }}</span>
+          <span>验证 {{ batch.verified }}</span>
+          <span>学习准入 {{ batch.learning_eligible }}</span>
+          <span>条款 {{ batch.clause_records }}</span>
+          <span>排除 {{ batch.excluded.total }}</span>
+        </div>
+        <div class="meta">
+          <span>来源 {{ batch.source }}</span>
+          <span>完整/部分条款 {{ batch.complete_terms }}/{{ batch.partial_terms }}</span>
+          <span>更新 {{ batch.updated_at }}</span>
+          <span>规则 {{ batch.selection_rule_version }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="!batches.length && windows.length" class="market-learning__windows">
       <div v-for="window in windows" :key="window.id" class="market-learning__window">
         <div class="row">
           <strong>{{ window.season_id }}</strong>

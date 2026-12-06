@@ -23,6 +23,54 @@ export interface MarketCoverage {
   note: string
 }
 
+export interface WindowBatch {
+  batch_id: string
+  window_name: string
+  season_id: string
+  window_type: string
+  start_date: string | null
+  end_date: string | null
+  status: string
+  source: string
+  discovered: number
+  completed: number
+  verified: number
+  learning_eligible: number
+  clause_records: number
+  transfers_with_clauses: number
+  complete_terms: number
+  partial_terms: number
+  installments: number
+  excluded: { total: number; reasons: Record<string, number> }
+  learning_version: string
+  selection_rule_version: string
+  last_scanned_at: string | null
+  updated_at: string
+  progress: { stage: string; terminal: boolean }
+}
+
+export interface WindowSelectionSummary {
+  verified_game_date: string | null
+  selection_timestamp: string
+  selection_rule_version: string
+  evidence_source: string
+  status: string
+  latest_completed_summer_window: Record<string, unknown> | null
+  latest_completed_winter_window: Record<string, unknown> | null
+}
+
+export interface MarketInitialization {
+  status: string
+  game_date: string | null
+  source: string
+  updated_at: string
+  completed_at: string | null
+  reason: string | null
+  selection: WindowSelectionSummary
+  batches: WindowBatch[]
+  windows: WindowBatch[]
+}
+
 export interface MarketLearningStatus {
   save_id: number
   windows: MarketWindow[]
@@ -44,6 +92,7 @@ export interface MarketLearningStatus {
     reason: string
   }>
   global_complete: boolean
+  initialization: MarketInitialization | null
   note: string
 }
 
