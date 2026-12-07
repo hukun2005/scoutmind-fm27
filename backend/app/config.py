@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "ScoutMind"
-    version: str = "6.0.1"
+    version: str = "6.5.0"
     host: str = "127.0.0.1"
     port: int = 8000
 
