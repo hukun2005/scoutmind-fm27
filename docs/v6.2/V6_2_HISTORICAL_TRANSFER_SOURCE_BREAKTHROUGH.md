@@ -1,5 +1,12 @@
 # V6.2 FM27 历史转会数据源突破报告（整合版）
 
+> **V6.5 更正（2026-12-07）**：本文“历史逐笔费用 `HISTORY_NOT_PERSISTED`”的结论只适用于
+> **已被 `transfer_man` 清理的旧窗口**。V6.5 实测证明：滚动窗口内的逐笔费用真实存在且可解析
+> （布莱顿 351 笔 / 埃弗顿 1,203 笔，俱乐部→俱乐部覆盖率 91.88% / 58.28%），
+> 并已用 `players.club_join_date` 与费用/身价比值交叉验证。详见
+> `docs/ultimate_transfer_forensics/FINAL_RELEASE_REPORT.md` 与
+> `docs/ultimate_transfer_forensics/FEE_AND_CLAUSE_RECOVERY.md`。
+
 - 合并来源：PR #78（存档结构取证）+ PR #79（fmsave 高层 reader 突破）
 - 真实存档：`hu kun-布莱顿.fm`（2026-08-17）、`hu kun-埃弗顿.fm`（2027-08-24），FM `27.1.1+2511875`
 - fmsave：0.17.0（MIT）

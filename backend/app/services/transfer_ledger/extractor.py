@@ -81,6 +81,9 @@ class LedgerRecord:
     transfer_date: date | None
     submitted_on: date | None
     terms_status: str
+    #: 费用语义（V6.5）：KNOWN / UNRECORDED / UNKNOWN / NOT_APPLICABLE。
+    #: 未知费用绝不能当成 0 写入 ``base_fee``。
+    fee_state: str = "UNKNOWN"
     clauses: list[LedgerClause] = field(default_factory=list)
     installments: list[LedgerInstallment] = field(default_factory=list)
     #: 存档 ``players`` 表直接给出的“当前俱乐部”引用；用于绑定 PlayerInstance.club_id。
@@ -115,11 +118,47 @@ class LedgerRecord:
             "verification": self.verification,
             "verification_reasons": list(self.verification_reasons),
             "fee_raw": self.fee_raw,
+            "fee_state": self.fee_state,
             "transfer_date": str(self.transfer_date) if self.transfer_date else None,
             "terms_status": self.terms_status,
             "clause_count": len(self.clauses),
             "installment_count": len(self.installments),
             "learning_eligible": self.learning_eligible,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ObservationRecord:
+    """轻量原始观测记录（V6.5）。
+
+    用于把**尚未完成**的报价/谈判/取消行也永久写入原始账本，避免
+    “只捕获已完成交易、窗口结束后报价证据丢失”。不进入 ``transfer_history``。
+    """
+
+    source_record_id: str
+    ordinal: int
+    transaction_status: str
+    player_uid: str | None
+    buyer_club_uid: str | None
+    seller_club_uid: str | None
+    transfer_type: str
+    fee_raw: int | None
+    fee_state: str
+    verification: str
+    raw_payload: dict[str, object]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "source_record_id": self.source_record_id,
+            "ordinal": self.ordinal,
+            "transaction_status": self.transaction_status,
+            "player_uid": self.player_uid,
+            "buyer_club_uid": self.buyer_club_uid,
+            "seller_club_uid": self.seller_club_uid,
+            "transfer_type": self.transfer_type,
+            "fee_raw": self.fee_raw,
+            "fee_state": self.fee_state,
+            "verification": self.verification,
         }
 
 
@@ -139,6 +178,9 @@ class ExtractionResult:
     skipped_by_status: dict[int, int]
     clause_state_counts: dict[str, int]
     warnings: list[str] = field(default_factory=list)
+    #: V6.5：所有可识别转会行（含未完成报价/谈判/取消）的原始观测记录，
+    #: 供永久原始账本「先捕获后清空」；``records`` 仍只含已完成/待生效交易。
+    observation_records: list[ObservationRecord] = field(default_factory=list)
     #: V4.5.7 逐层审计：未入库原因必须可解释、可追溯。
     non_transfer_rows: int = 0
     unreadable_transfer_rows: int = 0
@@ -239,6 +281,31 @@ def _terms_status(row: RawTransferRow) -> str:
     无条款块的行返回 NOT_STORED（不代表没有条款）。
     """
     return row.terms.status
+
+
+FEE_STATE_KNOWN = "KNOWN"
+FEE_STATE_UNRECORDED = "UNRECORDED"
+FEE_STATE_UNKNOWN = "UNKNOWN"
+FEE_STATE_NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+def _fee_state(row: RawTransferRow, *, seller_missing: bool) -> str:
+    """判断费用字段语义，禁止把未知费用写成 0。
+
+    * 永久转会且 ``fee_raw > 0`` → ``KNOWN``（原始字段真实存在）；
+    * 永久转会 ``fee_raw == 0`` 且无卖方 → ``UNRECORDED``（多为自由身/未记录，
+      但缺少合同到期证据，不能确认为免费转会）；
+    * 永久转会 ``fee_raw == 0`` 且有卖方 → ``UNKNOWN``（存档未给出成交价）；
+    * 租借/其他 → ``NOT_APPLICABLE``（租借费用另由条款块表达）。
+    """
+
+    if row.kind != 2:
+        return FEE_STATE_NOT_APPLICABLE
+    if row.fee_raw is None:
+        return FEE_STATE_UNKNOWN
+    if row.fee_raw > 0:
+        return FEE_STATE_KNOWN
+    return FEE_STATE_UNRECORDED if seller_missing else FEE_STATE_UNKNOWN
 
 
 def extract_from_save(save_path: str | Path) -> ExtractionResult:
@@ -356,6 +423,7 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                         verification=verification,
                         verification_reasons=reasons,
                         fee_raw=fee,
+                        fee_state=_fee_state(row, seller_missing=seller_missing),
                         transfer_date=row.transfer_date,
                         submitted_on=row.submitted_on,
                         terms_status=terms_status,
@@ -379,6 +447,61 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                             "loan_future_term_blocks": len(row.terms.loan_future_terms),
                             "fee_unit": "raw",
                             "currency": "UNKNOWN",
+                        },
+                    )
+                )
+        observation_records: list[ObservationRecord] = list(records)
+        if gate_state == "OPEN":
+            seen_observation_ids = {r.source_record_id for r in records}
+            for row in walk.rows:
+                if not row.fields_available or row.status_code is None:
+                    continue
+                if row.kind not in (KIND_PERMANENT, KIND_LOAN):
+                    continue
+                semantics = status_semantics(row.status_code)
+                if semantics.status in ("COMPLETED", "PENDING"):
+                    continue
+                player_uid = (
+                    resolver.player_uid_for_selector(row.person_selector)
+                    if row.person_selector
+                    else None
+                )
+                buyer_uid = resolver.club_uid_for_team(row.buyer_team_id)
+                seller_missing = row.seller_team_id in (0, MISSING_REFERENCE)
+                seller_uid = (
+                    None if seller_missing else resolver.club_uid_for_team(row.seller_team_id)
+                )
+                if row.kind == KIND_LOAN:
+                    transfer_type = TRANSFER_LOAN
+                elif seller_missing and (row.fee_raw or 0) == 0:
+                    transfer_type = TRANSFER_FREE_UNVERIFIED
+                else:
+                    transfer_type = TRANSFER_PERMANENT
+                source_id = _source_id(row, player_uid, buyer_uid, seller_uid)
+                if source_id in seen_observation_ids:
+                    continue
+                seen_observation_ids.add(source_id)
+                observation_records.append(
+                    ObservationRecord(
+                        source_record_id=source_id,
+                        ordinal=row.ordinal,
+                        transaction_status=semantics.status.lower(),
+                        player_uid=player_uid,
+                        buyer_club_uid=buyer_uid,
+                        seller_club_uid=seller_uid,
+                        transfer_type=transfer_type,
+                        fee_raw=row.fee_raw if row.kind == KIND_PERMANENT else None,
+                        fee_state=_fee_state(row, seller_missing=seller_missing),
+                        verification="UNVERIFIED",
+                        raw_payload={
+                            "row_sha256": row.row_sha256,
+                            "row_size": row.row_size,
+                            "person_selector": row.person_selector,
+                            "raw_status_code": row.status_code,
+                            "status_semantics": semantics.status,
+                            "fee_unit": "raw",
+                            "currency": "UNKNOWN",
+                            "observation_only": True,
                         },
                     )
                 )
@@ -411,6 +534,7 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
             skipped_by_status=skipped_by_status,
             clause_state_counts=clause_state_counts,
             warnings=warnings,
+            observation_records=observation_records,
             non_transfer_rows=walk.non_transfer_rows,
             unreadable_transfer_rows=walk.unreadable_transfer_rows,
             duplicate_source_ids=duplicate_source_ids,

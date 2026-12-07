@@ -251,10 +251,12 @@ class TransferLedgerRepository:
             if record.fee_raw is not None and record.fee_raw > 0:
                 transfer.base_fee = float(record.fee_raw)
                 transfer.fee_raw = str(record.fee_raw)
-            elif record.transfer_type in ("FREE", "FREE_UNVERIFIED"):
+            elif record.transfer_type == "FREE":
+                # 只有具备真实免费转会证据的类型才写 0；FREE_UNVERIFIED 不是证据。
                 transfer.base_fee = 0.0
                 transfer.fee_raw = "0"
             else:
+                # 未知/未记录费用一律 NULL，禁止用 0 冒充已知金额（任务书 §5.3）。
                 transfer.base_fee = None
                 transfer.fee_raw = str(record.fee_raw) if record.fee_raw is not None else None
         else:
@@ -263,7 +265,12 @@ class TransferLedgerRepository:
         transfer.effective_fee = transfer.base_fee
         transfer.player_age_at_transfer = record.player_age
         transfer.raw_payload_json = json.dumps(
-            {**record.raw_payload, "ledger_algorithm": LEDGER_ALGORITHM_VERSION},
+            {
+                **record.raw_payload,
+                "fee_state": getattr(record, "fee_state", None),
+                "fee_currency_basis": "SAVE_BASE_CURRENCY",
+                "ledger_algorithm": LEDGER_ALGORITHM_VERSION,
+            },
             ensure_ascii=False,
             default=str,
         )

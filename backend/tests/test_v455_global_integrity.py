@@ -386,8 +386,30 @@ def test_ledger_persists_canonical_lowercase_transfer_type(
     db.commit()
 
     assert free.transfer_type == "free_unverified"
-    assert free.base_fee == 0.0
+    # 任务书 §5.3：FREE_UNVERIFIED 不是免费证据，未知费用必须是 NULL，不能写 0。
+    assert free.base_fee is None
     assert loan.transfer_type == "loan"
+
+
+def test_verified_free_transfer_persists_zero_fee(db: Session, save: FmSave) -> None:
+    """只有具备真实免费转会证据的类型才允许把 base_fee 记为 0。"""
+    repo = TransferLedgerRepository(db)
+    free, _ = repo.upsert_record(
+        save.id,
+        _record(
+            source_record_id="tm-free-verified-1",
+            transfer_type="FREE",
+            seller_team_id=0xFFFFFFFF,
+            seller_club_uid=None,
+            seller_club_name=None,
+            seller_nation_id=None,
+            fee_raw=0,
+        ),
+        game_date=date(2026, 7, 2),
+        schema=36,
+    )
+    db.commit()
+    assert free.base_fee == 0.0
 
 
 def test_legacy_uppercase_types_stay_out_of_price_stats(

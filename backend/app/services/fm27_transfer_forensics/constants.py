@@ -69,6 +69,18 @@ STATUS_SEMANTICS: dict[int, StatusSemantics] = {
         "PARTIALLY_VERIFIED",
         "14 条永久转会全部早于游戏日期且 0 条球员在买方；样本过少，语义仅作候选。",
     ),
+    # 活跃报价：fmsave TransferOfferStatus.SUBMITTED=0 / CONTRACT=5。当前仍未完成，
+    # 只进入原始观测账本，绝不进入已完成交易统计与金额学习。
+    0: StatusSemantics(
+        "NEGOTIATING",
+        "PARTIALLY_VERIFIED",
+        "fmsave 0.17.0 TransferOfferStatus.SUBMITTED=0；报价已提交、等待回应。",
+    ),
+    5: StatusSemantics(
+        "AGREED",
+        "PARTIALLY_VERIFIED",
+        "fmsave 0.17.0 TransferOfferStatus.CONTRACT=5；已进入合同阶段，尚未完成。",
+    ),
 }
 
 UNKNOWN_STATUS = StatusSemantics("UNKNOWN", "UNVERIFIED", "状态码未验证，仅保存原始值，不参与统计。")
