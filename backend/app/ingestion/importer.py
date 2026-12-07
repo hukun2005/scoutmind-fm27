@@ -1006,12 +1006,16 @@ class ScanImporter:
             if instance.latest_snapshot_id is None:
                 instance.latest_snapshot_id = exists
             return
+        game_date, date_status, date_source, date_candidate = _game_date_fields(payload)
+        age = _age(record, game_date)
+        # V6.5：同一存档、同一球员、同一 game_date 的重复扫描保留全部原始快照（append-only），
+        # 但只构成一个观测点：canonical 与成长分析按 distinct game_date 折叠同日重复，
+        # 不把重复扫描当成新的历史观察，也不删除/覆盖任何已保存快照。
         known = {key: value for key, value in record.attributes.items() if key in ATTRIBUTE_KEYS}
         unknown = sorted(set(record.attributes) - ATTRIBUTE_KEYS)
         if unknown:
             outcome.warnings.append(f"球员 {record.name} 含未知属性 {', '.join(unknown)}，已忽略")
         completeness = _completeness(record)
-        game_date, date_status, date_source, date_candidate = _game_date_fields(payload)
         snapshot = PlayerSnapshot(
             player_instance_id=instance.id,
             import_job_id=job.id,
@@ -1021,7 +1025,7 @@ class ScanImporter:
             game_date_source=date_source,
             game_date_candidate=date_candidate,
             imported_at=utcnow(),
-            age=_age(record, game_date),
+            age=age,
             ca=record.ca,
             pa=record.pa,
             market_value=record.market_value,
@@ -1647,8 +1651,16 @@ class ScanImporter:
                 transfers,
                 ("base_fee", "fee_paid", "player_ca_at_transfer", "contract_remaining_months"),
             ),
+            # 协议里 statistics 是 list；空 list 表示来源没有提供任何统计块。
+            # 只检查 dict 会把非空 list 也当成 0，掩盖读取器能力。
             "statistics": round(
-                sum(1 for row in players if isinstance(row.get("statistics"), dict)) / len(players), 4
+                sum(
+                    1
+                    for row in players
+                    if isinstance(row.get("statistics"), (list, dict)) and bool(row.get("statistics"))
+                )
+                / len(players),
+                4,
             )
             if players
             else 0.0,

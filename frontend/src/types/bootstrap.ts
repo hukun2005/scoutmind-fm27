@@ -57,7 +57,12 @@ export interface BootstrapMeta {
 export interface SaveSummary {
   save: Save
   coverage: {
+    /** Every save-local player identity, including transfer-only stubs. */
     players: number | null
+    /** Players with at least one readable snapshot (field-coverage denominator). */
+    players_with_snapshot?: number | null
+    /** Identities referenced by transfer history but never scanned. */
+    transfer_only_players?: number | null
     snapshots: number | null
     transfers: number | null
     clubs: number | null

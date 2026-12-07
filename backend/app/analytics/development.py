@@ -60,6 +60,9 @@ def growth_profile(session: Session, instance_id: int, context: dict[str, object
     snapshots, canonical_meta = select_canonical_snapshots(
         session, instance.fm_save_id, instance_id, legacy_if_missing=True
     )
+    # 同一 game_date 只保留一个观测点，并按游戏日期排序；否则同一天的多条快照
+    # 或乱序观察到的事件会产生负区间、0 月区间和不可计算的成长率。
+    snapshots = _dedupe_by_date(snapshots)
     positions = _positions(session, instance_id)
     points = _timeline(session, snapshots)
     rates = _rates(points)

@@ -90,6 +90,64 @@
       </template>
     </SectionCard>
 
+    <SectionCard
+      data-testid="field-quality-panel"
+      title="五层字段质量（V6.5）"
+      subtitle="覆盖 / 格式有效 / 来源验证 / AI 可用四率分开；未知值不按 0 处理"
+      dense
+    >
+      <LoadingBlock v-if="qualityLoading && !quality" :rows="3" label="正在核对字段质量…" />
+      <ErrorState v-else-if="qualityError" :error="qualityError" title="字段质量加载失败" compact @retry="loadQuality" />
+      <template v-else-if="quality">
+        <div class="governance__quality-denominators">
+          <AppTag :label="`身份档案 ${formatInt(quality.denominators.player_instances)}`" tone="neutral" />
+          <AppTag :label="`有快照球员 ${formatInt(quality.denominators.players_with_snapshot)}`" tone="info" />
+          <AppTag :label="`仅转会引用 ${formatInt(quality.denominators.transfer_only_players)}`" tone="warning" />
+          <AppTag :label="`独立 game_date ${formatInt(quality.denominators.distinct_game_dates)}`" tone="brand" />
+          <AppTag :label="`UID 冲突组 ${formatInt(quality.uid.conflicting_uid_groups)}`" :tone="quality.uid.conflicting_uid_groups ? 'danger' : 'success'" />
+        </div>
+        <div v-for="layer in quality.layers" :key="layer.key" class="governance__quality-layer">
+          <h4 class="governance__quality-title">{{ layer.label }}</h4>
+          <div class="governance__trust-scroll">
+            <table class="governance__trust">
+              <thead>
+                <tr>
+                  <th>字段</th><th>状态</th><th>覆盖</th><th>格式有效</th><th>来源确认</th><th>交叉验证</th><th>AI 可用</th><th>原因 / 适用范围</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in layer.fields" :key="item.key" data-testid="field-quality-item">
+                  <th>{{ item.label }}</th>
+                  <td><AppTag :label="qualityStatus(item.status).label" :tone="qualityStatus(item.status).tone" /></td>
+                  <td class="sm-num">{{ rateLabel(item.available, item.total, item.coverage_rate) }}</td>
+                  <td class="sm-num">{{ rateLabel(item.format_valid, item.available, item.format_valid_rate) }}</td>
+                  <td class="sm-num">{{ rateLabel(item.source_confirmed, item.available, item.source_confirmed_rate) }}</td>
+                  <td class="sm-num">{{ rateLabel(item.cross_checked, item.available, item.authenticity_rate) }}</td>
+                  <td class="sm-num">{{ rateLabel(item.ai_eligible, item.total, item.ai_eligible_rate) }}</td>
+                  <td class="governance__trust-detail">
+                    <div>{{ item.reason }}</div>
+                    <div class="governance__muted">
+                      来源 {{ item.source }}<template v-if="item.source_version"> · {{ item.source_version }}</template>
+                      · 观测 {{ item.observed_date || '—' }}
+                      · 更新 {{ item.updated_at ? formatDateTime(item.updated_at) : '—' }}
+                      · 范围 {{ item.scope }}
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <ul v-if="quality.notes?.length" class="governance__trust-notes">
+          <li v-for="note in quality.notes" :key="note">{{ note }}</li>
+        </ul>
+        <p class="governance__muted">
+          {{ quality.rate_definitions.coverage_rate }}；{{ quality.rate_definitions.format_valid_rate }}；
+          {{ quality.rate_definitions.authenticity_rate }}；{{ quality.rate_definitions.ai_eligible_rate }}。
+        </p>
+      </template>
+    </SectionCard>
+
     <SectionCard title="Canonical 审核队列" subtitle="冲突组不会被自动选中；打开一组查看快照差异与人工决策" dense>
       <div class="governance__filters">
         <el-select v-model="filters.status" size="small" style="width: 150px" @change="reloadQueue(true)">
@@ -272,7 +330,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { asApiError, type ApiError } from '../api/client'
 import { getCanonicalDetail, getGovernanceOverview, getReviewHistory, getReviewQueue, submitReviewDecision } from '../api/governance'
-import { getDataTrust } from '../api/trust'
+import { getDataTrust, getFieldQuality } from '../api/trust'
 import DataTable from '../components/DataTable.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
@@ -290,7 +348,7 @@ import type {
   ReviewAction,
   ReviewQueueItem,
 } from '../types/governance'
-import type { DataTrustSummary } from '../types/trust'
+import type { DataTrustSummary, FieldQualityReport, FieldQualityStatus } from '../types/trust'
 import { formatDateTime, formatInt, formatMoney } from '../utils/format'
 import { coverageLabel } from '../utils/trust'
 import { useSessionStore } from '../stores/session'
@@ -302,6 +360,9 @@ const overviewError = ref<ApiError | null>(null)
 const trust = ref<DataTrustSummary | null>(null)
 const trustLoading = ref(false)
 const trustError = ref<ApiError | null>(null)
+const quality = ref<FieldQualityReport | null>(null)
+const qualityLoading = ref(false)
+const qualityError = ref<ApiError | null>(null)
 const queue = ref<ReviewQueueItem[]>([])
 const queueLoading = ref(false)
 const queueError = ref<ApiError | null>(null)
@@ -323,6 +384,7 @@ const submitting = ref(false)
  */
 let overviewController: AbortController | null = null
 let trustController: AbortController | null = null
+let qualityController: AbortController | null = null
 let queueController: AbortController | null = null
 let detailController: AbortController | null = null
 let queueRequestId = 0
@@ -457,6 +519,42 @@ async function loadTrust(): Promise<void> {
   }
 }
 
+async function loadQuality(): Promise<void> {
+  qualityController?.abort()
+  const controller = new AbortController()
+  qualityController = controller
+  qualityLoading.value = true
+  qualityError.value = null
+  try {
+    const result = await getFieldQuality()
+    quality.value = Array.isArray(result?.layers) ? result : null
+  } catch (error) {
+    const apiError = asApiError(error)
+    if (apiError.isCanceled) return
+    qualityError.value = apiError
+  } finally {
+    if (qualityController === controller) qualityLoading.value = false
+  }
+}
+
+const QUALITY_STATUS: Record<FieldQualityStatus, { label: string; tone: 'success' | 'brand' | 'warning' | 'danger' | 'neutral' | 'info' }> = {
+  VALID: { label: '已验证（结构）', tone: 'success' },
+  PARTIAL: { label: '部分数据', tone: 'brand' },
+  MISSING: { label: '数据缺失', tone: 'neutral' },
+  NOT_READ: { label: '尚未读取', tone: 'warning' },
+  INVALID: { label: '数据异常', tone: 'danger' },
+  STALE: { label: '已过期', tone: 'warning' },
+  NOT_APPLICABLE: { label: '不适用', tone: 'neutral' },
+}
+function qualityStatus(status: FieldQualityStatus) {
+  return QUALITY_STATUS[status] ?? { label: status, tone: 'neutral' as const }
+}
+
+function rateLabel(available: number, total: number, rate: number | null): string {
+  if (rate === null || !total) return '—'
+  return `${(rate * 100).toFixed(1)}%（${formatInt(available)} / ${formatInt(total)}）`
+}
+
 async function reloadQueue(reset = false): Promise<void> {
   if (reset) page.value = 1
   queueController?.abort()
@@ -556,7 +654,7 @@ function onPageSize(value: number): void { pageSize.value = value; page.value = 
 async function reloadAll(): Promise<void> {
   loading.value = true
   try {
-    await Promise.all([loadOverview(), loadTrust(), reloadQueue()])
+    await Promise.all([loadOverview(), loadTrust(), loadQuality(), reloadQueue()])
   } finally {
     loading.value = false
   }
@@ -585,6 +683,7 @@ onMounted(() => { void reloadAll() })
 onBeforeUnmount(() => {
   overviewController?.abort()
   trustController?.abort()
+  qualityController?.abort()
   queueController?.abort()
   detailController?.abort()
 })
@@ -620,5 +719,8 @@ onBeforeUnmount(() => {
 .governance__trust-detail { color: var(--sm-text-2); min-width: 260px; }
 .governance__trust-notes { margin: var(--sm-space-3) 0 0; padding-left: 18px; color: var(--sm-text-2); font-size: var(--sm-fs-sm); }
 .governance__muted { color: var(--sm-text-3); font-size: var(--sm-fs-sm); }
+.governance__quality-denominators { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--sm-space-3); }
+.governance__quality-layer + .governance__quality-layer { margin-top: var(--sm-space-4); }
+.governance__quality-title { margin: 0 0 var(--sm-space-2); font-size: var(--sm-fs-sm); color: var(--sm-text-1); }
 @media (max-width: 1100px) { .governance__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

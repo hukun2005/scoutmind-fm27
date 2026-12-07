@@ -162,6 +162,25 @@ def data_trust_summary(session: Session, save_id: int) -> dict[str, Any]:
         )
         or 0
     )
+    transfer_only = int(
+        session.scalar(
+            select(func.count(func.distinct(PlayerInstance.id)))
+            .select_from(PlayerInstance)
+            .where(
+                PlayerInstance.fm_save_id == save_id,
+                ~select(PlayerSnapshot.id)
+                .where(PlayerSnapshot.player_instance_id == PlayerInstance.id)
+                .exists(),
+                select(Transfer.id)
+                .where(
+                    Transfer.player_instance_id == PlayerInstance.id,
+                    Transfer.fm_save_id == save_id,
+                )
+                .exists(),
+            )
+        )
+        or 0
+    )
     transfers = int(
         session.scalar(select(func.count()).select_from(Transfer).where(Transfer.fm_save_id == save_id)) or 0
     )
@@ -208,6 +227,8 @@ def data_trust_summary(session: Session, save_id: int) -> dict[str, Any]:
             "is_demo": False,
             "sources": sources,
             "players": 0,
+            "players_with_snapshot": 0,
+            "transfer_only_players": 0,
             "thresholds": {"verified_at": VERIFIED_AT, "missing_below": MISSING_BELOW},
             "metrics": states,
             "notes": ["当前存档没有任何球员记录，所有指标均为不可用。"],
@@ -256,18 +277,19 @@ def data_trust_summary(session: Session, save_id: int) -> dict[str, Any]:
             "历史快照（≥ 2 个 game_date）",
             "computed" if history_players else "insufficient",
             available=history_players,
-            total=total_players,
+            # 快照覆盖率的分母是“有快照球员”，不是全部身份实例；否则 2,133 名仅转会引用球员会稀释它。
+            total=latest_total,
             source="多次扫描累计",
-            detail="成长率、趋势与预测都要求至少两个独立观测日期。",
+            detail="成长率、趋势与预测都要求至少两个独立观测日期；只有一个日期时是数据不足，不是零成长。",
         ),
         _metric(
             "growth",
             "成长结论（canonical 可用点 ≥ 2）",
             "rule" if growth_players else "insufficient",
             available=growth_players,
-            total=total_players,
+            total=latest_total,
             source="Canonical 治理 + 成长规则",
-            detail="只有通过 canonical 选择且至少两个观测点的球员才生成成长排名。",
+            detail="只有通过 canonical 选择且至少两个观测点的球员才生成成长排名；不足时显示「历史观察不足」。",
         ),
         _metric(
             "attributes",
@@ -285,7 +307,7 @@ def data_trust_summary(session: Session, save_id: int) -> dict[str, Any]:
             available=statistics,
             total=total_players,
             source="赛季统计导出",
-            detail="没有比赛统计时，表现分析与出场相关规则标记为不可用。",
+            detail="当前来源/读取器没有上报比赛统计时标记为未读取，不得用 0 场或示例数据代替。",
         ),
         _metric(
             "transfers",
@@ -327,6 +349,11 @@ def data_trust_summary(session: Session, save_id: int) -> dict[str, Any]:
         notes.append("存在多日期快照，但 canonical 尚未覆盖：成长榜单为空是治理结果，不是零成长。")
     if club_count / max(latest_total, 1) < MISSING_BELOW:
         notes.append("大多数球员没有俱乐部归属：阵容深度与俱乐部画像只覆盖已解析的部分。")
+    if transfer_only:
+        notes.append(
+            f"球员身份档案 {total_players} 人，其中有快照 {latest_total} 人；"
+            f"{transfer_only} 人只被转会历史引用、尚无球员快照，不计入字段覆盖率。"
+        )
 
     return {
         "save_id": save_id,
@@ -334,6 +361,8 @@ def data_trust_summary(session: Session, save_id: int) -> dict[str, Any]:
         "is_demo": synthetic_records > 0 and real_records == 0,
         "sources": sources,
         "players": total_players,
+        "players_with_snapshot": latest_total,
+        "transfer_only_players": transfer_only,
         "thresholds": {"verified_at": VERIFIED_AT, "missing_below": MISSING_BELOW},
         "metrics": metrics,
         "notes": notes,

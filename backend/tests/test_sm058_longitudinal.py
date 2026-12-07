@@ -50,6 +50,7 @@ def test_same_game_date_identical_is_one_canonical_point(db, save) -> None:
     _import(db, save, "sm058-b", datetime(2026, 7, 1, 20, tzinfo=timezone.utc), 100)
     add_canon(db, save)
     series = build_series(db, save.id, _instance(db, save).id)
+    # 原始快照保留两条（append-only），但 canonical 只形成一个 game_date 观测点。
     assert series.raw_snapshot_count == 2
     assert series.unique_game_dates == 1
     assert series.unique_observed_dates == 2

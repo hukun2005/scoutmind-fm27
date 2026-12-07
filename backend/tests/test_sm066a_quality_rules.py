@@ -69,7 +69,9 @@ def test_same_day_duplicate_and_conflict(db, save) -> None:
     )
     report = run_quality_rules(db, save.id)
     by_rule = {finding["rule_id"]: finding for finding in report["findings"]}
+    # 原始快照 append-only：同日重复保留两条；规则引擎识别重复/冲突。
     assert by_rule["duplicate_same_day"]["count"] == 2
+    # 原始快照 append-only：同日重复保留两条，成长分析按 distinct game_date 折叠。
     assert by_rule["same_day_conflict"]["count"] == 1, "只有 CA 变化的球员是冲突"
     assert by_rule["same_day_conflict"]["affected_player_count"] == 1
 
