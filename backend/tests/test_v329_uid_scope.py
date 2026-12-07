@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import func, select
 
@@ -28,11 +28,16 @@ def _scope(save, **overrides) -> UidScope:
 
 def test_valid_uid_observation_is_idempotent(db, save) -> None:
     scope = _scope(save)
+    # 固定观测时间：observation_key 含按秒截断的 observed_at，
+    # 两次调用若跨秒会被视为不同观测，导致测试偶发失败。
+    observed_at = datetime(2026, 1, 1, 12, 0, 0)
     first = uid_scope.record_observation(
-        db, scope, uid_raw="12345", player_instance_id=None, player_id=None, name="A", birth_date=date(2000, 1, 1)
+        db, scope, uid_raw="12345", player_instance_id=None, player_id=None, name="A", birth_date=date(2000, 1, 1),
+        observed_at=observed_at,
     )
     second = uid_scope.record_observation(
-        db, scope, uid_raw="12345", player_instance_id=None, player_id=None, name="A", birth_date=date(2000, 1, 1)
+        db, scope, uid_raw="12345", player_instance_id=None, player_id=None, name="A", birth_date=date(2000, 1, 1),
+        observed_at=observed_at,
     )
     assert first.id == second.id
     assert first.status == uid_scope.STATUS_VALID
