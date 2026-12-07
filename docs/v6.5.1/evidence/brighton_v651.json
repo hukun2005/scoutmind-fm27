@@ -1,0 +1,42 @@
+{
+  "save": "brighton",
+  "game_date": "2026-08-17",
+  "build": "27.1.1+2511875",
+  "schema": 36,
+  "source_deleted_before_reprocess": true,
+  "extract_seconds": 19.739,
+  "store_seconds": 1.497,
+  "reprocess_seconds": 1.884,
+  "observations_total": 5850,
+  "observations_created": 5850,
+  "observations_existing": 0,
+  "observations_failed": 0,
+  "observations_isolated": 0,
+  "reconciled": true,
+  "lifecycle": {
+    "NEGOTIATING": 91,
+    "COMPLETED": 3171,
+    "CANCELLED": 2205,
+    "UNKNOWN": 364,
+    "REJECTED": 19
+  },
+  "rows_with_raw_bytes": 5850,
+  "raw_bytes_total": 899033,
+  "rows_with_clause_block": 272,
+  "parser_versions": {
+    "v6.5.1": 5850
+  },
+  "reprocess": {
+    "total": 5850,
+    "success": 5850,
+    "failed": 0,
+    "mismatched": 0,
+    "clause_total": 535,
+    "run_status": {
+      "SUCCESS": 5850
+    }
+  },
+  "rescan_created": 0,
+  "rescan_existing": 5850,
+  "rescan_reconciled": true
+}

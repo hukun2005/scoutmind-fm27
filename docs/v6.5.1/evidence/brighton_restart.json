@@ -1,0 +1,17 @@
+{
+  "save": "brighton",
+  "first_saved": 5850,
+  "rows_after_restart": 5850,
+  "rows_with_raw_bytes_after_restart": 5850,
+  "health_after_restart": {
+    "monitor_status": "HEALTHY",
+    "scan_health": "OK",
+    "cumulative_saved_count": 5850,
+    "last_success_at": "2026-12-07 07:02:41.111042"
+  },
+  "reprocess_after_restart": {
+    "success": 5850,
+    "failed": 0,
+    "mismatched": 0
+  }
+}

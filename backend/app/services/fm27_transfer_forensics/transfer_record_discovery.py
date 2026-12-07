@@ -82,6 +82,10 @@ class RawTerms:
     monthly_fee_playing: int | None = None
     monthly_fee_unused: int | None = None
     parsed_lists: tuple[str, ...] = ()
+    #: V6.5.1：条款块在**行内**的偏移与长度（字节，相对行起点）。
+    #: ``block_offset=None`` 表示本行没有可定位的条款块；这不等于“没有条款”。
+    block_offset: int | None = None
+    block_length: int | None = None
 
     def clause_counts(self) -> dict[str, int]:
         return {
@@ -110,6 +114,8 @@ class RawTransferRow:
     terms: RawTerms
     row_sha256: str
     fields_available: bool
+    #: V6.5.1：原始行字节（无损）。不进入 to_dict，避免日志膨胀。
+    row_bytes: bytes = b""
 
     @property
     def row_size(self) -> int:
@@ -131,8 +137,11 @@ class RawTransferRow:
             "transfer_date": str(self.transfer_date) if self.transfer_date else None,
             "terms_status": self.terms.status,
             "clause_counts": self.terms.clause_counts(),
+            "clause_block_offset": self.terms.block_offset,
+            "clause_block_length": self.terms.block_length,
             "row_sha256": self.row_sha256,
             "fields_available": self.fields_available,
+            "row_bytes_length": len(self.row_bytes),
         }
 
 
@@ -248,10 +257,16 @@ def _row_terms(
                     value = _U32.unpack_from(data, offset + 174)[0]
                     unused = value if value > 0 else None
 
+        block_abs = pre_at if kind == 3 else flag_at
+        has_block = bool(loan_future) or data[flag_at] != 0
+        block_offset = (block_abs - offset) if has_block else None
+        block_length = (end - block_abs) if has_block else None
         base = dict(
             loan_future_terms=loan_future,
             monthly_fee_playing=playing,
             monthly_fee_unused=unused,
+            block_offset=block_offset,
+            block_length=block_length,
         )
         if data[flag_at] == 0:
             return RawTerms(
@@ -391,6 +406,7 @@ def walk_transfer_rows(data: bytes) -> RowWalk:
         status_code = None
         submitted_on = transfer_date = None
         terms = RawTerms()
+        row_bytes = data[cursor:end]
         if fields_available:
             person, buyer, registration, fee = module._BID_FIELDS.unpack_from(
                 data, cursor + module._PERSON_SELECTOR_AT
@@ -399,7 +415,9 @@ def walk_transfer_rows(data: bytes) -> RowWalk:
             status_code = data[cursor + module._STATUS_AT]
             submitted_on = _safe_date(module.decode_date(data, cursor + module._SUBMITTED_DATE_AT))
             transfer_date = _safe_date(module.decode_date(data, cursor + module._TRANSFER_DATE_AT))
-            terms = _row_terms(module, data, cursor, end, kind, schema, fee)
+            # V6.5.1：条款解析严格限制在本行字节内，避免读入下一行而伪造条款；
+            # 这也保证“首次解析”与“从永久账本重新解析”结果一致。
+            terms = _row_terms(module, row_bytes, 0, len(row_bytes), kind, schema, fee)
         walk.rows.append(
             RawTransferRow(
                 ordinal=ordinal,
@@ -415,8 +433,9 @@ def walk_transfer_rows(data: bytes) -> RowWalk:
                 submitted_on=submitted_on,
                 transfer_date=transfer_date,
                 terms=terms,
-                row_sha256=hashlib.sha256(data[cursor:end]).hexdigest(),
+                row_sha256=hashlib.sha256(row_bytes).hexdigest(),
                 fields_available=fields_available,
+                row_bytes=row_bytes,
             )
         )
         cursor = end
@@ -427,3 +446,53 @@ def iter_transfer_rows(data: bytes) -> Iterator[RawTransferRow]:
     """生成器版本（调用方自行处理错误）。"""
 
     yield from walk_transfer_rows(data).rows
+
+
+def parse_row_bytes(row_bytes: bytes, schema: int | None) -> RawTransferRow:
+    """从永久账本保存的**单行原始字节**重新解析（V6.5.1）。
+
+    不依赖原始 FM27 存档：所有固定字段与条款块都在 ``row_bytes`` 内。
+    解析失败会抛异常，由调用方记录为失败版本，绝不猜测。
+    """
+
+    if not row_bytes:
+        raise ValueError("empty row bytes")
+    module = _transfer_helpers()
+    cursor = 0
+    kind = row_bytes[cursor]
+    fields_available = kind in (2, 3) and row_bytes.startswith(ROW_TAG, cursor + 1)
+    person = buyer = seller = registration = fee = None
+    status_code = None
+    submitted_on = transfer_date = None
+    terms = RawTerms()
+    if fields_available:
+        person, buyer, registration, fee = module._BID_FIELDS.unpack_from(
+            row_bytes, cursor + module._PERSON_SELECTOR_AT
+        )
+        seller = _U32.unpack_from(row_bytes, cursor + module._SELLER_TEAM_AT)[0]
+        status_code = row_bytes[cursor + module._STATUS_AT]
+        submitted_on = _safe_date(
+            module.decode_date(row_bytes, cursor + module._SUBMITTED_DATE_AT)
+        )
+        transfer_date = _safe_date(
+            module.decode_date(row_bytes, cursor + module._TRANSFER_DATE_AT)
+        )
+        terms = _row_terms(module, row_bytes, cursor, len(row_bytes), kind, schema, fee)
+    return RawTransferRow(
+        ordinal=0,
+        offset=0,
+        end=len(row_bytes),
+        kind=kind,
+        status_code=status_code,
+        person_selector=person,
+        buyer_team_id=buyer,
+        seller_team_id=seller,
+        registration_team_id=registration,
+        fee_raw=fee,
+        submitted_on=submitted_on,
+        transfer_date=transfer_date,
+        terms=terms,
+        row_sha256=hashlib.sha256(row_bytes).hexdigest(),
+        fields_available=fields_available,
+        row_bytes=row_bytes,
+    )

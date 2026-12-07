@@ -1,0 +1,17 @@
+{
+  "save": "everton",
+  "first_saved": 18177,
+  "rows_after_restart": 18177,
+  "rows_with_raw_bytes_after_restart": 18177,
+  "health_after_restart": {
+    "monitor_status": "HEALTHY",
+    "scan_health": "OK",
+    "cumulative_saved_count": 18177,
+    "last_success_at": "2026-12-07 07:03:20.432469"
+  },
+  "reprocess_after_restart": {
+    "success": 18177,
+    "failed": 0,
+    "mismatched": 0
+  }
+}

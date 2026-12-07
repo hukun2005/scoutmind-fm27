@@ -31,6 +31,9 @@ from .identity_resolver import SaveIdentityResolver
 
 MISSING_REFERENCE = 0xFFFFFFFF
 
+#: V6.5.1 解析器版本：写入每条原始观测，供后续重新解析时区分版本。
+TRANSFER_PARSER_VERSION = "v6.5.1"
+
 
 @dataclass(frozen=True, slots=True)
 class LedgerClause:
@@ -92,6 +95,13 @@ class LedgerRecord:
     player_current_club_name: str | None = None
     player_current_club_nation_id: int | None = None
     raw_payload: dict[str, object] = field(default_factory=dict)
+    #: V6.5.1 无损原始证据（不进入 to_dict，避免日志膨胀）。
+    row_offset: int = 0
+    row_length: int = 0
+    row_bytes: bytes = b""
+    row_schema: int | None = None
+    clause_block_offset: int | None = None
+    clause_block_length: int | None = None
 
     @property
     def learning_eligible(self) -> bool:
@@ -146,6 +156,15 @@ class ObservationRecord:
     fee_state: str
     verification: str
     raw_payload: dict[str, object]
+    terms_status: str = "TERMS_NOT_STORED"
+    clauses: tuple[LedgerClause, ...] = ()
+    installments: tuple[LedgerInstallment, ...] = ()
+    row_offset: int = 0
+    row_length: int = 0
+    row_bytes: bytes = b""
+    row_schema: int | None = None
+    clause_block_offset: int | None = None
+    clause_block_length: int | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -159,6 +178,12 @@ class ObservationRecord:
             "fee_raw": self.fee_raw,
             "fee_state": self.fee_state,
             "verification": self.verification,
+            "terms_status": self.terms_status,
+            "clause_count": len(self.clauses),
+            "installment_count": len(self.installments),
+            "row_offset": self.row_offset,
+            "row_length": self.row_length,
+            "row_schema": self.row_schema,
         }
 
 
@@ -189,6 +214,9 @@ class ExtractionResult:
     missing_buyer_uid: int = 0
     missing_seller_uid: int = 0
     learning_eligible_records: int = 0
+    #: V6.5.1：无损证据来源与解析器版本。
+    section_name: str = "transfer_man"
+    parser_version: str = TRANSFER_PARSER_VERSION
 
     def summary(self) -> dict[str, object]:
         verified = sum(1 for r in self.records if r.verification == VERIFIED)
@@ -308,6 +336,46 @@ def _fee_state(row: RawTransferRow, *, seller_missing: bool) -> str:
     return FEE_STATE_UNRECORDED if seller_missing else FEE_STATE_UNKNOWN
 
 
+def _clauses_for_row(
+    row: Any, source_id: str
+) -> tuple[str, list[LedgerClause], list[LedgerInstallment]]:
+    """把一行的条款块转成持久化条款与分期（所有生命周期共用）。"""
+
+    terms_status = _terms_status(row)
+    discovered = discover_clauses(row, source_id)
+    clauses = [
+        LedgerClause(
+            clause_type=item.clause_type,
+            amount=item.amount,
+            percentage=item.percentage,
+            trigger_condition=item.trigger_condition,
+            mandatory=item.mandatory,
+            conditional=item.conditional,
+            raw_value=item.raw_value,
+            verification_status=item.verification_status,
+            dedupe_key=item.dedupe_key,
+        )
+        for item in discovered
+    ]
+    installments: list[LedgerInstallment] = []
+    for clause in discovered:
+        for item in expand_installments(
+            clause, transfer_date=row.transfer_date, source_record_id=source_id
+        ):
+            installments.append(
+                LedgerInstallment(
+                    installment_index=int(item["installment_index"]),
+                    installment_count=item.get("installment_count"),
+                    interval_months=item.get("interval_months"),
+                    amount=item.get("amount"),
+                    status=str(item.get("status", "UNKNOWN")),
+                    schedule_basis=str(item.get("schedule_basis", "STORED")),
+                    dedupe_key=str(item["dedupe_key"]),
+                )
+            )
+    return terms_status, clauses, installments
+
+
 def extract_from_save(save_path: str | Path) -> ExtractionResult:
     """提取一个真实存档的账本记录。"""
 
@@ -367,39 +435,8 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                 else:
                     transfer_type = TRANSFER_PERMANENT
                 source_id = _source_id(row, player_uid, buyer_uid, seller_uid)
-                terms_status = _terms_status(row)
+                terms_status, clauses, installments = _clauses_for_row(row, source_id)
                 clause_state_counts[terms_status] = clause_state_counts.get(terms_status, 0) + 1
-                discovered = discover_clauses(row, source_id)
-                clauses = [
-                    LedgerClause(
-                        clause_type=item.clause_type,
-                        amount=item.amount,
-                        percentage=item.percentage,
-                        trigger_condition=item.trigger_condition,
-                        mandatory=item.mandatory,
-                        conditional=item.conditional,
-                        raw_value=item.raw_value,
-                        verification_status=item.verification_status,
-                        dedupe_key=item.dedupe_key,
-                    )
-                    for item in discovered
-                ]
-                installments: list[LedgerInstallment] = []
-                for clause in discovered:
-                    for item in expand_installments(
-                        clause, transfer_date=row.transfer_date, source_record_id=source_id
-                    ):
-                        installments.append(
-                            LedgerInstallment(
-                                installment_index=int(item["installment_index"]),
-                                installment_count=item.get("installment_count"),
-                                interval_months=item.get("interval_months"),
-                                amount=item.get("amount"),
-                                status=str(item.get("status", "UNKNOWN")),
-                                schedule_basis=str(item.get("schedule_basis", "STORED")),
-                                dedupe_key=str(item["dedupe_key"]),
-                            )
-                        )
                 fee = row.fee_raw if row.kind == KIND_PERMANENT else None
                 records.append(
                     LedgerRecord(
@@ -429,6 +466,12 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                         terms_status=terms_status,
                         clauses=clauses,
                         installments=installments,
+                        row_offset=row.offset,
+                        row_length=row.row_size,
+                        row_bytes=row.row_bytes,
+                        row_schema=walk.schema,
+                        clause_block_offset=row.terms.block_offset,
+                        clause_block_length=row.terms.block_length,
                         player_current_club_uid=current_club_uid,
                         player_current_club_name=resolver.club_name(current_club_uid),
                         player_current_club_nation_id=resolver.club_nation_id(current_club_uid),
@@ -481,6 +524,7 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                 if source_id in seen_observation_ids:
                     continue
                 seen_observation_ids.add(source_id)
+                terms_status, clause_items, installment_items = _clauses_for_row(row, source_id)
                 observation_records.append(
                     ObservationRecord(
                         source_record_id=source_id,
@@ -499,10 +543,22 @@ def extract_from_save(save_path: str | Path) -> ExtractionResult:
                             "person_selector": row.person_selector,
                             "raw_status_code": row.status_code,
                             "status_semantics": semantics.status,
+                            "terms_status": terms_status,
+                            "terms_error": row.terms.error,
+                            "terms_parsed_lists": list(row.terms.parsed_lists),
                             "fee_unit": "raw",
                             "currency": "UNKNOWN",
                             "observation_only": True,
                         },
+                        terms_status=terms_status,
+                        clauses=tuple(clause_items),
+                        installments=tuple(installment_items),
+                        row_offset=row.offset,
+                        row_length=row.row_size,
+                        row_bytes=row.row_bytes,
+                        row_schema=walk.schema,
+                        clause_block_offset=row.terms.block_offset,
+                        clause_block_length=row.terms.block_length,
                     )
                 )
         counts: dict[int, int] = {}
