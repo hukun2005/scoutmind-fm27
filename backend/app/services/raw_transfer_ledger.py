@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from dataclasses import dataclass
@@ -120,6 +121,8 @@ class ObservationCounts:
     failed: int = 0
     #: 本轮读取到但缺少稳定 ID 的记录数。
     missing_id: int = 0
+    #: 首条失败的原因（诊断用，不静默丢弃失败）。
+    first_error: str | None = None
 
     @property
     def reconciled(self) -> bool:
@@ -135,6 +138,7 @@ class ObservationCounts:
             "raw_observation_failed": self.failed,
             "raw_observation_missing_id": self.missing_id,
             "raw_observation_reconciled": self.reconciled,
+            "raw_observation_first_error": self.first_error,
             "raw_observation_status_counts": dict(self.status_counts),
         }
 
@@ -169,8 +173,11 @@ def record_observations(
         ).scalars()
     )
     created = existing = total = isolated = failed = missing_id = 0
+    first_error: str | None = None
     status_counts: dict[str, int] = {}
     pending: list[RawTransferObservation] = []
+    from .transfer_ledger.extractor import TRANSFER_PARSER_VERSION
+
     for record in records:
         total += 1
         try:
@@ -195,6 +202,18 @@ def record_observations(
             verification = str(getattr(record, "verification", "UNVERIFIED") or "UNVERIFIED")
             if not has_stable_id:
                 verification = "ISOLATED"
+            # V6.5.1：无损原始行字节与条款块（Base64），不依赖原始存档即可还原。
+            row_bytes = getattr(record, "row_bytes", b"") or b""
+            row_b64 = base64.b64encode(row_bytes).decode("ascii") if row_bytes else None
+            block_offset = getattr(record, "clause_block_offset", None)
+            block_length = getattr(record, "clause_block_length", None)
+            block_bytes = b""
+            if row_bytes and block_offset is not None and block_length:
+                block_bytes = row_bytes[block_offset : block_offset + block_length]
+            block_b64 = base64.b64encode(block_bytes).decode("ascii") if block_bytes else None
+            parser_version = (
+                getattr(record, "parser_version", None) or TRANSFER_PARSER_VERSION
+            )
             pending.append(
                 RawTransferObservation(
                     fm_save_id=fm_save_id,
@@ -214,6 +233,19 @@ def record_observations(
                     transfer_status=status,
                     source_confidence=None,
                     verification_status=verification,
+                    section_name="transfer_man",
+                    row_ordinal=getattr(record, "ordinal", None),
+                    row_offset=getattr(record, "row_offset", None),
+                    row_length=getattr(record, "row_length", None) or (len(row_bytes) or None),
+                    row_bytes_b64=row_b64,
+                    row_schema=getattr(record, "row_schema", None),
+                    clause_block_b64=block_b64,
+                    clause_block_offset=block_offset,
+                    clause_block_length=block_length,
+                    clause_block_hash=(
+                        hashlib.sha256(block_bytes).hexdigest() if block_bytes else None
+                    ),
+                    parser_version=parser_version,
                 )
             )
             created += 1
@@ -223,8 +255,10 @@ def record_observations(
                 session.add_all(pending)
                 session.flush()
                 pending.clear()
-        except Exception:  # noqa: BLE001 - 单条坏记录不得中断整批采集
+        except Exception as exc:  # noqa: BLE001 - 单条坏记录不得中断整批采集
             failed += 1
+            if first_error is None:
+                first_error = f"{type(exc).__name__}: {exc}"
             continue
     if pending:
         session.add_all(pending)
@@ -237,6 +271,7 @@ def record_observations(
         isolated=isolated,
         failed=failed,
         missing_id=missing_id,
+        first_error=first_error,
     )
 
 

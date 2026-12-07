@@ -570,20 +570,21 @@
     }
   },
   "clauses": {
-    "total": 283,
+    "total": 272,
     "by_type": {
-      "APPEARANCE_FEE": 103,
+      "APPEARANCE_FEE": 99,
       "INTERNATIONAL_APPEARANCE_FEE": 24,
-      "INSTALLMENT": 55,
-      "EXTRA_BONUS": 32,
-      "SELL_ON_PROFIT_PERCENT": 33,
+      "INSTALLMENT": 54,
+      "EXTRA_BONUS": 30,
+      "SELL_ON_PROFIT_PERCENT": 29,
       "LOAN_MONTHLY_FEE": 36
     },
-    "installments": 147,
+    "installments": 145,
     "terms_status_counts": {
       "NOT_STORED": 3104,
-      "READ_COMPLETE": 123,
-      "CONFIRMED_NONE": 21
+      "READ_COMPLETE": 119,
+      "CONFIRMED_NONE": 21,
+      "PARTIAL": 4
     }
   },
   "loans": {
@@ -592,19 +593,24 @@
   },
   "news": {
     "available": true,
-    "section_bytes": 21387763,
-    "sample_bytes": 2000000,
-    "ascii_printable_ratio": 0.081647,
+    "scanned_bytes": 21387763,
+    "full_scan": true,
+    "ascii_printable_ratio": 0.073125,
+    "utf16_printable_ratio": 0.305054,
     "keyword_hits": {
       "transfer": 0,
       "million": 0,
-      "fee": 1,
+      "fee": 2,
       "brighton": 0,
       "everton": 0,
-      "£": 659
+      "united": 0
     },
+    "currency_symbol_hits": 11245,
+    "uid_checked": 250,
+    "uid_hits": 62,
     "readable_fee_text_found": false,
-    "note": "只统计可读文本；未发现可关联到逐笔交易的金额文本，不据此猜测费用。"
+    "readable_trade_text_found": false,
+    "note": "完整扫描 registry: 未发现“球员+俱乐部+金额+日期”的可读组合；UID 命中仅用于判断关联可能性，不据此生成费用。"
   },
   "runtime": {
     "game_running": true,

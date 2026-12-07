@@ -622,6 +622,48 @@ class RawTransferObservation(TimestampMixin, Base):
     verification_status: Mapped[str] = mapped_column(
         String(24), default="UNVERIFIED", nullable=False
     )
+    # ---- V6.5.1 无损原始证据 ----
+    section_name: Mapped[str | None] = mapped_column(String(64))
+    row_ordinal: Mapped[int | None] = mapped_column(Integer)
+    row_offset: Mapped[int | None] = mapped_column(BigInteger)
+    row_length: Mapped[int | None] = mapped_column(Integer)
+    #: 原始行字节（Base64），可用 ``base64.b64decode`` 无损还原。
+    row_bytes_b64: Mapped[str | None] = mapped_column(Text)
+    row_schema: Mapped[int | None] = mapped_column(Integer)
+    clause_block_b64: Mapped[str | None] = mapped_column(Text)
+    clause_block_offset: Mapped[int | None] = mapped_column(Integer)
+    clause_block_length: Mapped[int | None] = mapped_column(Integer)
+    clause_block_hash: Mapped[str | None] = mapped_column(String(64))
+    parser_version: Mapped[str | None] = mapped_column(String(32))
+    reprocess_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_reprocessed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_reprocess_status: Mapped[str | None] = mapped_column(String(24))
+
+
+class TransferReprocessRun(TimestampMixin, Base):
+    """V6.5.1：每次「从永久账本重新解析」的审计记录（新旧结果并存，不覆盖原始证据）。"""
+
+    __tablename__ = "transfer_reprocess_runs"
+    __table_args__ = (
+        Index("ix_reprocess_save_obs", "fm_save_id", "observation_id"),
+        Index("ix_reprocess_save_time", "fm_save_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False)
+    observation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("raw_transfer_observations.id")
+    )
+    source_record_id: Mapped[str | None] = mapped_column(String(64))
+    parser_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    row_sha256: Mapped[str | None] = mapped_column(String(64))
+    fee_raw: Mapped[int | None] = mapped_column(BigInteger)
+    fee_state: Mapped[str | None] = mapped_column(String(24))
+    terms_status: Mapped[str | None] = mapped_column(String(32))
+    clause_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    result_json: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class CaptureHealth(TimestampMixin, Base):

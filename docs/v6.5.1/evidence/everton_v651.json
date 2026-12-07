@@ -1,0 +1,42 @@
+{
+  "save": "everton",
+  "game_date": "2027-08-24",
+  "build": "27.1.1+2511875",
+  "schema": 36,
+  "source_deleted_before_reprocess": true,
+  "extract_seconds": 23.269,
+  "store_seconds": 5.483,
+  "reprocess_seconds": 6.386,
+  "observations_total": 18177,
+  "observations_created": 18177,
+  "observations_existing": 0,
+  "observations_failed": 0,
+  "observations_isolated": 0,
+  "reconciled": true,
+  "lifecycle": {
+    "NEGOTIATING": 140,
+    "COMPLETED": 11706,
+    "CANCELLED": 5600,
+    "UNKNOWN": 706,
+    "REJECTED": 25
+  },
+  "rows_with_raw_bytes": 18177,
+  "raw_bytes_total": 2829515,
+  "rows_with_clause_block": 1986,
+  "parser_versions": {
+    "v6.5.1": 18177
+  },
+  "reprocess": {
+    "total": 18177,
+    "success": 18177,
+    "failed": 0,
+    "mismatched": 0,
+    "clause_total": 3490,
+    "run_status": {
+      "SUCCESS": 18177
+    }
+  },
+  "rescan_created": 0,
+  "rescan_existing": 18177,
+  "rescan_reconciled": true
+}

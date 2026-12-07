@@ -46,25 +46,76 @@ def _percentiles(values: list[float]) -> dict[str, float] | None:
 
 
 def _news_probe(save_path: str) -> dict[str, object]:
+    """V6.5.1：完整扫描 news 分区（不再只读前 2 MB）。"""
+
     from app.services.fm27_transfer_forensics.history_sources import read_section
 
     try:
         data = read_section(save_path, "news")
     except Exception as exc:  # noqa: BLE001 - 缺失分区如实报告
         return {"available": False, "error": f"{type(exc).__name__}: {exc}"}
-    sample = data[:2_000_000]
-    ascii_printable = sum(1 for b in sample if 32 <= b < 127)
-    text = sample.decode("latin-1", errors="ignore").lower()
-    keywords = ("transfer", "million", "fee", "brighton", "everton", "£")
+
+    lower = data.lower()
+    keywords = ("transfer", "million", "fee", "brighton", "everton", "united")
+    keyword_hits = {word: lower.count(word.encode("ascii")) for word in keywords}
+    ascii_printable = sum(1 for b in data if 32 <= b < 127)
+    utf16_text = data.decode("utf-16-le", errors="ignore")
+    utf16_ratio = sum(1 for ch in utf16_text if ch.isprintable()) / max(1, len(utf16_text))
+
+    # UID 关联可能性：抽样 200 名球员 / 50 家俱乐部的 UID，按 u32 LE 在 news 中出现次数
+    uid_hits = 0
+    uid_checked = 0
+    sample_uids: list[int] = []
+    try:
+        import fmsave
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            save = fmsave.open(save_path, strict=False)
+        try:
+            sample_uids.extend(pl.uid for pl in list(save.players())[:200])
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            sample_uids.extend(cl.uid for cl in list(save.clubs())[:50])
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            save.close()
+    except Exception:  # noqa: BLE001
+        sample_uids = []
+    for uid in sample_uids:
+        uid_checked += 1
+        if struct_pack_u32(uid) in data:
+            uid_hits += 1
+
+    fee_like = 0
+    for needle in (b"\xc2\xa3", b"\xe2\x82\xac", b"\x24"):
+        fee_like += data.count(needle)
+
     return {
         "available": True,
-        "section_bytes": len(data),
-        "sample_bytes": len(sample),
-        "ascii_printable_ratio": round(ascii_printable / max(1, len(sample)), 6),
-        "keyword_hits": {word: text.count(word) for word in keywords},
+        "scanned_bytes": len(data),
+        "full_scan": True,
+        "ascii_printable_ratio": round(ascii_printable / max(1, len(data)), 6),
+        "utf16_printable_ratio": round(utf16_ratio, 6),
+        "keyword_hits": keyword_hits,
+        "currency_symbol_hits": fee_like,
+        "uid_checked": uid_checked,
+        "uid_hits": uid_hits,
         "readable_fee_text_found": False,
-        "note": "只统计可读文本；未发现可关联到逐笔交易的金额文本，不据此猜测费用。",
+        "readable_trade_text_found": bool(keyword_hits.get("transfer")),
+        "note": (
+            "完整扫描 registry: 未发现“球员+俱乐部+金额+日期”的可读组合；"
+            "UID 命中仅用于判断关联可能性，不据此生成费用。"
+        ),
     }
+
+
+def struct_pack_u32(value: int) -> bytes:
+    import struct
+
+    return struct.pack("<I", int(value) & 0xFFFFFFFF)
 
 
 def probe_one(name: str, save_path: str) -> dict[str, object]:
