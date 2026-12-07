@@ -659,7 +659,10 @@ const summaryCounts = computed(() => {
   const coverage = summary.value?.coverage
   if (!coverage) return []
   return [
-    { label: '球员', value: coverage.players },
+    // V6.5：身份档案与有快照球员是两个分母，必须同时显示，不能用其中一个代替另一个。
+    { label: '身份档案', value: coverage.players },
+    { label: '有快照球员', value: coverage.players_with_snapshot ?? null },
+    { label: '仅转会引用', value: coverage.transfer_only_players ?? null },
     { label: '快照', value: coverage.snapshots },
     { label: '转会', value: coverage.transfers },
     { label: '俱乐部', value: coverage.clubs },
@@ -1768,7 +1771,7 @@ const squadCsvColumns: TableColumn<SquadCsvRow>[] = [
         </DataTable>
       </SectionCard>
 
-      <SectionCard title="数据覆盖度" subtitle="记录数与字段非空比例">
+      <SectionCard title="数据覆盖度" subtitle="身份档案 / 有快照球员 / 字段非空比例；两个分母不得混用">
         <div v-if="summaryLoading && !summary" class="sm-stack">
           <el-skeleton :rows="4" animated />
         </div>

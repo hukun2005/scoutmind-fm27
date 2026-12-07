@@ -250,10 +250,37 @@ def save_summary(save_id: int, db: Session = Depends(get_db), user=Depends(get_c
     last = db.scalar(
         select(ImportJob).where(ImportJob.fm_save_id == save_id).order_by(ImportJob.received_at.desc()).limit(1)
     )
+    players = db.scalar(select(func.count()).select_from(PlayerInstance).where(PlayerInstance.fm_save_id == save_id))
+    players_with_snapshot = db.scalar(
+        select(func.count(func.distinct(PlayerSnapshot.player_instance_id)))
+        .select_from(PlayerSnapshot)
+        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
+        .where(PlayerInstance.fm_save_id == save_id)
+    )
+    # 只被转会历史引用、从未有球员快照的身份骨架。它属于球员总数，但不能拉低字段覆盖率。
+    transfer_only = db.scalar(
+        select(func.count(func.distinct(PlayerInstance.id)))
+        .select_from(PlayerInstance)
+        .where(
+            PlayerInstance.fm_save_id == save_id,
+            ~select(PlayerSnapshot.id)
+            .where(PlayerSnapshot.player_instance_id == PlayerInstance.id)
+            .exists(),
+            select(Transfer.id)
+            .where(
+                Transfer.player_instance_id == PlayerInstance.id,
+                Transfer.fm_save_id == save_id,
+            )
+            .exists(),
+        )
+    )
     return {
         "save": _save_payload(save, db),
         "coverage": {
-            "players": db.scalar(select(func.count()).select_from(PlayerInstance).where(PlayerInstance.fm_save_id == save_id)),
+            "players": players,
+            # 两个业务分母必须同时暴露，前端不得只显示其中一个。
+            "players_with_snapshot": players_with_snapshot,
+            "transfer_only_players": transfer_only,
             "snapshots": db.scalar(
                 select(func.count())
                 .select_from(PlayerSnapshot)

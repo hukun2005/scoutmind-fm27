@@ -84,9 +84,9 @@ def test_same_day_rescans_are_one_observation(db, save) -> None:
     _import(db, save, "same-2", later_same_day, [player_row("S", "Same Day", ca=105, age=20)])
 
     profile = growth_profile(db, _instance_id(db, save, "Same Day"))
-    assert len(profile["points"]) == 2
-    assert profile["rates"]["intervals"][0]["months"] == 0
-    assert profile["rates"]["intervals"][0]["per_month"] is None
+    # V6.5：同一 game_date 的重复扫描折叠为一个观测点，不再生成 0 月区间。
+    assert len(profile["points"]) == 1
+    assert profile["rates"]["intervals"] == []
     assert profile["rates"]["overall_per_month"] is None
 
     # 没有任何 canonical 行时走 legacy 回退；只有一个独立游戏日，因此不成榜。

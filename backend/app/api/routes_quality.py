@@ -20,6 +20,7 @@ from ..quality.review import (
     history as review_history, review_queue,
 )
 from ..quality.rules import rule_catalog, run_quality_rules
+from ..services import data_quality as quality_service
 from ..services import data_trust as trust_service
 from .deps import get_active_save, get_current_user
 
@@ -175,6 +176,16 @@ def canonical_detail_route(
         return canonical_detail(db, save.id, canonical_id)
     except ReviewError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.get("/data-quality/fields", summary="五层字段质量报告")
+def data_quality_fields(
+    save_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    save: FmSave = Depends(get_active_save),
+) -> dict[str, Any]:
+    """逐字段的覆盖/格式/来源验证/AI 资格；只读，未知值不按 0 处理。"""
+    return quality_service.field_quality_report(db, save_id or save.id)
 
 
 @router.get("/data-quality/trust-v2", summary="数据可信度 8 状态视图")
