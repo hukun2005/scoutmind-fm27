@@ -313,7 +313,7 @@ class PassiveTransferSyncSupervisor:
             counts = raw.record_observations(
                 self.db,
                 fm_save_id,
-                result.records,
+                result.observation_records or result.records,
                 save_scope_key=save_scope_key or scope,
                 game_version=result.build,
                 game_date=result.game_date,

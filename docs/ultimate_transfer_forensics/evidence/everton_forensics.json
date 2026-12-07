@@ -1,0 +1,1641 @@
+{
+  "save": "everton",
+  "path": "C:\\Users\\hukun\\Documents\\Sports Interactive\\Football Manager 27\\games\\hu kun-埃弗顿.fm",
+  "game_date": "2027-08-24",
+  "build": "27.1.1+2511875",
+  "schema": 36,
+  "gate_state": "OPEN",
+  "sections_total": 247,
+  "sections": [
+    {
+      "name": "1180_265700912",
+      "decompressed_size": 80822,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1205_265700665",
+      "decompressed_size": 101487,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1205_265701417",
+      "decompressed_size": 89381,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1205_265742393",
+      "decompressed_size": 84941,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1222_265738553",
+      "decompressed_size": 74640,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1269_265732633",
+      "decompressed_size": 88705,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1275_265732919",
+      "decompressed_size": 91131,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1344_265719099",
+      "decompressed_size": 90150,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1347_265717785",
+      "decompressed_size": 95490,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1356_265701657",
+      "decompressed_size": 92903,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1358_265703739",
+      "decompressed_size": 93951,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1362_265702972",
+      "decompressed_size": 94698,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1363_265626937_8614",
+      "decompressed_size": 103017,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1363_265719325",
+      "decompressed_size": 98412,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1374_265715993",
+      "decompressed_size": 94460,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1374_265718076",
+      "decompressed_size": 94004,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1380_265703466",
+      "decompressed_size": 94626,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1389_265717533",
+      "decompressed_size": 97269,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1401_265717307",
+      "decompressed_size": 93513,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1406_265742891",
+      "decompressed_size": 92279,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1407_265701948",
+      "decompressed_size": 95261,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1489_265732407",
+      "decompressed_size": 84453,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1565_265714222",
+      "decompressed_size": 90547,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1565_265731897",
+      "decompressed_size": 105537,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "15_265705015",
+      "decompressed_size": 90012,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "16322_265694245_8664",
+      "decompressed_size": 96759,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1667_265739065",
+      "decompressed_size": 94632,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1670_265715741",
+      "decompressed_size": 96835,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1752_265628981_8346",
+      "decompressed_size": 99475,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1790_265710375",
+      "decompressed_size": 103641,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1796_265735993",
+      "decompressed_size": 98062,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1877_265715516",
+      "decompressed_size": 84214,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1879_265715751",
+      "decompressed_size": 90780,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1910_265742641",
+      "decompressed_size": 77808,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "1921_265703207",
+      "decompressed_size": 79368,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "2472_265732657",
+      "decompressed_size": 86497,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "25006_265715751",
+      "decompressed_size": 100374,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "2544_265733669",
+      "decompressed_size": 76185,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "258_265636155_8231",
+      "decompressed_size": 95509,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "258_265636905_13426",
+      "decompressed_size": 96365,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "258_265637947_10244",
+      "decompressed_size": 94461,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "258_265637947_4087",
+      "decompressed_size": 94461,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "262_265688105_14123",
+      "decompressed_size": 96020,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "268_265686313_6683",
+      "decompressed_size": 92726,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "27174_265716007",
+      "decompressed_size": 88948,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "272_265686313_622",
+      "decompressed_size": 92726,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "27_265705015",
+      "decompressed_size": 89440,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "280_265636905_3815",
+      "decompressed_size": 96365,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "28606_265701669_954",
+      "decompressed_size": 94485,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "28612_265617441_13824",
+      "decompressed_size": 90692,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "28612_265717541_19325",
+      "decompressed_size": 94029,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "28613_265717541_18739",
+      "decompressed_size": 94029,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "28613_265717541_8484",
+      "decompressed_size": 94029,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "29648_265735729_16510",
+      "decompressed_size": 96052,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "29688_265734465_19773",
+      "decompressed_size": 102017,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "29689_265733441_7117",
+      "decompressed_size": 95009,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "305_265726007",
+      "decompressed_size": 93853,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "30_265725495",
+      "decompressed_size": 92164,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "317_265704741",
+      "decompressed_size": 92779,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "320_265705527",
+      "decompressed_size": 89008,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "328_265727781",
+      "decompressed_size": 94476,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "3544_265735459",
+      "decompressed_size": 88066,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "3658_265705784",
+      "decompressed_size": 106095,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "369_265742137",
+      "decompressed_size": 74937,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "39295_265737785",
+      "decompressed_size": 96616,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "39412_265731877",
+      "decompressed_size": 94689,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "40663_265732409",
+      "decompressed_size": 93329,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "40_265728045",
+      "decompressed_size": 98716,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "477_265698871",
+      "decompressed_size": 100453,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "477_265715749",
+      "decompressed_size": 99326,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "479_265742639_621",
+      "decompressed_size": 89323,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "486_265700409",
+      "decompressed_size": 87947,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "48_265733669",
+      "decompressed_size": 98814,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "494_265740089",
+      "decompressed_size": 98273,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "495_265715257",
+      "decompressed_size": 90221,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "495_265718585",
+      "decompressed_size": 103000,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "496_265703205",
+      "decompressed_size": 85526,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "496_265711416",
+      "decompressed_size": 84558,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "496_265712165",
+      "decompressed_size": 86303,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "496_265713947_1252",
+      "decompressed_size": 83713,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "496_265738809",
+      "decompressed_size": 96343,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "499_265717551_21533",
+      "decompressed_size": 87608,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "499_265719096",
+      "decompressed_size": 87712,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "50_265705783",
+      "decompressed_size": 88580,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "5131_265700921",
+      "decompressed_size": 85840,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "516_265740837_16063",
+      "decompressed_size": 86638,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "519_265700912",
+      "decompressed_size": 104289,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "519_265717531",
+      "decompressed_size": 100943,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "522_265717551",
+      "decompressed_size": 87607,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "523_265712952",
+      "decompressed_size": 80626,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "540_265687077_6477",
+      "decompressed_size": 80832,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "541_265742629_12782",
+      "decompressed_size": 85707,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "541_265742629_20440",
+      "decompressed_size": 85707,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "547_265716793",
+      "decompressed_size": 102062,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "549_265626149_7423",
+      "decompressed_size": 80595,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "549_265717560_18748",
+      "decompressed_size": 78740,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "549_265718584_5975",
+      "decompressed_size": 80256,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "551_265713947_23720",
+      "decompressed_size": 87651,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "552_265701413",
+      "decompressed_size": 101216,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "552_265706779",
+      "decompressed_size": 99886,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "553_265703205",
+      "decompressed_size": 79220,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "562_265731877",
+      "decompressed_size": 84591,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "564_265741369_1587",
+      "decompressed_size": 89303,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "568_265719585_21278",
+      "decompressed_size": 97669,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "569_265701413",
+      "decompressed_size": 80633,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "577_265713947",
+      "decompressed_size": 87996,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "589_265699621",
+      "decompressed_size": 87461,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "5912_265732143",
+      "decompressed_size": 89293,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "5913_265732665",
+      "decompressed_size": 83744,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "596_265718584_5188",
+      "decompressed_size": 80256,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "597_265697829_8272",
+      "decompressed_size": 86594,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "600_265739832",
+      "decompressed_size": 93874,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "605_265741624",
+      "decompressed_size": 81225,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "607_265737017",
+      "decompressed_size": 96165,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "609_265741881",
+      "decompressed_size": 85049,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "609_265741881_15804",
+      "decompressed_size": 85050,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "610_265700665",
+      "decompressed_size": 86379,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "610_265702456",
+      "decompressed_size": 88922,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "610_265742619",
+      "decompressed_size": 89674,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "615_265706799",
+      "decompressed_size": 100545,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "630_265705271",
+      "decompressed_size": 96180,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "632_265724471",
+      "decompressed_size": 98128,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "644_265705784",
+      "decompressed_size": 107533,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "663_265704503",
+      "decompressed_size": 88662,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "6693_265740345",
+      "decompressed_size": 73640,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "691_265742885",
+      "decompressed_size": 86083,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "691_265742885_6653",
+      "decompressed_size": 86084,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "693_265611809_13089",
+      "decompressed_size": 89750,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "7098_265701941",
+      "decompressed_size": 104084,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "7098_265716005_11713",
+      "decompressed_size": 103630,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "724_265688892_4656",
+      "decompressed_size": 88307,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "738_265713968",
+      "decompressed_size": 97233,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "748_265742631_17125",
+      "decompressed_size": 100285,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "752_265638959_17500",
+      "decompressed_size": 103764,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "762_265735449",
+      "decompressed_size": 103335,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "7647_265705509_21309",
+      "decompressed_size": 80875,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "776_265702704",
+      "decompressed_size": 104106,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "776_265713465",
+      "decompressed_size": 99624,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "779_265702971",
+      "decompressed_size": 101072,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "779_265738265",
+      "decompressed_size": 111488,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "788_265702201",
+      "decompressed_size": 97535,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "788_265717555",
+      "decompressed_size": 101042,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "7_265727009",
+      "decompressed_size": 99776,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "805_265738041",
+      "decompressed_size": 82942,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "80750_265718829",
+      "decompressed_size": 78681,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "81391_265725500_5654",
+      "decompressed_size": 92742,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "81391_265726268_12122",
+      "decompressed_size": 82622,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "81392_265718063",
+      "decompressed_size": 82644,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "81392_265718063_11653",
+      "decompressed_size": 82645,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "81392_265718063_13383",
+      "decompressed_size": 82645,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "813_265716003",
+      "decompressed_size": 91666,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "81457_265726012_7746",
+      "decompressed_size": 88123,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "814_265702704",
+      "decompressed_size": 89878,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "81577_265704759",
+      "decompressed_size": 83107,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "81703_265718063_4726",
+      "decompressed_size": 82645,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "830_265635897_676",
+      "decompressed_size": 94650,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "918_265694245_3603",
+      "decompressed_size": 96759,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "930_265694523_11295",
+      "decompressed_size": 106420,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "938_265742651",
+      "decompressed_size": 106783,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "939_265717307_12007",
+      "decompressed_size": 106852,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "939_265717307_14707",
+      "decompressed_size": 106852,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "946_265699877",
+      "decompressed_size": 103655,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "947_265707833_15666",
+      "decompressed_size": 106772,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "972_265687605_269",
+      "decompressed_size": 105066,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "973_265701659",
+      "decompressed_size": 103682,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "agent_manager",
+      "decompressed_size": 360,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "award_club_hist_dt",
+      "decompressed_size": 526,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "award_club_hist_ls",
+      "decompressed_size": 138,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "award_man",
+      "decompressed_size": 316231,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "award_year_hist_dt",
+      "decompressed_size": 522676,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "award_year_hist_ls",
+      "decompressed_size": 27054,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "awol",
+      "decompressed_size": 168,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "backroom_advice_manager",
+      "decompressed_size": 112714,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "board_takeover_manager",
+      "decompressed_size": 1114,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "captain_system",
+      "decompressed_size": 25,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "comp_history_dt",
+      "decompressed_size": 3955553,
+      "reader_covered": false,
+      "role": "COMPETITION_HISTORY"
+    },
+    {
+      "name": "contract_man",
+      "decompressed_size": 6873,
+      "reader_covered": false,
+      "role": "CONTRACT_CHANGE_LOG"
+    },
+    {
+      "name": "database_analyser",
+      "decompressed_size": 25,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "dispute",
+      "decompressed_size": 12,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "dynamics_pivotal_moments",
+      "decompressed_size": 24,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "edit_session_man",
+      "decompressed_size": 501460,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "extended_comp_records_dt",
+      "decompressed_size": 174240,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "feeder_man",
+      "decompressed_size": 2232,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "finance_manager",
+      "decompressed_size": 4325,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "financial_fair_play_manager",
+      "decompressed_size": 10,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "fine_manager",
+      "decompressed_size": 316,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "fog_of_war",
+      "decompressed_size": 12296,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "game_db",
+      "decompressed_size": 229291029,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "game_info",
+      "decompressed_size": 7344,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "hall_of_fame",
+      "decompressed_size": 856876,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "humans",
+      "decompressed_size": 132444,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "injury_histories_dt",
+      "decompressed_size": 2731736,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "injury_histories_ls",
+      "decompressed_size": 925866,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "injury_manager",
+      "decompressed_size": 775253,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "interaction_manager",
+      "decompressed_size": 2108587,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "job_centre",
+      "decompressed_size": 6087,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "manager_manager",
+      "decompressed_size": 2911971,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "match_stats_cfg",
+      "decompressed_size": 41944941,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "matchday_manager",
+      "decompressed_size": 208,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "media_man",
+      "decompressed_size": 640104,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "memory_pools",
+      "decompressed_size": 12497,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "morale_manager",
+      "decompressed_size": 33,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "network_man",
+      "decompressed_size": 223,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "news",
+      "decompressed_size": 13108246,
+      "reader_covered": false,
+      "role": "NEWS_STREAM"
+    },
+    {
+      "name": "non_pl_hist_dt",
+      "decompressed_size": 208,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "non_pl_hist_ls",
+      "decompressed_size": 78,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "official_manager",
+      "decompressed_size": 20372,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "person_db_changes",
+      "decompressed_size": 597761,
+      "reader_covered": false,
+      "role": "PERSON_CHANGE_LOG"
+    },
+    {
+      "name": "person_record_history_dt",
+      "decompressed_size": 16945076,
+      "reader_covered": false,
+      "role": "PERSON_HISTORY_ARCHIVE"
+    },
+    {
+      "name": "person_record_history_ls",
+      "decompressed_size": 1962178,
+      "reader_covered": false,
+      "role": "PERSON_HISTORY_INDEX"
+    },
+    {
+      "name": "person_record_manager",
+      "decompressed_size": 2686829,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "pl_hist_dt",
+      "decompressed_size": 1728,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "pl_hist_ls",
+      "decompressed_size": 218,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "play_fixture_manager",
+      "decompressed_size": 17,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "player_stats_hist_dt",
+      "decompressed_size": 36531104,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "press_conference_manager",
+      "decompressed_size": 2354705,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "regeneration_manager",
+      "decompressed_size": 673938,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "retirement_manager",
+      "decompressed_size": 97191,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "save_game_summary",
+      "decompressed_size": 1905,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "scout_man",
+      "decompressed_size": 770847,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "shortlist_man",
+      "decompressed_size": 4835792,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "sim_stats",
+      "decompressed_size": 149760,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "starting_club_debt_db",
+      "decompressed_size": 2806260,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tactics_man",
+      "decompressed_size": 3170585,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "tc_best_eleven_history_dt",
+      "decompressed_size": 288611,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_best_eleven_history_ls",
+      "decompressed_size": 4562,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_cup_history_dt",
+      "decompressed_size": 258578,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_cup_history_ls",
+      "decompressed_size": 71498,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_extended_club_records_history_dt",
+      "decompressed_size": 2365928,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_extended_club_records_history_ls",
+      "decompressed_size": 22346,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_extended_nation_records_history_dt",
+      "decompressed_size": 323107,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_extended_nation_records_history_ls",
+      "decompressed_size": 3682,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_history_dt",
+      "decompressed_size": 173489,
+      "reader_covered": false,
+      "role": "CLUB_HISTORY_BY_DATE"
+    },
+    {
+      "name": "tc_history_ls",
+      "decompressed_size": 49038,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_league_history_dt",
+      "decompressed_size": 4599872,
+      "reader_covered": false,
+      "role": "LEAGUE_HISTORY"
+    },
+    {
+      "name": "tc_league_history_ls",
+      "decompressed_size": 821542,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_manager_history_dt",
+      "decompressed_size": 22576,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_manager_history_ls",
+      "decompressed_size": 5206,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_record_man",
+      "decompressed_size": 23403756,
+      "reader_covered": false,
+      "role": "CLUB_RECORD_STORE"
+    },
+    {
+      "name": "team_talk_man",
+      "decompressed_size": 2249,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "trade_man",
+      "decompressed_size": 4399,
+      "reader_covered": false,
+      "role": "EMPTY_PLACEHOLDER"
+    },
+    {
+      "name": "training_camp_man",
+      "decompressed_size": 123,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "training_man",
+      "decompressed_size": 73251,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "transfer_man",
+      "decompressed_size": 11026043,
+      "reader_covered": true,
+      "role": "CURRENT_WINDOW_LEDGER"
+    },
+    {
+      "name": "used_player_data",
+      "decompressed_size": 11169506,
+      "reader_covered": false,
+      "role": "PLAYER_USAGE_DATA"
+    },
+    {
+      "name": "virtual_manager",
+      "decompressed_size": 12,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "weather_manager",
+      "decompressed_size": 292387,
+      "reader_covered": false,
+      "role": null
+    }
+  ],
+  "transfer_rows": {
+    "declared_rows": 21608,
+    "parsed_rows": 21608,
+    "kind_counts": {
+      "2": 16536,
+      "3": 1641,
+      "4": 81,
+      "9": 206,
+      "10": 3144
+    },
+    "status_counts": {
+      "19": 73,
+      "20": 11706,
+      "15": 5600,
+      "2": 296,
+      "16": 25,
+      "3": 53,
+      "10": 8,
+      "0": 67,
+      "8": 346,
+      "18": 3
+    },
+    "skipped_by_status": {
+      "15": 5600,
+      "2": 296,
+      "16": 25,
+      "3": 53,
+      "10": 8,
+      "0": 67,
+      "8": 346,
+      "18": 3
+    },
+    "stored_transactions": 11779,
+    "completed": 11706,
+    "pending": 73,
+    "observation_records": 18177,
+    "observation_status_counts": {
+      "pending": 73,
+      "completed": 11706,
+      "cancelled": 5600,
+      "unknown": 706,
+      "rejected": 25,
+      "negotiating": 67
+    }
+  },
+  "fee_recovery": {
+    "permanent_completed": 10918,
+    "fee_rows_known": 1203,
+    "fee_state_counts": {
+      "KNOWN": 1203,
+      "UNKNOWN": 866,
+      "UNRECORDED": 8849
+    },
+    "fee_coverage_of_permanent": 0.1102,
+    "fee_coverage_of_club_to_club": 0.5828,
+    "known_fee_total_raw": 3041090341,
+    "known_fee_max_raw": 134578352,
+    "currency_basis": "SAVE_BASE_CURRENCY",
+    "currency_code": "UNKNOWN(存档未声明，未猜测)"
+  },
+  "fee_corroboration": {
+    "join_date_match": 881,
+    "join_date_checked": 897,
+    "fee_rows_checked": 1203,
+    "join_date_match_ratio": 0.9822,
+    "fee_over_transfer_value": {
+      "n": 845,
+      "p10": 0.0861,
+      "p50": 0.352,
+      "p90": 0.7125
+    },
+    "error": null
+  },
+  "date_coverage": {
+    "min": "2024-11-30",
+    "max": "2027-08-23",
+    "by_month": {
+      "2024-11": 3,
+      "2024-12": 2,
+      "2025-01": 13,
+      "2025-02": 1,
+      "2026-07": 1,
+      "2027-01": 7,
+      "2027-02": 7,
+      "2027-03": 55,
+      "2027-04": 102,
+      "2027-05": 618,
+      "2027-06": 2192,
+      "2027-07": 7753,
+      "2027-08": 952
+    }
+  },
+  "clauses": {
+    "total": 1916,
+    "by_type": {
+      "APPEARANCE_FEE": 763,
+      "INTERNATIONAL_APPEARANCE_FEE": 138,
+      "INSTALLMENT": 400,
+      "EXTRA_BONUS": 125,
+      "SELL_ON_PROFIT_PERCENT": 216,
+      "LOAN_MONTHLY_FEE": 274
+    },
+    "installments": 1078,
+    "terms_status_counts": {
+      "NOT_STORED": 10673,
+      "READ_COMPLETE": 966,
+      "CONFIRMED_NONE": 140
+    }
+  },
+  "loans": {
+    "completed_loans": 788,
+    "note": "租借费用在条款块 LOAN_MONTHLY_FEE 中，未在游戏界面逐笔复核，标 PARTIALLY_VERIFIED。"
+  },
+  "news": {
+    "available": true,
+    "section_bytes": 13108246,
+    "sample_bytes": 2000000,
+    "ascii_printable_ratio": 0.143983,
+    "keyword_hits": {
+      "transfer": 0,
+      "million": 0,
+      "fee": 0,
+      "brighton": 0,
+      "everton": 0,
+      "£": 1805
+    },
+    "readable_fee_text_found": false,
+    "note": "只统计可读文本；未发现可关联到逐笔交易的金额文本，不据此猜测费用。"
+  },
+  "runtime": {
+    "game_running": true,
+    "processes": [
+      {
+        "name": "fm.exe",
+        "pid": 14552
+      }
+    ],
+    "process_error": null,
+    "build": "27.1.1+2511875",
+    "capability": "BLOCKED",
+    "reason": "未取得该 build 交易对象的真实验证内存布局；不提供偏移，运行时交易读取保持关闭，等待独立取证。",
+    "verified_offsets": {},
+    "verified_rows": 0,
+    "evidence": null,
+    "read_only": true,
+    "injection": false,
+    "memory_write": false
+  }
+}

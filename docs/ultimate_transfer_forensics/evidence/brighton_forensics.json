@@ -1,0 +1,628 @@
+{
+  "save": "brighton",
+  "path": "C:\\Users\\hukun\\Documents\\Sports Interactive\\Football Manager 27\\games\\hu kun-布莱顿.fm",
+  "game_date": "2026-08-17",
+  "build": "27.1.1+2511875",
+  "schema": 36,
+  "gate_state": "OPEN",
+  "sections_total": 80,
+  "sections": [
+    {
+      "name": "1365_265610297",
+      "decompressed_size": 93471,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "22879_265607481",
+      "decompressed_size": 87071,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "3063_265608229",
+      "decompressed_size": 87234,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "agent_manager",
+      "decompressed_size": 360,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "award_club_hist_ls",
+      "decompressed_size": 26,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "award_man",
+      "decompressed_size": 20355,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "award_year_hist_dt",
+      "decompressed_size": 394018,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "award_year_hist_ls",
+      "decompressed_size": 20250,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "awol",
+      "decompressed_size": 14,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "backroom_advice_manager",
+      "decompressed_size": 15255,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "board_takeover_manager",
+      "decompressed_size": 1190,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "captain_system",
+      "decompressed_size": 25,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "comp_history_dt",
+      "decompressed_size": 3918373,
+      "reader_covered": false,
+      "role": "COMPETITION_HISTORY"
+    },
+    {
+      "name": "contract_man",
+      "decompressed_size": 4916,
+      "reader_covered": false,
+      "role": "CONTRACT_CHANGE_LOG"
+    },
+    {
+      "name": "database_analyser",
+      "decompressed_size": 25,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "dispute",
+      "decompressed_size": 12,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "dynamics_pivotal_moments",
+      "decompressed_size": 24,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "edit_session_man",
+      "decompressed_size": 8,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "feeder_man",
+      "decompressed_size": 2232,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "finance_manager",
+      "decompressed_size": 5683,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "financial_fair_play_manager",
+      "decompressed_size": 10,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "fine_manager",
+      "decompressed_size": 156,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "fog_of_war",
+      "decompressed_size": 2261,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "game_db",
+      "decompressed_size": 184864999,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "game_info",
+      "decompressed_size": 7344,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "hall_of_fame",
+      "decompressed_size": 840585,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "humans",
+      "decompressed_size": 41354,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "injury_histories_dt",
+      "decompressed_size": 906744,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "injury_histories_ls",
+      "decompressed_size": 298438,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "injury_manager",
+      "decompressed_size": 129275,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "interaction_manager",
+      "decompressed_size": 555688,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "job_centre",
+      "decompressed_size": 17918,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "manager_manager",
+      "decompressed_size": 2391514,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "match_stats_cfg",
+      "decompressed_size": 5268332,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "matchday_manager",
+      "decompressed_size": 635,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "media_man",
+      "decompressed_size": 116468,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "memory_pools",
+      "decompressed_size": 15425,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "morale_manager",
+      "decompressed_size": 33,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "network_man",
+      "decompressed_size": 223,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "news",
+      "decompressed_size": 21387763,
+      "reader_covered": false,
+      "role": "NEWS_STREAM"
+    },
+    {
+      "name": "non_pl_hist_dt",
+      "decompressed_size": 208,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "non_pl_hist_ls",
+      "decompressed_size": 78,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "official_manager",
+      "decompressed_size": 17122,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "person_db_changes",
+      "decompressed_size": 597820,
+      "reader_covered": false,
+      "role": "PERSON_CHANGE_LOG"
+    },
+    {
+      "name": "person_record_history_dt",
+      "decompressed_size": 10307606,
+      "reader_covered": false,
+      "role": "PERSON_HISTORY_ARCHIVE"
+    },
+    {
+      "name": "person_record_history_ls",
+      "decompressed_size": 1211842,
+      "reader_covered": false,
+      "role": "PERSON_HISTORY_INDEX"
+    },
+    {
+      "name": "person_record_manager",
+      "decompressed_size": 2583267,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "pl_hist_dt",
+      "decompressed_size": 1728,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "pl_hist_ls",
+      "decompressed_size": 218,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "play_fixture_manager",
+      "decompressed_size": 1529619,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "player_stats_hist_dt",
+      "decompressed_size": 1168448,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "press_conference_manager",
+      "decompressed_size": 543062,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "regeneration_manager",
+      "decompressed_size": 654114,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "retirement_manager",
+      "decompressed_size": 1401,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "save_game_summary",
+      "decompressed_size": 1950,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "scout_man",
+      "decompressed_size": 104823,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "shortlist_man",
+      "decompressed_size": 3913736,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "sim_stats",
+      "decompressed_size": 148815,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "starting_club_debt_db",
+      "decompressed_size": 2806260,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tactics_man",
+      "decompressed_size": 1922295,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "tc_best_eleven_history_ls",
+      "decompressed_size": 26,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_cup_history_dt",
+      "decompressed_size": 164150,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_cup_history_ls",
+      "decompressed_size": 38166,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_extended_club_records_history_ls",
+      "decompressed_size": 26,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_extended_nation_records_history_ls",
+      "decompressed_size": 26,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_history_dt",
+      "decompressed_size": 23801,
+      "reader_covered": false,
+      "role": "CLUB_HISTORY_BY_DATE"
+    },
+    {
+      "name": "tc_history_ls",
+      "decompressed_size": 8058,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_league_history_dt",
+      "decompressed_size": 4540112,
+      "reader_covered": false,
+      "role": "LEAGUE_HISTORY"
+    },
+    {
+      "name": "tc_league_history_ls",
+      "decompressed_size": 806782,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_manager_history_dt",
+      "decompressed_size": 659,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_manager_history_ls",
+      "decompressed_size": 190,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "tc_record_man",
+      "decompressed_size": 23592859,
+      "reader_covered": false,
+      "role": "CLUB_RECORD_STORE"
+    },
+    {
+      "name": "team_talk_man",
+      "decompressed_size": 2491,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "trade_man",
+      "decompressed_size": 46,
+      "reader_covered": false,
+      "role": "EMPTY_PLACEHOLDER"
+    },
+    {
+      "name": "training_camp_man",
+      "decompressed_size": 3471,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "training_man",
+      "decompressed_size": 98834,
+      "reader_covered": true,
+      "role": null
+    },
+    {
+      "name": "transfer_man",
+      "decompressed_size": 3753526,
+      "reader_covered": true,
+      "role": "CURRENT_WINDOW_LEDGER"
+    },
+    {
+      "name": "used_player_data",
+      "decompressed_size": 3103842,
+      "reader_covered": false,
+      "role": "PLAYER_USAGE_DATA"
+    },
+    {
+      "name": "virtual_manager",
+      "decompressed_size": 12,
+      "reader_covered": false,
+      "role": null
+    },
+    {
+      "name": "weather_manager",
+      "decompressed_size": 292387,
+      "reader_covered": false,
+      "role": null
+    }
+  ],
+  "transfer_rows": {
+    "declared_rows": 6584,
+    "parsed_rows": 6584,
+    "kind_counts": {
+      "2": 5330,
+      "3": 520,
+      "4": 29,
+      "9": 46,
+      "10": 659
+    },
+    "status_counts": {
+      "19": 77,
+      "20": 3171,
+      "15": 2205,
+      "2": 50,
+      "3": 2,
+      "8": 303,
+      "16": 19,
+      "0": 14,
+      "10": 7,
+      "1": 2
+    },
+    "skipped_by_status": {
+      "15": 2205,
+      "2": 50,
+      "3": 2,
+      "8": 303,
+      "16": 19,
+      "0": 14,
+      "10": 7,
+      "1": 2
+    },
+    "stored_transactions": 3248,
+    "completed": 3171,
+    "pending": 77,
+    "observation_records": 5850,
+    "observation_status_counts": {
+      "pending": 77,
+      "completed": 3171,
+      "cancelled": 2205,
+      "unknown": 364,
+      "rejected": 19,
+      "negotiating": 14
+    }
+  },
+  "fee_recovery": {
+    "permanent_completed": 2881,
+    "fee_rows_known": 351,
+    "fee_state_counts": {
+      "UNRECORDED": 2498,
+      "UNKNOWN": 32,
+      "KNOWN": 351
+    },
+    "fee_coverage_of_permanent": 0.1218,
+    "fee_coverage_of_club_to_club": 0.9188,
+    "known_fee_total_raw": 151719465,
+    "known_fee_max_raw": 12885478,
+    "currency_basis": "SAVE_BASE_CURRENCY",
+    "currency_code": "UNKNOWN(存档未声明，未猜测)"
+  },
+  "fee_corroboration": {
+    "join_date_match": 97,
+    "join_date_checked": 97,
+    "fee_rows_checked": 351,
+    "join_date_match_ratio": 1.0,
+    "fee_over_transfer_value": {
+      "n": 93,
+      "p10": 0.0954,
+      "p50": 0.3138,
+      "p90": 0.66
+    },
+    "error": null
+  },
+  "date_coverage": {
+    "min": "2026-07-13",
+    "max": "2026-08-16",
+    "by_month": {
+      "2026-07": 2428,
+      "2026-08": 743
+    }
+  },
+  "clauses": {
+    "total": 283,
+    "by_type": {
+      "APPEARANCE_FEE": 103,
+      "INTERNATIONAL_APPEARANCE_FEE": 24,
+      "INSTALLMENT": 55,
+      "EXTRA_BONUS": 32,
+      "SELL_ON_PROFIT_PERCENT": 33,
+      "LOAN_MONTHLY_FEE": 36
+    },
+    "installments": 147,
+    "terms_status_counts": {
+      "NOT_STORED": 3104,
+      "READ_COMPLETE": 123,
+      "CONFIRMED_NONE": 21
+    }
+  },
+  "loans": {
+    "completed_loans": 290,
+    "note": "租借费用在条款块 LOAN_MONTHLY_FEE 中，未在游戏界面逐笔复核，标 PARTIALLY_VERIFIED。"
+  },
+  "news": {
+    "available": true,
+    "section_bytes": 21387763,
+    "sample_bytes": 2000000,
+    "ascii_printable_ratio": 0.081647,
+    "keyword_hits": {
+      "transfer": 0,
+      "million": 0,
+      "fee": 1,
+      "brighton": 0,
+      "everton": 0,
+      "£": 659
+    },
+    "readable_fee_text_found": false,
+    "note": "只统计可读文本；未发现可关联到逐笔交易的金额文本，不据此猜测费用。"
+  },
+  "runtime": {
+    "game_running": true,
+    "processes": [
+      {
+        "name": "fm.exe",
+        "pid": 14552
+      }
+    ],
+    "process_error": null,
+    "build": "27.1.1+2511875",
+    "capability": "BLOCKED",
+    "reason": "未取得该 build 交易对象的真实验证内存布局；不提供偏移，运行时交易读取保持关闭，等待独立取证。",
+    "verified_offsets": {},
+    "verified_rows": 0,
+    "evidence": null,
+    "read_only": true,
+    "injection": false,
+    "memory_write": false
+  }
+}
