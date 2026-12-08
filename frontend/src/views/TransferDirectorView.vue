@@ -1423,7 +1423,14 @@ function directionLabel(direction: string): string {
             class="clickable-rows"
             @row-click="openClub"
           >
-            <el-table-column prop="name" label="俱乐部" min-width="160" />
+            <el-table-column prop="name" label="俱乐部" min-width="160">
+              <template #default="{ row }">
+                {{ row.name }}
+                <el-tag v-if="row.big_five" size="small" type="success" effect="plain" class="club-big-five">
+                  五大联赛
+                </el-tag>
+              </template>
+            </el-table-column>
             <el-table-column prop="players" label="当前球员" width="100" />
             <el-table-column label="机会" min-width="220">
               <template #default="{ row }">
@@ -2655,6 +2662,9 @@ function directionLabel(direction: string): string {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.club-big-five {
+  margin-left: 6px;
 }
 .club-panel-filters {
   display: flex;

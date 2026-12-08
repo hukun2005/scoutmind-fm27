@@ -663,6 +663,8 @@ export interface DirectorClub {
   players: number
   opportunities: Record<string, number>
   opportunities_total: number
+  /** 是否属于五大联赛（英超/西甲/意甲/德甲/法甲）。 */
+  big_five?: boolean
 }
 
 export interface ClubPlayerRow {

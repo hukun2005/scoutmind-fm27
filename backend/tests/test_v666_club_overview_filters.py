@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 from app.models import Club, FmSave, Player, PlayerInstance, TransferOpportunity
 
 
-def _club(db: Session, save: FmSave, name: str) -> Club:
-    club = Club(fm_save_id=save.id, uid=f"club-{name}", name=name)
+def _club(db: Session, save: FmSave, name: str, league: str | None = None) -> Club:
+    club = Club(fm_save_id=save.id, uid=f"club-{name}", name=name, league=league)
     db.add(club)
     db.commit()
     return club
@@ -88,3 +88,17 @@ def test_club_overview_include_empty_restores_full_list(client, db, save):
         f"/api/v1/transfer-director/clubs?include_empty=true&limit=20&save_id={save.id}"
     ).json()
     assert body["total"] == 4
+
+def test_club_overview_big_five_first(client, db, save):
+    """五大联赛俱乐部排在最前，即使它的机会数少于非五大联赛俱乐部。"""
+    busy = _club(db, save, "AAA 忙俱乐部")
+    first = _instance(db, save, busy, "First")
+    second = _instance(db, save, busy, "Second")
+    _opportunity(db, save, first, "listed")
+    _opportunity(db, save, second, "contract_expiring")
+    big = _club(db, save, "ZZZ 英超俱乐部", league="英格兰超级联赛")
+    _instance(db, save, big, "Big")
+    body = client.get(f"/api/v1/transfer-director/clubs?limit=20&save_id={save.id}").json()
+    names = [item["name"] for item in body["items"]]
+    assert names[0] == "ZZZ 英超俱乐部"
+    assert body["items"][0]["big_five"] is True

@@ -25,6 +25,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..clubs.league_tiers import is_big_five_league
 from ..models import (
     Club,
     DataRepairAudit,
@@ -535,7 +536,14 @@ def clubs(
             if needle:
                 statement = statement.where(Club.name.ilike(f"%{needle}%"))
             rows.extend(db.scalars(statement))
-        rows.sort(key=lambda club: (-opportunity_map.get(club.id, 0), -player_map.get(club.id, 0), club.name))
+        rows.sort(
+            key=lambda club: (
+                0 if is_big_five_league(club.league) else 1,
+                -opportunity_map.get(club.id, 0),
+                -player_map.get(club.id, 0),
+                club.name,
+            )
+        )
         total = len(rows)
         rows = rows[offset : offset + limit]
     club_ids = [club.id for club in rows]
@@ -563,6 +571,7 @@ def clubs(
                 "players": players.get(club.id, 0),
                 "opportunities": opportunity_counts.get(club.id, {}),
                 "opportunities_total": sum(opportunity_counts.get(club.id, {}).values()),
+                "big_five": is_big_five_league(club.league),
             }
             for club in rows
         ],
