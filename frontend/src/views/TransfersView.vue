@@ -754,6 +754,15 @@ const hasActiveFilters = computed(() => {
   )
 })
 
+/** 真实转会条数（排除已隔离的注册变更）。 */
+const realTransferCount = computed(() =>
+  Object.entries(transfers.sources ?? {})
+    .filter(([key]) => key !== 'fm27_club_join')
+    .reduce((sum, [, count]) => sum + count, 0),
+)
+/** 已隔离的注册变更条数（不进入列表/统计/学习）。 */
+const isolatedTransferCount = computed(() => transfers.sources?.['fm27_club_join'] ?? 0)
+
 /** Facts behind an empty transfer result; unknown counters stay as「—」. */
 const transferEmptyFacts = computed(() => [
   { label: '统计样本', value: transfers.stats ? formatInt(transfers.stats.sample_size) : EMPTY },
@@ -1270,6 +1279,12 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                     tone="neutral"
                     allow-internal
                   />
+                  <span class="sm-text-2xs sm-text-faint">
+                    真实转会 {{ formatInt(realTransferCount) }} 笔
+                    <template v-if="isolatedTransferCount > 0">
+                      · 注册变更（已隔离）{{ formatInt(isolatedTransferCount) }} 笔
+                    </template>
+                  </span>
                 </div>
               </template>
             </DataTable>

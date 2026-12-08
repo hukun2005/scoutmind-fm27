@@ -77,6 +77,8 @@ export interface TransferListResponse {
   items: Transfer[]
   total: number
   coverage: CoverageMap
+  /** 当前存档按来源统计的转会条数（真实转会 / 已隔离的注册变更）。 */
+  sources?: Record<string, number>
 }
 
 /** Filters accepted by `GET /transfers`. */
