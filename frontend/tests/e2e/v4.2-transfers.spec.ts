@@ -120,7 +120,7 @@ test('第一屏：类型分布、待完成与数据限制口径', async ({ page 
   await expect(types).toContainText('当前页类型分布')
   await expect(types).toContainText('永久转会 · 2')
   await expect(types).toContainText('租借 · 1')
-  await expect(types).toContainText('自由转会 · 1')
+  await expect(types).toContainText('自由签约 · 1')
   await expect(types).toContainText('待完成 · 1')
   await expect(types).toContainText('附加条款不计入已支付金额')
 
