@@ -48,6 +48,8 @@ class MarketScope:
     league: str | None = None
     club_id: int | None = None
     save_ids: tuple[int, ...] | None = None
+    # 存档边界：只统计该日期（含）之后实际发生的交易。
+    min_date: date | None = None
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -57,6 +59,7 @@ class MarketScope:
             "league": self.league,
             "club_id": self.club_id,
             "scope": "current_save" if self.save_ids else "all_saves",
+            "min_date": self.min_date.isoformat() if self.min_date else None,
         }
 
 
@@ -145,6 +148,8 @@ def collect_market(session: Session, scope: MarketScope) -> dict[str, Any]:
         stmt = stmt.where(Transfer.season == scope.season)
     if scope.club_id is not None:
         stmt = stmt.where(or_(Transfer.from_club_id == scope.club_id, Transfer.to_club_id == scope.club_id))
+    if scope.min_date is not None:
+        stmt = stmt.where(Transfer.transfer_date >= scope.min_date)
     rows = session.execute(stmt).all()
 
     total = 0
@@ -242,12 +247,20 @@ def market_baseline(session: Session, save_id: int, criteria: dict[str, Any] | N
     league = str(data["league"]) if data.get("league") else None
     current_season = str(data["season"]) if data.get("season") else _latest_season(session, save_id)
     strict_season = bool(data.get("strict_season"))
+    raw_min_date = data.get("min_date")
+    if isinstance(raw_min_date, str) and raw_min_date:
+        min_date = date.fromisoformat(raw_min_date[:10])
+    elif isinstance(raw_min_date, date):
+        min_date = raw_min_date
+    else:
+        min_date = None
 
     base = MarketScope(
         position_group=position_group,
         age_band=age_band,
         league=league,
         club_id=int(data["club_id"]) if data.get("club_id") else None,
+        min_date=min_date,
     )
     scopes = [
         ("current_season", replace(base, season=current_season, save_ids=(save_id,))),
