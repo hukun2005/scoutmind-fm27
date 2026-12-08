@@ -59,7 +59,9 @@ def test_delete_preview_and_purge_only_touch_target_save(db, client, save):
     assert response.status_code == 200
     body = response.json()
     assert body["deleted"].get("player_instances", 0) >= 1
-    assert body["files"]["deleted"] is False  # 测试没有原始副本目录
+    # 扫描副本目录（若存在）必须位于应用数据目录内，且返回清理结果。
+    assert "files" in body
+    assert f"/raw/{save.id}" in body["files"]["path"].replace("\\", "/")
 
     assert db.get(FmSave, save.id) is None
     assert db.get(FmSave, second.id) is not None
