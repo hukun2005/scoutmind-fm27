@@ -589,12 +589,20 @@ def _learning_session(session: Session, save_id: int) -> TransferLearningSession
 
 
 def save_start_date(session: Session, save_id: int) -> date | None:
-    """存档起始边界：存档内最早一个可信快照的游戏日期。"""
-    return session.scalar(
+    """存档起始边界：优先使用已持久化的字段，否则取存档内最早可信快照日期并写回。"""
+    save = session.get(FmSave, save_id)
+    if save is not None and save.start_game_date is not None:
+        return save.start_game_date
+    value = session.scalar(
         select(func.min(PlayerSnapshot.game_date))
         .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
         .where(PlayerInstance.fm_save_id == save_id, PlayerSnapshot.game_date.is_not(None))
     )
+    if value is not None and save is not None:
+        save.start_game_date = value
+        save.start_season = transfer_windows.season_for_date(value)
+        session.flush()
+    return value
 
 
 def _latest_transfer_season(session: Session, save_id: int) -> str | None:
@@ -643,12 +651,27 @@ def market_learning_status(session: Session, save_id: int) -> dict[str, Any]:
     evidence = market_coverage.breakdown(session, save_id)
     initialization = initialization_state(session, save_id)
     data_source = _learning_data_source(session, save_id, clock)
+    isolated_registration_changes = int(
+        session.scalar(
+            select(func.count())
+            .select_from(Transfer)
+            .where(Transfer.fm_save_id == save_id, Transfer.source == "fm27_club_join")
+        )
+        or 0
+    )
     return {
         "save_id": save_id,
         "game_date": clock.to_meta(),
         "windows": coverage["windows"],
         "coverage": coverage,
         "data_source": data_source,
+        # 历史样本隔离审计：注册变更不进入学习与统计，但保留原始证据与原因。
+        "isolated_samples": {
+            "reason": "registration_changes_before_save_boundary",
+            "source": "fm27_club_join",
+            "count": isolated_registration_changes,
+            "policy": "不参与 AI 学习、不计入当前存档转会统计，原始记录保留",
+        },
         "transfers": {
             **evidence.payload(),
             "clauses": clause_counts["total"],
