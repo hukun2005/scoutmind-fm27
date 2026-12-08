@@ -185,7 +185,8 @@ const reviewLoading = ref(false)
 const reviewError = ref<ApiError | null>(null)
 
 const candidates = ref<CandidateRow[]>([])
-/** Observability counters for the summary; `null` means the interface has not answered yet. */
+/** Observability counters for the summary; 
+ull` means the interface has not answered yet. */
 const candidateCount = ref<number | null>(null)
 const candidateBusy = ref(false)
 const candidateError = ref<ApiError | null>(null)
@@ -746,6 +747,13 @@ function resetFilters(): void {
 }
 
 /** Whether the current filters narrow the completed-transfers default view. */
+const playerSearch = ref('')
+
+/** 按球员姓名搜索（回车或清空时触发）。 */
+function applyPlayerSearch(): void {
+  transfers.setFilter('search', playerSearch.value.trim() || undefined)
+}
+
 const hasActiveFilters = computed(() => {
   const filters = transfers.filters
   return (
@@ -1026,6 +1034,17 @@ if (activeTab.value === 'deals') void loadDealsOverview()
             </header>
             <div class="filter-grid">
               <label class="filter-field">
+                <span class="sm-label">球员搜索</span>
+                <el-input
+                  v-model="playerSearch"
+                  size="small"
+                  placeholder="球员姓名"
+                  clearable
+                  @keyup.enter="applyPlayerSearch"
+                  @clear="applyPlayerSearch"
+                />
+              </label>
+              <label class="filter-field">
                 <span class="sm-label">状态</span>
                 <el-select
                   :model-value="transfers.filters.status ?? 'completed'"
@@ -1220,6 +1239,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                     <span>基础费用 {{ formatMoney(row.base_fee) }}</span>
                     <span>附加条款上限 {{ formatMoney(row.addons_potential) }}（不计入已支付）</span>
                     <span>来源 {{ sourceLabel(row.source) }} · 记录置信度 {{ formatDecimal(row.confidence, 2) }} · 币种 {{ row.currency }}</span>
+                    <span>记录 ID {{ row.id }} · 赛季 {{ displayText(row.season) }} · 合同剩余 {{ formatMonths(row.contract_remaining_months) }} · 成交时 CA {{ displayText(row.player_ca_at_transfer) }}</span>
                   </div>
                 </div>
               </template>
@@ -1700,6 +1720,17 @@ if (activeTab.value === 'deals') void loadDealsOverview()
             dense
           >
             <div class="filter-grid">
+              <label class="filter-field">
+                <span class="sm-label">球员搜索</span>
+                <el-input
+                  v-model="playerSearch"
+                  size="small"
+                  placeholder="球员姓名"
+                  clearable
+                  @keyup.enter="applyPlayerSearch"
+                  @clear="applyPlayerSearch"
+                />
+              </label>
               <label class="filter-field">
                 <span class="sm-label">球员实例 ID</span>
                 <el-input-number

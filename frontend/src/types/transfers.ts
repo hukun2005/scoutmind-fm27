@@ -96,6 +96,8 @@ export interface TransferFilters {
   sort?: string
   /** 是否包含快照对比得到的注册变更（非真实转会）。 */
   include_registration_changes?: boolean
+  /** 按球员姓名搜索。 */
+  search?: string
 }
 
 /** Query of `GET /transfers`. */
