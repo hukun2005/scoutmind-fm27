@@ -58,6 +58,7 @@ import {
   formatMoney,
   formatMoneyFor,
   formatPercent,
+  rowPlayerName,
 } from '../utils/format'
 import PlayerName from '../components/PlayerName.vue'
 import {
@@ -457,7 +458,7 @@ const importsColumns: TableColumn<ImportJob>[] = [
 ]
 
 const transferColumns: TableColumn<Transfer>[] = [
-  { prop: 'player_name', label: '球员', minWidth: 140, showOverflowTooltip: true },
+  { prop: 'player_name', label: '球员', minWidth: 140, showOverflowTooltip: true, formatter: (row) => rowPlayerName(row) },
   { prop: 'from_club', label: '原俱乐部', width: 130, showOverflowTooltip: true, formatter: (row) => displayText(row.from_club) },
   { prop: 'to_club', label: '新俱乐部', width: 130, showOverflowTooltip: true, formatter: (row) => displayText(row.to_club) },
   { prop: 'transfer_type', label: '类型', width: 96, formatter: (row) => transferTypeLabel(row.transfer_type) },

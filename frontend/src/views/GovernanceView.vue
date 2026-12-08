@@ -349,7 +349,7 @@ import type {
   ReviewQueueItem,
 } from '../types/governance'
 import type { DataTrustSummary, FieldQualityReport, FieldQualityStatus } from '../types/trust'
-import { formatDateTime, formatInt, formatMoney } from '../utils/format'
+import { formatDateTime, formatInt, formatMoney, rowPlayerName } from '../utils/format'
 import { coverageLabel } from '../utils/trust'
 import { useSessionStore } from '../stores/session'
 
@@ -412,7 +412,7 @@ function cellValue(row: ReviewQueueItem, prop: string): string {
 }
 
 const queueColumns: TableColumn<ReviewQueueItem>[] = [
-  { prop: 'player_name', label: '球员', minWidth: 150 },
+  { prop: 'player_name', label: '球员', minWidth: 150, formatter: (row) => rowPlayerName(row) },
   { prop: 'player_uid', label: 'UID', width: 100 },
   { prop: 'game_date', label: 'game_date', width: 110 },
   { prop: 'snapshot_count', label: '快照', width: 70, align: 'right' },

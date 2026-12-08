@@ -131,6 +131,10 @@ def create_app() -> FastAPI:
         docs_url="/docs",
     )
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
+    # V6.6.3：给所有 JSON 响应里的 player_name 补上 name_zh（只增不改）。
+    from .localization.response import PlayerNameLocalizationMiddleware
+
+    app.add_middleware(PlayerNameLocalizationMiddleware)
 
     app.add_middleware(
         CORSMiddleware,
