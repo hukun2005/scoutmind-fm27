@@ -7,6 +7,7 @@ from .player_name_zh import (
     normalize_name,
     resolve_player_name_info,
     resolve_player_name_zh,
+    set_user_dictionary,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "normalize_name",
     "resolve_player_name_info",
     "resolve_player_name_zh",
+    "set_user_dictionary",
 ]

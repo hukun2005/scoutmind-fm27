@@ -1043,10 +1043,14 @@ def _hit(item: Candidate, key: str, signal: float, evidence: list[str]) -> dict[
 
 
 def _player_payload(item: Candidate) -> dict[str, object]:
+    from ..localization import describe_player_name
+
     return {
         "instance_id": item.instance_id,
         "player_id": item.player_id,
         "name": item.name,
+        # 中文名与阵容/详情页口径一致：优先玩家安装目录的 lang_db 索引，缺失时回退英文。
+        **describe_player_name(item.name),
         "age": item.age,
         "position": item.position,
         "slot": item.slot,
