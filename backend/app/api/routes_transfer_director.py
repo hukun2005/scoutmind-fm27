@@ -276,10 +276,22 @@ def director_clubs(
     search: str | None = Query(default=None, max_length=64),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    only_with_players: bool = Query(default=False, description="只看有球员的俱乐部"),
+    only_with_opportunities: bool = Query(default=False, description="只看有机会的俱乐部"),
+    include_empty: bool = Query(default=False, description="包含没有球员也没有机会的俱乐部"),
     db: Session = Depends(get_db),
     save: FmSave = Depends(get_active_save),
 ) -> dict[str, Any]:
-    return club_linkage.clubs(db, save.id, search=search, limit=limit, offset=offset)
+    return club_linkage.clubs(
+        db,
+        save.id,
+        search=search,
+        limit=limit,
+        offset=offset,
+        only_with_players=only_with_players,
+        only_with_opportunities=only_with_opportunities,
+        include_empty=include_empty,
+    )
 
 
 @router.get("/transfer-director/clubs/unlinked/players", summary="无俱乐部归属球员（区分原因）")

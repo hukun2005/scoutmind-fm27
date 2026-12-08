@@ -124,6 +124,9 @@ const clubs = ref<DirectorClub[]>([])
 const clubsTotal = ref(0)
 const clubsLoading = ref(false)
 const clubSearch = ref('')
+const clubOnlyPlayers = ref(false)
+const clubOnlyOpportunities = ref(false)
+const clubIncludeEmpty = ref(false)
 const clubPage = ref(1)
 const clubPageSize = 10
 const clubDetailVisible = ref(false)
@@ -575,6 +578,9 @@ async function loadClubs() {
       search: clubSearch.value.trim() || undefined,
       limit: clubPageSize,
       offset: (clubPage.value - 1) * clubPageSize,
+      only_with_players: clubOnlyPlayers.value || undefined,
+      only_with_opportunities: clubOnlyOpportunities.value || undefined,
+      include_empty: clubIncludeEmpty.value || undefined,
     })
     clubs.value = response.items ?? []
     clubsTotal.value = response.total ?? 0
@@ -588,6 +594,12 @@ async function loadClubs() {
 function changeClubPage(page: number) {
   clubPage.value = page
   loadClubs()
+}
+
+/** 过滤条件变化后回到第一页再查询，避免停留在超出范围的空页。 */
+function reloadClubs() {
+  clubPage.value = 1
+  void loadClubs()
 }
 
 async function openClub(club: DirectorClub) {
@@ -1376,15 +1388,32 @@ function directionLabel(direction: string): string {
           <template #header>
             <div class="club-panel-head">
               <span>俱乐部概览</span>
-              <el-input
-                v-model="clubSearch"
-                placeholder="搜索俱乐部"
-                clearable
-                size="small"
-                class="club-search"
-                @keyup.enter="loadClubs"
-                @clear="loadClubs"
-              />
+              <div class="club-panel-filters">
+                <el-switch
+                  v-model="clubOnlyPlayers"
+                  size="small"
+                  active-text="只看有球员"
+                  @change="reloadClubs"
+                />
+                <el-switch
+                  v-model="clubOnlyOpportunities"
+                  size="small"
+                  active-text="只看有機會"
+                  @change="reloadClubs"
+                />
+                <el-checkbox v-model="clubIncludeEmpty" size="small" @change="reloadClubs">
+                  显示空俱乐部
+                </el-checkbox>
+                <el-input
+                  v-model="clubSearch"
+                  placeholder="搜索俱乐部"
+                  clearable
+                  size="small"
+                  class="club-search"
+                  @keyup.enter="reloadClubs"
+                  @clear="reloadClubs"
+                />
+              </div>
             </div>
           </template>
           <el-table
@@ -2625,6 +2654,12 @@ function directionLabel(direction: string): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+}
+.club-panel-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
 }
 .club-search {
