@@ -72,6 +72,10 @@ class FmSave(TimestampMixin, Base):
     user_club_id: Mapped[int | None] = mapped_column(Integer)
     # 本队是怎么定下来的：manual（你自己选的）/ payload（报文声明）/ None（未指定）。
     user_club_source: Mapped[str | None] = mapped_column(String(16))
+    # V6.6.11：存档起始边界（最早可信游戏日期与赛季）。学习样本只统计此后发生的交易，
+    # 不用系统时间，也不用第一次打开 ScoutMind 的时间。
+    start_game_date: Mapped[date | None] = mapped_column(Date)
+    start_season: Mapped[str | None] = mapped_column(String(16))
 
 
 class DataSource(TimestampMixin, Base):
