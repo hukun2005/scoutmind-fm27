@@ -705,7 +705,14 @@ export function repairClubLinks(dryRun = false): Promise<ClubLinkRepairSummary> 
 }
 
 export function listDirectorClubs(
-  params: { search?: string; limit?: number; offset?: number } = {},
+  params: {
+    search?: string
+    limit?: number
+    offset?: number
+    only_with_players?: boolean
+    only_with_opportunities?: boolean
+    include_empty?: boolean
+  } = {},
 ): Promise<{ items: DirectorClub[]; total: number; limit: number; offset: number; unlinked_players: number }> {
   return apiGet('/transfer-director/clubs', params)
 }
