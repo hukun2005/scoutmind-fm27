@@ -97,6 +97,21 @@ export function playerDisplayName(
 }
 
 /**
+ * 任意行数据里的球员姓名文本：优先官方中文名，其次 `player_name` / `name`。
+ * 用于转会、机会、治理等以 `player_name` 承载姓名的接口。
+ */
+export function rowPlayerName(
+  row:
+    | { name_zh?: string | null; player_name?: string | null; name?: string | null }
+    | null
+    | undefined,
+): string {
+  const zh = (row?.name_zh ?? '').trim()
+  const en = (row?.player_name ?? row?.name ?? '').trim()
+  return displayText(zh || en)
+}
+
+/**
  * Compact Chinese number with 万 / 亿 units.
  * @param value Number in base units.
  * @returns For example `4200 万`, `12.4 亿`, `850`.

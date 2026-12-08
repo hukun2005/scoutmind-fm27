@@ -67,6 +67,7 @@ export interface TransferClause {
 export interface TransferRow {
   transfer_id: number
   player_name: string
+  name_zh?: string | null
   from_club_name: string | null
   to_club_name: string | null
   transfer_type: string
@@ -176,6 +177,7 @@ export interface Opportunity {
   opportunity_id: number
   instance_id: number
   player_name: string | null
+  name_zh?: string | null
   club_id: number | null
   club_name: string | null
   position: string | null
@@ -226,6 +228,7 @@ export interface StrategyCase {
   case_id: string
   player_instance_id: number | null
   player_name: string | null
+  name_zh?: string | null
   player_position: string | null
   player_age: number | null
   player_value: number | null
@@ -330,6 +333,7 @@ export interface TransferAlert {
   alert_id: number
   instance_id: number | null
   player_name: string | null
+  name_zh?: string | null
   type: string
   severity: string
   title: string
@@ -664,6 +668,7 @@ export interface DirectorClub {
 export interface ClubPlayerRow {
   instance_id: number
   player_name: string
+  name_zh?: string | null
   club_id: number | null
   club_name: string | null
   position: string | null

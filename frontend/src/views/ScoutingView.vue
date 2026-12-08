@@ -21,7 +21,6 @@ import type { TableColumn } from '../types/table'
 import { useSessionStore } from '../stores/session'
 import {
   EMPTY,
-  displayText,
   formatDecimal,
   formatInt,
   playerDisplayName,
@@ -460,7 +459,7 @@ void loadClubs()
           </template>
           <template v-else-if="column.prop === 'name'">
             <button type="button" class="player-link" @click="openPlayer(row)">
-              {{ displayText(row.player.name) }}
+              {{ playerDisplayName(row.player) }}
             </button>
           </template>
           <template v-else-if="column.prop === 'age'">

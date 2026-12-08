@@ -5,6 +5,8 @@ export interface RecruitmentPlayer {
   instance_id: number
   player_id?: number
   name: string
+  /** 官方中文名；来自游戏语言库索引。 */
+  name_zh?: string | null
   age: number | null
   position: string | null
   slot: string | null

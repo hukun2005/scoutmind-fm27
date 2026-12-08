@@ -56,6 +56,7 @@ import {
   formatMonths,
   formatPercent,
   playerDisplayName,
+  rowPlayerName,
 } from '../utils/format'
 import { describeCurrencyTrace, formatDisplayMoneyWithTrace } from '../utils/currency'
 import {
@@ -436,7 +437,7 @@ function filterByClub(signal: ClubSignal): void {
 
 const transferColumns: TableColumn<Transfer>[] = [
   { prop: 'transfer_date', label: '日期', width: 104, sortable: true, formatter: (row) => formatDate(row.transfer_date) },
-  { prop: 'player_name', label: '球员', minWidth: 150, showOverflowTooltip: true, formatter: (row) => displayText(row.player_name) },
+  { prop: 'player_name', label: '球员', minWidth: 150, showOverflowTooltip: true, formatter: (row) => rowPlayerName(row) },
   {
     prop: 'clubs',
     label: '从 → 到',
@@ -591,7 +592,7 @@ const typeGroups = computed(() => {
 const pendingOnPage = computed(() => transfers.items.filter((row) => row.status === 'pending').length)
 
 const similarColumns: TableColumn<SimilarTransferItem>[] = [
-  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => displayText(row.transfer.player_name) },
+  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => rowPlayerName(row.transfer) },
   { prop: 'similarity', label: '相似度', width: 92, align: 'right' },
   { prop: 'date', label: '日期', width: 104, formatter: (row) => formatDate(row.transfer.transfer_date) },
   {
@@ -607,7 +608,7 @@ const similarColumns: TableColumn<SimilarTransferItem>[] = [
 
 const clubTransferColumns: TableColumn<Transfer>[] = [
   { prop: 'transfer_date', label: '日期', width: 104, formatter: (row) => formatDate(row.transfer_date) },
-  { prop: 'player_name', label: '球员', minWidth: 150, formatter: (row) => displayText(row.player_name) },
+  { prop: 'player_name', label: '球员', minWidth: 150, formatter: (row) => rowPlayerName(row) },
   {
     prop: 'clubs',
     label: '从 → 到',
@@ -1326,7 +1327,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                 <span class="timeline__dot" aria-hidden="true" />
                 <div class="timeline__body">
                   <div class="timeline__row">
-                    <span class="timeline__player">{{ displayText(row.player_name) }}</span>
+                    <span class="timeline__player">{{ rowPlayerName(row) }}</span>
                     <span class="timeline__meta">
                       <AppTag :tag="row.status" :label="transferStatusLabel(row.status)" />
                       <span class="timeline__fee sm-num">{{ formatMoney(row.effective_fee) }}</span>
@@ -1786,7 +1787,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
               <div v-if="candidates.length > 0" class="candidate-list">
                 <div v-for="row in candidates" :key="row.id" class="candidate">
                   <div class="candidate__main">
-                    <span class="candidate__name">{{ displayText(row.player.name) }}</span>
+                    <span class="candidate__name">{{ playerDisplayName(row.player) }}</span>
                     <span class="sm-text-xs sm-text-2">
                       {{ displayText(row.from_club) }} → {{ displayText(row.to_club) }}
                       · {{ formatDate(row.detected_at) }}
@@ -1849,7 +1850,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
         <div class="drawer-head">
           <div>
             <p class="sm-section-label">交易明细</p>
-            <h2>{{ displayText(drawerRow?.player_name) }}</h2>
+            <h2>{{ rowPlayerName(drawerRow) }}</h2>
             <p class="sm-text-xs sm-text-faint">
               {{ displayText(drawerRow?.from_club) }} → {{ displayText(drawerRow?.to_club) }} ·
               {{ transferTypeLabel(drawerRow?.transfer_type ?? null) }} · {{ formatDate(drawerRow?.transfer_date) }}

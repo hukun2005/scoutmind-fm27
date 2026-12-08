@@ -82,6 +82,7 @@ import PageHeader from '../components/PageHeader.vue'
 import AppTag from '../components/AppTag.vue'
 import EmptyState from '../components/EmptyState.vue'
 import TrustBadge from '../components/TrustBadge.vue'
+import PlayerName from '../components/PlayerName.vue'
 import { contractTag, riskTag } from '../utils/tags'
 import type { PlayerSummary } from '../types/players'
 import type { TransferListResponse } from '../types/transfers'
@@ -312,7 +313,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 const selectedPlayerName = computed(() => {
   const found = candidates.value.find((item) => item.instance_id === selectedId.value)
-  return found?.name ?? analysis.value?.player.name ?? '未选择球员'
+  return found?.name_zh ?? found?.name ?? analysis.value?.player.name ?? '未选择球员'
 })
 
 const contract = computed<ContractInfo | null>(() => analysis.value?.contract ?? null)
@@ -1124,7 +1125,7 @@ function directionLabel(direction: string): string {
         <ul v-if="commandOpportunities.length > 0" class="command-list">
           <li v-for="item in commandOpportunities" :key="item.opportunity_id">
             <div class="command-item__main">
-              <strong>{{ item.player_name ?? EMPTY_VALUE }}</strong>
+              <strong><PlayerName :name="item.player_name" :name-zh="item.name_zh" density="inline" size="sm" /></strong>
               <span>
                 {{ item.club_name ?? '俱乐部未知' }} · {{ item.position ?? '位置未知' }} ·
                 {{ item.age === null ? EMPTY_VALUE : `${item.age} 岁` }}
@@ -1436,7 +1437,9 @@ function directionLabel(direction: string): string {
             </el-select>
           </div>
           <el-table :data="clubPlayers" size="small" v-loading="clubPlayersLoading">
-            <el-table-column prop="player_name" label="球员" min-width="160" />
+            <el-table-column label="球员" min-width="160">
+              <template #default="{ row }"><PlayerName :name="row.player_name" :name-zh="row.name_zh" density="inline" size="sm" /></template>
+            </el-table-column>
             <el-table-column prop="position" label="位置" width="80" />
             <el-table-column prop="age" label="年龄" width="70" />
             <el-table-column label="合同到期" width="110">
@@ -1476,7 +1479,7 @@ function directionLabel(direction: string): string {
         >
           <el-table-column label="球员" min-width="180">
             <template #default="{ row }">
-              <strong>{{ row.player_name ?? '未知' }}</strong>
+              <strong><PlayerName :name="row.player_name" :name-zh="row.name_zh" density="inline" size="sm" /></strong>
               <AppTag
                 v-for="type in row.types"
                 :key="type"
@@ -1530,7 +1533,7 @@ function directionLabel(direction: string): string {
         <el-drawer v-model="detailVisible" title="机会详情" size="480px">
           <template v-if="oppDetail">
             <h3 class="drawer-title">
-              {{ oppDetail.opportunity.player_name ?? '未知球员' }}
+              <PlayerName :name="oppDetail.opportunity.player_name" :name-zh="oppDetail.opportunity.name_zh" density="inline" />
               <AppTag
                 :tag="oppDetail.opportunity.opportunity_type"
                 :label="OPPORTUNITY_LABELS[oppDetail.opportunity.opportunity_type] ?? oppDetail.opportunity.opportunity_type"
@@ -1773,7 +1776,7 @@ function directionLabel(direction: string): string {
           <h3 class="section-title">最近成交案例（{{ strategyCases.length }}）</h3>
           <el-table v-if="strategyCases.length" :data="strategyCases" size="small" class="table">
             <el-table-column label="球员" min-width="150">
-              <template #default="{ row }">{{ row.player_name ?? row.case_id }}</template>
+              <template #default="{ row }"><PlayerName :name="row.player_name" :name-zh="row.name_zh" density="inline" size="sm" /></template>
             </el-table-column>
             <el-table-column label="类型" width="100">
               <template #default="{ row }">{{ TYPE_LABELS[row.transfer_type] ?? row.transfer_type }}</template>
@@ -1818,7 +1821,7 @@ function directionLabel(direction: string): string {
           <el-alert v-if="similarMessage" :title="similarMessage" type="info" :closable="false" show-icon />
           <el-table v-if="similarCases.length" :data="similarCases" size="small" class="table">
             <el-table-column label="球员" min-width="140">
-              <template #default="{ row }">{{ row.player_name ?? row.case_id }}</template>
+              <template #default="{ row }"><PlayerName :name="row.player_name" :name-zh="row.name_zh" density="inline" size="sm" /></template>
             </el-table-column>
             <el-table-column label="匹配度" width="100" align="right">
               <template #default="{ row }">{{ row.match_pct != null ? `${row.match_pct}%` : '—' }}</template>
@@ -1885,7 +1888,9 @@ function directionLabel(direction: string): string {
         </div>
 
         <el-table v-if="transfers?.items.length" :data="transfers.items" class="table" size="small">
-          <el-table-column prop="player_name" label="球员" min-width="150" />
+          <el-table-column label="球员" min-width="150">
+            <template #default="{ row }"><PlayerName :name="row.player_name" :name-zh="row.name_zh" density="inline" size="sm" /></template>
+          </el-table-column>
           <el-table-column label="从 → 到" min-width="220">
             <template #default="{ row }">
               {{ row.from_club_name ?? '—' }} → {{ row.to_club_name ?? '—' }}
