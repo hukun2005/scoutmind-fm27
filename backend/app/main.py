@@ -61,6 +61,7 @@ from .api import (
     routes_transfers,
     routes_visualization,
     routes_localization,
+    routes_agent_config,
 )
 from .api.deps import require_token
 from .config import settings
@@ -213,6 +214,7 @@ def create_app() -> FastAPI:
         routes_system.router,
         routes_visualization.router,
         routes_localization.router,
+        routes_agent_config.router,
     ):
         app.include_router(router, prefix=API_PREFIX, dependencies=[Depends(require_token)])
 
@@ -266,6 +268,10 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     def _startup() -> None:
         settings.ensure_directories()
+        # V6.6.5：加载客户在本机保存的 AI 模型配置（没有配置文件时沿用环境变量）。
+        from .agent_runtime import ai_settings
+
+        ai_settings.apply_saved()
         if not schema_ready():
             raise RuntimeError("数据库尚未迁移：请先在 backend 目录执行 alembic upgrade head")
         if not alembic_managed():

@@ -8,6 +8,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { getAgentConfig, saveAgentConfig, testAgentConfig, type AgentConfigStatus } from '../api/agentConfig'
 import { getHealth } from '../api/bootstrap'
 import { getDataHubStatus } from '../api/datahub'
 import {
@@ -43,6 +44,68 @@ import {
 } from '../utils/currency'
 
 const session = useSessionStore()
+const aiConfig = ref<AgentConfigStatus | null>(null)
+const aiForm = ref({ enabled: false, base_url: 'https://api.deepseek.com', model: 'deepseek-chat', api_key: '' })
+const aiSaving = ref(false)
+const aiTesting = ref(false)
+
+async function loadAgentConfig(): Promise<void> {
+  try {
+    const status = await getAgentConfig()
+    aiConfig.value = status
+    aiForm.value = { enabled: status.enabled, base_url: status.base_url, model: status.model, api_key: '' }
+  } catch {
+    aiConfig.value = null
+  }
+}
+
+async function saveAgentConfigForm(): Promise<void> {
+  aiSaving.value = true
+  try {
+    aiConfig.value = await saveAgentConfig({
+      enabled: aiForm.value.enabled,
+      base_url: aiForm.value.base_url,
+      model: aiForm.value.model,
+      api_key: aiForm.value.api_key || undefined,
+    })
+    aiForm.value.api_key = ''
+    ElMessage.success('已保存 AI 模型配置')
+  } catch (caught) {
+    ElMessage.error(asApiError(caught).message)
+  } finally {
+    aiSaving.value = false
+  }
+}
+
+async function testAgentConfigConnection(): Promise<void> {
+  aiTesting.value = true
+  try {
+    const result = await testAgentConfig({
+      enabled: aiForm.value.enabled,
+      base_url: aiForm.value.base_url,
+      model: aiForm.value.model,
+      api_key: aiForm.value.api_key || undefined,
+    })
+    if (result.ok) ElMessage.success(result.message)
+    else ElMessage.warning(result.message)
+  } catch (caught) {
+    ElMessage.error(asApiError(caught).message)
+  } finally {
+    aiTesting.value = false
+  }
+}
+
+async function clearAgentKey(): Promise<void> {
+  aiSaving.value = true
+  try {
+    aiConfig.value = await saveAgentConfig({ enabled: false, clear_api_key: true })
+    ElMessage.success('已清除 API Key')
+  } catch (caught) {
+    ElMessage.error(asApiError(caught).message)
+  } finally {
+    aiSaving.value = false
+  }
+}
 const onboarding = useOnboardingStore()
 
 const health = ref<HealthResponse | null>(null)
@@ -428,6 +491,7 @@ onMounted(() => {
   void loadSaveCurrency()
   void loadFm27Preference()
   void loadNamePatch()
+  void loadAgentConfig()
   if (autoRefreshRates.value) {
     refreshRates()
       .then(() => {
@@ -708,6 +772,50 @@ onMounted(() => {
         </p>
       </SectionCard>
 
+      <SectionCard title="AI 模型（可选）" subtitle="客户自带 API Key；只保存在本机，不会上传">
+        <div class="ai-config">
+          <p class="sm-text-xs sm-text-muted">
+            配置后可使用 AI 球探助手的自由提问；未配置时仍可用推荐问题与本地规则作答。
+          </p>
+          <el-form label-position="top" size="small" class="ai-config__form">
+            <el-form-item label="Base URL">
+              <el-input v-model="aiForm.base_url" placeholder="https://api.deepseek.com" />
+            </el-form-item>
+            <el-form-item label="模型名">
+              <el-input v-model="aiForm.model" placeholder="deepseek-chat" />
+            </el-form-item>
+            <el-form-item>
+              <template #label>
+                <span>API Key</span>
+                <span v-if="aiConfig?.api_key_set" class="sm-text-2xs sm-text-faint">
+                  （已保存 {{ aiConfig.api_key_hint }}；留空则不修改）
+                </span>
+              </template>
+              <el-input
+                v-model="aiForm.api_key"
+                type="password"
+                show-password
+                placeholder="sk-..."
+                autocomplete="off"
+              />
+            </el-form-item>
+            <el-form-item label="启用 AI">
+              <el-switch v-model="aiForm.enabled" />
+            </el-form-item>
+          </el-form>
+          <div class="ai-config__actions">
+            <el-button type="primary" size="small" :loading="aiSaving" @click="saveAgentConfigForm">保存</el-button>
+            <el-button size="small" :loading="aiTesting" @click="testAgentConfigConnection">测试连接</el-button>
+            <el-button v-if="aiConfig?.api_key_set" size="small" text type="danger" @click="clearAgentKey">
+              清除 Key
+            </el-button>
+            <el-tag :type="aiConfig?.configured ? 'success' : 'info'" size="small">
+              {{ aiConfig?.configured ? 'AI 已配置' : '本地规则模式' }}
+            </el-tag>
+          </div>
+        </div>
+      </SectionCard>
+
       <SectionCard title="更新信息" subtitle="通过安装包更新">
         <dl class="kv">
           <div><dt>当前版本</dt><dd>v{{ versionText }}</dd></div>
@@ -951,5 +1059,23 @@ onMounted(() => {
   color: var(--sm-text-secondary);
   font-size: var(--sm-fs-2xs);
   white-space: nowrap;
+}
+.ai-config {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 720px;
+}
+
+.ai-config__form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 16px;
+}
+
+.ai-config__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 </style>

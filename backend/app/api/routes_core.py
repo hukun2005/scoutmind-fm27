@@ -150,7 +150,7 @@ def bootstrap(db: Session = Depends(get_db), user=Depends(get_current_user)) -> 
             "save_parser": any(source.source == "fm_save_parser" for source in sources),
             "fmscout_adapter": True,
             "fmscout_data": any(source.source == "fmsuperscout" for source in sources),
-            "agent_llm": bool(settings.agent_llm_enabled),
+            "agent_llm": bool(settings.agent_llm_enabled and (settings.agent_llm_api_key or "").strip()),
             "watchlist": True,
             "transfer_intelligence": True,
             "squad_intelligence": True,
