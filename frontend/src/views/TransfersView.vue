@@ -445,7 +445,7 @@ const transferColumns: TableColumn<Transfer>[] = [
     sortable: true,
     formatter: (row) => `${displayText(row.from_club)} → ${displayText(row.to_club)}`,
   },
-  { prop: 'transfer_type', label: '类型', width: 96, sortable: true, formatter: (row) => transferTypeLabel(row.transfer_type) },
+  { prop: 'transfer_type', label: '类型', width: 96, sortable: true, formatter: (row) => transferTypeLabel(row.transfer_type, row.source) },
   { prop: 'status', label: '状态', width: 84, formatter: (row) => transferStatusLabel(row.status) },
   { prop: 'base_fee', label: '基础费用', width: 114, align: 'right', sortable: true, title: '币种随记录，悬停单元格查看确切金额与币种' },
   { prop: 'addons_potential', label: '附加条款', width: 114, align: 'right', sortable: true, title: '不计入已支付金额；币种随记录' },
@@ -464,7 +464,7 @@ function sortValue(row: Transfer, prop: string): string | number | null {
     case 'transfer_date':
       return row.transfer_date
     case 'transfer_type':
-      return row.transfer_type ? transferTypeLabel(row.transfer_type) : null
+      return row.transfer_type ? transferTypeLabel(row.transfer_type, row.source) : null
     case 'clubs':
       return row.from_club
     case 'base_fee':
@@ -615,7 +615,7 @@ const clubTransferColumns: TableColumn<Transfer>[] = [
     minWidth: 210,
     formatter: (row) => `${displayText(row.from_club)} → ${displayText(row.to_club)}`,
   },
-  { prop: 'transfer_type', label: '类型', width: 96, formatter: (row) => transferTypeLabel(row.transfer_type) },
+  { prop: 'transfer_type', label: '类型', width: 96, formatter: (row) => transferTypeLabel(row.transfer_type, row.source) },
   { prop: 'effective_fee', label: '费用', width: 122, align: 'right' },
   { prop: 'status', label: '状态', width: 84, formatter: (row) => transferStatusLabel(row.status) },
 ]
@@ -1341,7 +1341,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                   </div>
                   <p class="timeline__clubs">
                     {{ displayText(row.from_club) }} → {{ displayText(row.to_club) }} ·
-                    {{ transferTypeLabel(row.transfer_type) }}
+                    {{ transferTypeLabel(row.transfer_type, row.source) }}
                   </p>
                   <span v-if="row.effective_fee !== null" class="timeline__bar" aria-hidden="true">
                     <i
@@ -1859,7 +1859,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
             <h2>{{ rowPlayerName(drawerRow) }}</h2>
             <p class="sm-text-xs sm-text-faint">
               {{ displayText(drawerRow?.from_club) }} → {{ displayText(drawerRow?.to_club) }} ·
-              {{ transferTypeLabel(drawerRow?.transfer_type ?? null) }} · {{ formatDate(drawerRow?.transfer_date) }}
+              {{ transferTypeLabel(drawerRow?.transfer_type ?? null, drawerRow?.source) }} · {{ formatDate(drawerRow?.transfer_date) }}
             </p>
           </div>
           <div class="drawer-tags">
@@ -1875,7 +1875,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
           <dl class="drawer-grid">
             <div><dt>原俱乐部</dt><dd>{{ displayText(drawerRow.from_club) }}</dd></div>
             <div><dt>新俱乐部</dt><dd>{{ displayText(drawerRow.to_club) }}</dd></div>
-            <div><dt>交易类型</dt><dd>{{ transferTypeLabel(drawerRow.transfer_type) }}</dd></div>
+            <div><dt>交易类型</dt><dd>{{ transferTypeLabel(drawerRow.transfer_type, drawerRow.source) }}</dd></div>
             <div><dt>交易日期</dt><dd>{{ formatDate(drawerRow.transfer_date) }}</dd></div>
             <div><dt>赛季</dt><dd>{{ displayText(drawerRow.season) }}</dd></div>
             <div><dt>成交时年龄</dt><dd>{{ drawerRow.player_age_at_transfer ?? EMPTY }}</dd></div>

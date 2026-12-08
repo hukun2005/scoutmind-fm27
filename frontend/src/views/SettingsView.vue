@@ -49,6 +49,11 @@ const aiForm = ref({ enabled: false, base_url: 'https://api.deepseek.com', model
 const aiSaving = ref(false)
 const aiTesting = ref(false)
 
+/** 滚动到 AI 配置卡片（页面顶部按钮与 AI 助手页链接共用）。 */
+function scrollToAiConfig(): void {
+  document.getElementById('ai-config')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
 async function loadAgentConfig(): Promise<void> {
   try {
     const status = await getAgentConfig()
@@ -492,6 +497,7 @@ onMounted(() => {
   void loadFm27Preference()
   void loadNamePatch()
   void loadAgentConfig()
+  if (window.location.hash === '#ai-config') { setTimeout(scrollToAiConfig, 300) }
   if (autoRefreshRates.value) {
     refreshRates()
       .then(() => {
@@ -512,6 +518,7 @@ onMounted(() => {
         <span class="settings-meta">当前存档 {{ displayText(session.activeSave?.name) }}</span>
       </template>
       <template #actions>
+        <el-button size="small" @click="scrollToAiConfig">配置 AI Key</el-button>
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
       </template>
     </PageHeader>
@@ -772,6 +779,7 @@ onMounted(() => {
         </p>
       </SectionCard>
 
+      <div id="ai-config">
       <SectionCard title="AI 模型（可选）" subtitle="客户自带 API Key；只保存在本机，不会上传">
         <div class="ai-config">
           <p class="sm-text-xs sm-text-muted">
@@ -815,6 +823,7 @@ onMounted(() => {
           </div>
         </div>
       </SectionCard>
+      </div>
 
       <SectionCard title="更新信息" subtitle="通过安装包更新">
         <dl class="kv">

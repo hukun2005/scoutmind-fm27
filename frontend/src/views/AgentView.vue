@@ -319,8 +319,8 @@ onMounted(() => {
     <el-alert v-if="llmNotice" class="agent-notice" type="info" :closable="false" show-icon>
       <template #title>
         <span class="sm-text-xs">{{ llmNotice }}</span>
-        <el-button class="agent-notice__action" link size="small" type="primary" @click="router.push('/settings')">
-          添加 API
+        <el-button class="agent-notice__action" size="small" type="primary" @click="router.push('/settings#ai-config')">
+          配置 AI Key
         </el-button>
       </template>
     </el-alert>

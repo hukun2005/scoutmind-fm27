@@ -14,6 +14,7 @@ export type TransferType =
   | 'swap'
   | 'youth_promotion'
   | 'other'
+  | 'unknown'
 
 /** `status` enum from DATA_PROTOCOL.md §3. */
 export type TransferStatus = 'completed' | 'pending' | 'future' | 'cancelled' | 'failed' | 'unknown'
