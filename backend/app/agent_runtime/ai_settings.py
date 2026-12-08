@@ -15,6 +15,46 @@ from ..config import settings
 
 FILE_NAME = "ai_config.json"
 
+# 内置服务商预设：界面只让客户选“服务商 + API Key”，地址与模型名自动填好。
+PRESETS: dict[str, dict[str, str]] = {
+    "deepseek": {
+        "label": "DeepSeek",
+        "base_url": "https://api.deepseek.com",
+        "chat_path": "/v1/chat/completions",
+        "model": "deepseek-chat",
+    },
+    "openai": {
+        "label": "OpenAI",
+        "base_url": "https://api.openai.com/v1",
+        "chat_path": "/chat/completions",
+        "model": "gpt-4o-mini",
+    },
+    "kimi": {
+        "label": "Kimi（月之暗面）",
+        "base_url": "https://api.moonshot.cn/v1",
+        "chat_path": "/chat/completions",
+        "model": "moonshot-v1-8k",
+    },
+    "qwen": {
+        "label": "通义千问（兼容模式）",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "chat_path": "/chat/completions",
+        "model": "qwen-plus",
+    },
+}
+
+
+def preset_values(name: str | None) -> dict[str, str]:
+    """按服务商名返回地址/模型预设；未知名称返回空字典。"""
+    preset = PRESETS.get((name or "").strip().lower())
+    if not preset:
+        return {}
+    return {
+        "agent_llm_base_url": preset["base_url"],
+        "agent_llm_chat_path": preset["chat_path"],
+        "agent_llm_model": preset["model"],
+    }
+
 # 允许界面覆盖的字段；其余模型参数（超时、重试、成本）仍由环境变量/默认值控制。
 FIELDS: tuple[str, ...] = (
     "agent_llm_enabled",
@@ -74,6 +114,15 @@ def save(values: dict[str, Any]) -> dict[str, Any]:
     return current
 
 
+def _detect_preset() -> str:
+    """根据当前地址反推服务商；匹配不到时返回 custom。"""
+    current = (settings.agent_llm_base_url or "").rstrip("/")
+    for name, preset in PRESETS.items():
+        if current == preset["base_url"].rstrip("/"):
+            return name
+    return "custom"
+
+
 def settings_api_key() -> str:
     """当前生效的 API Key（仅内部使用，不对外返回）。"""
     return (settings.agent_llm_api_key or "").strip()
@@ -98,4 +147,5 @@ def status() -> dict[str, Any]:
         "api_key_set": bool(key),
         "api_key_hint": hint,
         "source": "file" if load() else "environment",
+        "preset": _detect_preset(),
     }

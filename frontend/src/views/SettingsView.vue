@@ -45,7 +45,13 @@ import {
 
 const session = useSessionStore()
 const aiConfig = ref<AgentConfigStatus | null>(null)
-const aiForm = ref({ enabled: false, base_url: 'https://api.deepseek.com', model: 'deepseek-chat', api_key: '' })
+const aiForm = ref({
+  enabled: false,
+  preset: 'deepseek',
+  base_url: 'https://api.deepseek.com',
+  model: 'deepseek-chat',
+  api_key: '',
+})
 const aiSaving = ref(false)
 const aiTesting = ref(false)
 
@@ -58,7 +64,13 @@ async function loadAgentConfig(): Promise<void> {
   try {
     const status = await getAgentConfig()
     aiConfig.value = status
-    aiForm.value = { enabled: status.enabled, base_url: status.base_url, model: status.model, api_key: '' }
+    aiForm.value = {
+      enabled: status.enabled,
+      preset: status.preset ?? 'deepseek',
+      base_url: status.base_url,
+      model: status.model,
+      api_key: '',
+    }
   } catch {
     aiConfig.value = null
   }
@@ -69,8 +81,9 @@ async function saveAgentConfigForm(): Promise<void> {
   try {
     aiConfig.value = await saveAgentConfig({
       enabled: aiForm.value.enabled,
-      base_url: aiForm.value.base_url,
-      model: aiForm.value.model,
+      preset: aiForm.value.preset,
+      base_url: aiForm.value.preset === 'custom' ? aiForm.value.base_url : undefined,
+      model: aiForm.value.preset === 'custom' ? aiForm.value.model : undefined,
       api_key: aiForm.value.api_key || undefined,
     })
     aiForm.value.api_key = ''
@@ -87,8 +100,9 @@ async function testAgentConfigConnection(): Promise<void> {
   try {
     const result = await testAgentConfig({
       enabled: aiForm.value.enabled,
-      base_url: aiForm.value.base_url,
-      model: aiForm.value.model,
+      preset: aiForm.value.preset,
+      base_url: aiForm.value.preset === 'custom' ? aiForm.value.base_url : undefined,
+      model: aiForm.value.preset === 'custom' ? aiForm.value.model : undefined,
       api_key: aiForm.value.api_key || undefined,
     })
     if (result.ok) ElMessage.success(result.message)
@@ -783,15 +797,26 @@ onMounted(() => {
       <SectionCard title="AI 模型（可选）" subtitle="客户自带 API Key；只保存在本机，不会上传">
         <div class="ai-config">
           <p class="sm-text-xs sm-text-muted">
-            配置后可使用 AI 球探助手的自由提问；未配置时仍可用推荐问题与本地规则作答。
+            只需选择服务商并粘贴 API Key，Base URL 与模型名会自动填好；未配置时仍可用推荐问题与本地规则作答。
           </p>
           <el-form label-position="top" size="small" class="ai-config__form">
-            <el-form-item label="Base URL">
-              <el-input v-model="aiForm.base_url" placeholder="https://api.deepseek.com" />
+            <el-form-item label="服务商">
+              <el-select v-model="aiForm.preset" class="ai-config__preset">
+                <el-option label="DeepSeek（推荐）" value="deepseek" />
+                <el-option label="OpenAI" value="openai" />
+                <el-option label="Kimi（月之暗面）" value="kimi" />
+                <el-option label="通义千问（兼容模式）" value="qwen" />
+                <el-option label="自定义（手动填地址与模型）" value="custom" />
+              </el-select>
             </el-form-item>
-            <el-form-item label="模型名">
-              <el-input v-model="aiForm.model" placeholder="deepseek-chat" />
-            </el-form-item>
+            <template v-if="aiForm.preset === 'custom'">
+              <el-form-item label="Base URL">
+                <el-input v-model="aiForm.base_url" placeholder="https://api.example.com/v1" />
+              </el-form-item>
+              <el-form-item label="模型名">
+                <el-input v-model="aiForm.model" placeholder="model-name" />
+              </el-form-item>
+            </template>
             <el-form-item>
               <template #label>
                 <span>API Key</span>
@@ -1076,6 +1101,9 @@ onMounted(() => {
   max-width: 720px;
 }
 
+.ai-config__preset {
+  width: 100%;
+}
 .ai-config__form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
