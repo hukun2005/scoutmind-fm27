@@ -1071,6 +1071,17 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                 />
               </label>
 
+              <label class="filter-field">
+                <span class="sm-label">注册变更</span>
+                <el-checkbox
+                  :model-value="Boolean(transfers.filters.include_registration_changes)"
+                  size="small"
+                  @update:model-value="(value) => transfers.setFilter('include_registration_changes', value ? true : undefined)"
+                >
+                  包含注册变更（非转会）
+                </el-checkbox>
+              </label>
+
               <div class="filter-field filter-field--pair">
                 <span class="sm-label">费用区间（万 €）</span>
                 <div class="filter-pair">
