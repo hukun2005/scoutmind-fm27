@@ -149,10 +149,17 @@ def list_transfers(
         if trace is not None:
             item["currency_trace"] = trace
     db.commit()
+    source_rows = db.execute(
+        select(Transfer.source, func.count())
+        .where(Transfer.fm_save_id == target_save)
+        .group_by(Transfer.source)
+    ).all()
     return {
         "items": items,
         "total": total,
         "coverage": transfer_list_coverage(db, target_save, filters),
+        # 数据来源覆盖：让用户看到当前存档里真实转会与已隔离注册变更各有多少条。
+        "sources": {(str(source) if source else "unknown"): int(count) for source, count in source_rows},
     }
 
 
