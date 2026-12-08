@@ -120,3 +120,38 @@ def test_single_name_and_multiword_surname_resolution():
         assert player_name_zh.resolve_player_name_zh("Zzyzx Quorvath") is None
     finally:
         player_name_zh.set_user_dictionary(None)
+
+
+def test_recruitment_payload_carries_chinese_name():
+    """招募推荐列表与阵容/详情页一样返回 name_zh。"""
+    from types import SimpleNamespace
+
+    from app.analytics.recruitment import _player_payload
+
+    player_name_zh.set_user_dictionary({"shared": {"harry": "哈里", "kane": "凯恩"}})
+    try:
+        item = SimpleNamespace(
+            instance_id=1,
+            player_id=2,
+            name="Harry Kane",
+            age=33,
+            position="ST",
+            slot="ST",
+            position_group="FW",
+            ca=180,
+            pa=190,
+            market_value=None,
+            wage=None,
+            contract_end=None,
+            club_id=3,
+            club_name="拜仁慕尼黑足球俱乐部",
+            club_league="德国足球甲级联赛",
+            minutes_played=None,
+            appearances=None,
+        )
+        payload = _player_payload(item)
+        assert payload["name"] == "Harry Kane"
+        assert payload["name_zh"] == "哈里·凯恩"
+        assert payload["name_status"] == "VERIFIED_CHINESE_NAME"
+    finally:
+        player_name_zh.set_user_dictionary(None)
