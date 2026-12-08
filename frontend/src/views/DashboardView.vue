@@ -273,7 +273,7 @@ function transferDirection(row: Transfer): string {
   const club = squad.value?.club?.name
   if (club && row.to_club === club) return '新援'
   if (club && row.from_club === club) return '出售'
-  return transferTypeLabel(row.transfer_type)
+  return transferTypeLabel(row.transfer_type, row.source)
 }
 
 function transferTone(row: Transfer): 'in' | 'out' | 'neutral' {
