@@ -85,6 +85,7 @@ def _filters(
     min_ca: int | None,
     max_ca: int | None,
     include_registration_changes: bool = False,
+    player_search: str | None = None,
 ) -> TransferFilter:
     return TransferFilter(
         status=status,
@@ -101,6 +102,7 @@ def _filters(
         min_ca=min_ca,
         max_ca=max_ca,
         include_registration_changes=include_registration_changes,
+        player_search=player_search,
     )
 
 
@@ -123,6 +125,7 @@ def list_transfers(
     include_registration_changes: bool = Query(
         default=False, description="包含快照对比得到的注册变更（非真实转会）"
     ),
+    search: str | None = Query(default=None, max_length=64, description="按球员姓名搜索"),
     sort: str = Query(default="-transfer_date"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -135,7 +138,7 @@ def list_transfers(
         raise HTTPException(status_code=400, detail={"code": "invalid_sort", "message": f"不支持的排序字段 {sort}"})
     filters = _filters(
         status, transfer_type, from_date, to_date, club_id, position_group, league, min_fee, max_fee, min_age, max_age,
-        min_ca, max_ca, include_registration_changes,
+        min_ca, max_ca, include_registration_changes, search,
     )
     target_save = save_id or save.id
     # 分页在 SQL 层完成（没有位置筛选时是真正的 LIMIT/OFFSET），总数与覆盖率都用全量筛选结果。

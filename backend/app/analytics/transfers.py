@@ -64,6 +64,8 @@ class TransferFilter:
     max_ca: int | None = None
     # 快照对比得到的注册变更不是真实转会，默认不进入列表与统计。
     include_registration_changes: bool = False
+    # 球员姓名模糊搜索（大小写无关）。
+    player_search: str | None = None
 
 
 @dataclass
@@ -106,6 +108,8 @@ def _filter_conditions(filters: TransferFilter) -> list:
         conditions.append(Transfer.player_ca_at_transfer >= filters.min_ca)
     if filters.max_ca is not None:
         conditions.append(Transfer.player_ca_at_transfer <= filters.max_ca)
+    if filters.player_search and filters.player_search.strip():
+        conditions.append(Transfer.player_name.ilike(f"%{filters.player_search.strip()}%"))
     if not filters.include_registration_changes:
         # fm27_club_join 是快照对比得到的注册变更（无费用/类型），不属于转会记录。
         conditions.append(or_(Transfer.source.is_(None), Transfer.source != "fm27_club_join"))
