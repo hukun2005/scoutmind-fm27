@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from ..analytics.players import latest_snapshot
 from ..analytics.transfers import serialize_transfer
+from ..clubs.league_tiers import big_five_club_names
 from ..analytics.valuation import estimate_value
 from ..models import (
     Club,
@@ -319,7 +320,8 @@ def _transfer_rows(db: Session, save_id: int, instance_id: int, limit: int = 20)
             .limit(limit)
         )
     )
-    return [serialize_transfer(row, clubs) for row in rows]
+    big_five_names = big_five_club_names(db, save_id)
+    return [serialize_transfer(row, clubs, big_five_names) for row in rows]
 
 
 def _clauses(db: Session, save_id: int, instance_id: int) -> list[dict[str, Any]]:

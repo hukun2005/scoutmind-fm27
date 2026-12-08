@@ -65,6 +65,8 @@ export interface Transfer {
   source: DataSource
   confidence: number | null
   fee_components: FeeComponent[] | null
+  /** 是否涉及五大联赛俱乐部（英超/西甲/意甲/德甲/法甲）。 */
+  big_five?: boolean
   /** 后端按交易日期汇率给出的展示换算（原始金额不变）。 */
   currency_trace?: CurrencyTrace | null
 }

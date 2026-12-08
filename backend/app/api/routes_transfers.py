@@ -31,6 +31,7 @@ from ..analytics.deals import (
 )
 from ..analytics.valuation import estimate_value
 from ..clubs import ClubResolver
+from ..clubs.league_tiers import big_five_case, big_five_club_names
 from ..db import get_db
 from ..localization import resolve_player_name_zh
 from ..models import Club, FmSave, PlayerInstance, PlayerValuation, Transfer, TransferCandidate
@@ -136,7 +137,8 @@ def list_transfers(
     total = count_transfers(db, target_save, filters)
     rows = fetch_transfers(db, target_save, filters, limit=limit, offset=offset, sort=sort)
     clubs = {club.id: club for club in db.scalars(select(Club).where(Club.fm_save_id == target_save))}
-    items = [serialize_transfer(row, clubs) for row in rows]
+    big_five_names = big_five_club_names(db, target_save)
+    items = [serialize_transfer(row, clubs, big_five_names) for row in rows]
     for item in items:
         trace = _currency_trace(db, user, item)
         if trace is not None:
@@ -319,7 +321,11 @@ def list_candidates(
     query = select(TransferCandidate).where(TransferCandidate.fm_save_id == target.id)
     if status != "all":
         query = query.where(TransferCandidate.status == status)
-    rows = list(db.scalars(query.order_by(TransferCandidate.detected_at.desc()).limit(limit)))
+    rows = list(
+        db.scalars(
+            query.order_by(big_five_case(TransferCandidate, target.id).desc(), TransferCandidate.detected_at.desc()).limit(limit)
+        )
+    )
     return {
         "items": [_candidate_payload(db, row) for row in rows],
         "total": len(rows),
