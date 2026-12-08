@@ -373,31 +373,22 @@ def diagnostics(db: Session, save: FmSave) -> dict[str, Any]:
     ).all()
     duplicate_imports = len(dupe_groups)
 
-    valid_club_ids = list(
-        db.scalars(select(Club.id).where(Club.fm_save_id == save.id))
+    # 不能用 IN/NOT IN 传入全部俱乐部 ID：真实存档 4 有 34,869 家俱乐部，
+    # 超过 SQLite 变量上限会抛 "too many SQL variables"（数据健康页 500 的根因）。
+    orphan_clubs = int(
+        db.scalar(
+            select(func.count())
+            .select_from(PlayerInstance)
+            .where(
+                PlayerInstance.fm_save_id == save.id,
+                PlayerInstance.club_id.is_not(None),
+                ~select(Club.id)
+                .where(Club.fm_save_id == save.id, Club.id == PlayerInstance.club_id)
+                .exists(),
+            )
+        )
+        or 0
     )
-    if valid_club_ids:
-        orphan_clubs = int(
-            db.scalar(
-                select(func.count())
-                .select_from(PlayerInstance)
-                .where(
-                    PlayerInstance.fm_save_id == save.id,
-                    PlayerInstance.club_id.is_not(None),
-                    PlayerInstance.club_id.notin_(valid_club_ids),
-                )
-            )
-            or 0
-        )
-    else:
-        orphan_clubs = int(
-            db.scalar(
-                select(func.count())
-                .select_from(PlayerInstance)
-                .where(PlayerInstance.fm_save_id == save.id, PlayerInstance.club_id.is_not(None))
-            )
-            or 0
-        )
 
     last_scan = db.scalar(
         select(func.max(BackgroundTask.finished_at)).where(

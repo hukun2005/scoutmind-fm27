@@ -151,12 +151,20 @@ def health(db: Session, save_id: int) -> dict[str, Any]:
 
     linked = 0
     invalid = 0
+    # 注意：不能把全部俱乐部 ID 作为 IN 参数传给 SQLite。真实存档 4 有 34,869 家俱乐部，
+    # 超过 SQLite 的变量上限（32,766）会抛 "too many SQL variables" 并让数据健康页 500。
+    # 这里统一用 EXISTS 子查询，参数数量与俱乐部数量无关。
     if valid_ids:
         linked = int(
             db.scalar(
                 select(func.count())
                 .select_from(PlayerInstance)
-                .where(PlayerInstance.fm_save_id == save_id, PlayerInstance.club_id.in_(valid_ids))
+                .where(
+                    PlayerInstance.fm_save_id == save_id,
+                    select(Club.id)
+                    .where(Club.fm_save_id == save_id, Club.id == PlayerInstance.club_id)
+                    .exists(),
+                )
             )
             or 0
         )
@@ -167,7 +175,9 @@ def health(db: Session, save_id: int) -> dict[str, Any]:
             .where(
                 PlayerInstance.fm_save_id == save_id,
                 PlayerInstance.club_id.is_not(None),
-                PlayerInstance.club_id.notin_(valid_ids) if valid_ids else PlayerInstance.club_id.is_not(None),
+                ~select(Club.id)
+                .where(Club.fm_save_id == save_id, Club.id == PlayerInstance.club_id)
+                .exists(),
             )
         )
         or 0
@@ -217,7 +227,9 @@ def health(db: Session, save_id: int) -> dict[str, Any]:
             .join(PlayerSnapshot, PlayerSnapshot.id == PlayerInstance.latest_snapshot_id)
             .where(
                 PlayerInstance.fm_save_id == save_id,
-                PlayerSnapshot.club_id.in_(valid_ids) if valid_ids else PlayerInstance.id.is_(None),
+                select(Club.id)
+                .where(Club.fm_save_id == save_id, Club.id == PlayerSnapshot.club_id)
+                .exists(),
             )
         )
         or 0
