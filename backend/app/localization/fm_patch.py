@@ -83,6 +83,7 @@ class ScanResult:
     player_names: dict[str, str] = field(default_factory=dict)
     used_cache: bool = False
     errors: list[str] = field(default_factory=list)
+    lang_db: dict[str, Any] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         parsed = [item for item in self.files if item.parsed]
@@ -103,6 +104,7 @@ class ScanResult:
             "player_names": len(self.player_names),
             "used_cache": self.used_cache,
             "errors": self.errors,
+            "lang_db": self.lang_db,
             "failed_details": [item.to_dict() for item in failed],
         }
 
@@ -307,15 +309,18 @@ def scan_patch(*, force: bool = False) -> ScanResult:
             continue
         suffix = path.suffix.lower()
         if suffix in _BINARY_SUFFIXES:
+            # lang_db.dat 是游戏姓名对照表（社区中文名补丁通常直接替换它），
+            # 由 lang_db 模块在后台按 SHA-256 增量解析，不走文本行解析。
+            is_lang_db = path.name.lower() == "lang_db.dat"
             result.files.append(
                 FileResult(
                     relative,
                     suffix,
                     path.stat().st_size,
                     sha,
-                    "binary",
-                    False,
-                    error="二进制格式（DBC/DAT）暂无公开结构，未按文本误读",
+                    "lang_db" if is_lang_db else "binary",
+                    is_lang_db,
+                    error=None if is_lang_db else "二进制格式（DBC/DAT）暂无公开结构，未按文本误读",
                 )
             )
             continue
@@ -363,6 +368,11 @@ def scan_patch(*, force: bool = False) -> ScanResult:
         result.club_short_names.update(short)
         result.player_names.update(players)
     result.scanned_at = datetime.now(timezone.utc).isoformat()
+    # lang_db.dat 里是游戏自己的姓名对照表；解析成姓名索引后，apply_names 才能把
+    # 中文名写进球员表。索引按文件 SHA-256 缓存，文件没变化时几乎不耗时。
+    from . import lang_db
+
+    result.lang_db = lang_db.ensure_dictionary(detection["database_root"], detection["selected_version"])
     files_cache = {str(item["path"]): {key: value for key, value in item.items() if key != "path"} for item in file_payloads}
     _write_cache(
         {
@@ -451,9 +461,12 @@ def cached_status() -> dict[str, Any]:
     """不执行扫描，只返回最近一次扫描报告与当前检测路径。"""
     detection = detect_database_root()
     cache = _load_cache()
+    from . import lang_db
+
     return {
         **detection,
         "scanned_at": cache.get("scanned_at"),
         "cached_version": cache.get("selected_version"),
         "cached_file_count": len(cache.get("files", {}) or {}),
+        "lang_db": lang_db.status(),
     }

@@ -306,6 +306,21 @@ def create_app() -> FastAPI:
                 logger.info("自动扫描监督器已启动（等待 FM27 启动或存档载入）")
         except Exception as exc:  # noqa: BLE001 - 自动扫描不可用不能阻塞后端启动
             logger.warning("自动扫描监督器启动失败：%s", exc)
+        # V6.6.2：玩家安装目录里的 lang_db.dat（社区中文名补丁）在后台解析成姓名索引，
+        # 解析约 327 MB 需要数十秒，不阻塞后端启动；索引就绪后球员列表自动显示中文名。
+        # 打包后的桌面端默认开启；源码与测试环境默认关闭，可用 SCOUTMIND_LANG_DB_INDEX=1 显式开启。
+        _lang_db_autostart = (
+            (_os.environ.get("SCOUTMIND_LANG_DB_INDEX") or "").lower() in {"1", "true", "yes"}
+            or bool(getattr(sys, "frozen", False))
+        )
+        if _lang_db_autostart:
+            try:
+                from .localization import fm_patch, lang_db
+
+                detection = fm_patch.detect_database_root()
+                lang_db.start_background(detection.get("database_root"), detection.get("selected_version"))
+            except Exception as exc:  # noqa: BLE001 - 名称索引不可用不能阻塞启动
+                logger.warning("语言库中文名索引启动失败：%s", exc)
         # V3.3.3-01：重启后中断的 Agent 任务安全标记；等待确认的任务保留可恢复。
         try:
             from .agent_runtime import get_runtime
