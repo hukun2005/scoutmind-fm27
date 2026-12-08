@@ -30,6 +30,7 @@ const windows = computed(() => status.value?.windows ?? [])
 const initialization = computed(() => status.value?.initialization ?? null)
 const batches = computed(() => initialization.value?.batches ?? [])
 const transfers = computed(() => status.value?.transfers)
+const dataSource = computed(() => status.value?.data_source ?? null)
 const selectionWarning = computed(() => {
   const value = initialization.value?.selection?.status
   if (value === 'DATE_UNVERIFIED') return '当前存档没有可信游戏日期：未生成任何历史窗口，等待可信日期恢复后重新计算。'
@@ -110,6 +111,15 @@ onMounted(load)
     </header>
 
     <el-alert v-if="error" type="error" :closable="false" :title="error.message" show-icon />
+
+    <p v-if="dataSource" class="market-learning__source">
+      <span class="sm-label">数据来源</span>
+      <el-tag size="small" :type="dataSource.scope === 'current_season' ? 'success' : 'warning'" effect="plain">
+        {{ dataSource.label }}
+      </el-tag>
+      <span class="sm-text-2xs sm-text-faint">{{ dataSource.description }}</span>
+    </p>
+
 
     <div v-if="status" class="market-learning__stats">
       <div class="market-learning__stat">
@@ -210,6 +220,13 @@ onMounted(load)
 </template>
 
 <style scoped>
+.market-learning__source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0;
+}
 .market-learning {
   background: var(--sm-surface, #fff);
   border: 1px solid var(--sm-border, #e5e7eb);

@@ -81,6 +81,14 @@ export interface MarketLearningStatus {
   save_id: number
   windows: MarketWindow[]
   coverage: MarketCoverage
+  /** AI 学习与市场基线使用的赛季来源。 */
+  data_source: {
+    season: string | null
+    label: string
+    scope: 'current_season' | 'latest_season' | 'unknown'
+    game_date: string | null
+    description: string
+  }
   transfers: {
     discovered: number
     captured: number

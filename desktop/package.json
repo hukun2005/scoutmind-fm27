@@ -1,6 +1,6 @@
 {
   "name": "scoutmind-fm27-desktop",
-  "version": "6.6.8",
+  "version": "6.6.9",
   "description": "ScoutMind FM27 Desktop - 完全本地运行的 Windows 桌面应用",
   "main": "main/main.js",
   "author": "ScoutMind",

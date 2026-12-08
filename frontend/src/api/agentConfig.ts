@@ -12,10 +12,12 @@ export interface AgentConfigStatus {
   api_key_set: boolean
   api_key_hint: string
   source: 'file' | 'environment'
+  preset: string
 }
 
 export interface AgentConfigPayload {
   enabled: boolean
+  preset?: string
   base_url?: string
   chat_path?: string
   model?: string

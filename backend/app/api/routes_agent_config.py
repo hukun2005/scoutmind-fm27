@@ -16,6 +16,7 @@ class AgentConfigPayload(BaseModel):
     """界面提交的 AI 模型配置；Key 可选，供“只改模型名”的场景使用。"""
 
     enabled: bool = False
+    preset: str | None = Field(default=None, max_length=32)
     base_url: str | None = Field(default=None, max_length=500)
     chat_path: str | None = Field(default=None, max_length=200)
     model: str | None = Field(default=None, max_length=120)
@@ -34,6 +35,8 @@ def get_agent_config() -> dict[str, Any]:
 def put_agent_config(payload: AgentConfigPayload) -> dict[str, Any]:
     """保存到本机数据目录并立即生效；未提交的字段保持原值。"""
     values: dict[str, Any] = {"agent_llm_enabled": payload.enabled}
+    if payload.preset:
+        values.update(ai_settings.preset_values(payload.preset))
     if payload.base_url and payload.base_url.strip():
         values["agent_llm_base_url"] = payload.base_url.strip()
     if payload.chat_path and payload.chat_path.strip():
@@ -56,9 +59,13 @@ def test_agent_config(payload: AgentConfigPayload | None = None) -> dict[str, An
     import httpx
 
     data = payload or AgentConfigPayload()
-    base_url = (data.base_url or ai_settings.status()["base_url"] or "").strip()
-    chat_path = (data.chat_path or ai_settings.status()["chat_path"] or "/v1/chat/completions").strip()
-    model = (data.model or ai_settings.status()["model"] or "").strip()
+    preset = ai_settings.preset_values(data.preset)
+    current = ai_settings.status()
+    base_url = (data.base_url or preset.get("agent_llm_base_url") or current["base_url"] or "").strip()
+    chat_path = (
+        data.chat_path or preset.get("agent_llm_chat_path") or current["chat_path"] or "/v1/chat/completions"
+    ).strip()
+    model = (data.model or preset.get("agent_llm_model") or current["model"] or "").strip()
     api_key = (data.api_key or ai_settings.settings_api_key() or "").strip()
     if not base_url or not model:
         return {"ok": False, "message": "请先填写 Base URL 与模型名", "status_code": None}
