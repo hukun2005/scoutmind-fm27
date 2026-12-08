@@ -57,6 +57,7 @@ export const useTransfersStore = defineStore('transfers', () => {
         min_age: filters.min_age,
         max_age: filters.max_age,
         sort: filters.sort,
+        include_registration_changes: filters.include_registration_changes,
         limit: pageSize.value,
         offset: (page.value - 1) * pageSize.value,
       })

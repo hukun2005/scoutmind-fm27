@@ -602,7 +602,7 @@ def _learning_data_source(session: Session, save_id: int, clock) -> dict[str, An
     if game_date is not None:
         season = transfer_windows.season_for_date(game_date)
         scope = "current_season"
-        description = "AI 学习与市场基线使用当前存档赛季的转会数据"
+        description = "AI 学习使用当前存档赛季的真实转会（不含注册变更与历史窗口）"
     else:
         season = _latest_transfer_season(session, save_id)
         scope = "latest_season" if season else "unknown"
@@ -889,10 +889,10 @@ def initialize_market(
     season = None
     if game_date is not None:
         season = transfer_windows.season_for_date(game_date)
-    knowledge: dict[str, Any] = {"all": market_knowledge.market_baseline(session, save_id, {"season": season})}
+    knowledge: dict[str, Any] = {"all": market_knowledge.market_baseline(session, save_id, {"season": season, "strict_season": True})}
     for group in _POSITION_GROUPS:
         knowledge[group] = market_knowledge.market_baseline(
-            session, save_id, {"season": season, "position_group": group}
+            session, save_id, {"season": season, "position_group": group, "strict_season": True}
         )
     sample = knowledge["all"]["sample_size"]
     report(

@@ -92,6 +92,8 @@ export interface TransferFilters {
   min_age?: number
   max_age?: number
   sort?: string
+  /** 是否包含快照对比得到的注册变更（非真实转会）。 */
+  include_registration_changes?: boolean
 }
 
 /** Query of `GET /transfers`. */
