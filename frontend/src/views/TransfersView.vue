@@ -1234,6 +1234,12 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                     {{ row.contract_remaining_months === null ? EMPTY : row.contract_remaining_months }}
                   </span>
                 </template>
+                <template v-else-if="column.prop === 'player_name'">
+                  <span class="transfer-player">
+                    {{ rowPlayerName(row) }}
+                    <AppTag v-if="row.big_five" tag="big_five" label="五大联赛" />
+                  </span>
+                </template>
                 <template v-else-if="column.prop === 'confidence'">
                   <NumberCell :value="row.confidence" kind="decimal" :digits="2" />
                 </template>
@@ -2825,6 +2831,12 @@ if (activeTab.value === 'deals') void loadDealsOverview()
 .transfer-money__converted em {
   color: var(--sm-warn);
   font-style: normal;
+}
+.transfer-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 </style>
 

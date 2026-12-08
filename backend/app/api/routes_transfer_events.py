@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..analytics.transfer_events import detect_transfer_events
+from ..clubs.league_tiers import big_five_case
 from ..db import get_db
 from ..models import FmSave, TransferEventCandidate
 from ..utils import iso
@@ -49,7 +50,7 @@ def list_transfer_events(
     if status:
         query = query.where(TransferEventCandidate.status == status)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    rows = db.scalars(query.order_by(TransferEventCandidate.game_date.desc(), TransferEventCandidate.id).offset(offset).limit(limit))
+    rows = db.scalars(query.order_by(big_five_case(TransferEventCandidate, save.id).desc(), TransferEventCandidate.game_date.desc(), TransferEventCandidate.id).offset(offset).limit(limit))
     return {"items": [_payload(row) for row in rows], "total": int(total)}
 
 

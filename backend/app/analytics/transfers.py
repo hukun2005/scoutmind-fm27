@@ -12,6 +12,7 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from ..clubs.league_tiers import big_five_case, big_five_club_names, is_big_five_league
 from ..localization import resolve_player_name_zh
 from ..models import Club, PlayerInstance, PlayerSnapshot, Transfer
 from ..utils import fee_round
@@ -138,10 +139,11 @@ def fetch_transfers(
     descending = sort.startswith("-")
     column = Transfer.transfer_date if key == "transfer_date" else Transfer.effective_fee
     primary = column.desc() if descending else column.asc()
-    order_columns = [primary]
+    # 五大联赛优先：涉及英超/西甲/意甲/德甲/法甲俱乐部的记录排在前面，其余保持原排序。
+    order_columns = [big_five_case(Transfer, save_id).desc(), primary]
     if key == "effective_fee":
         # 缺失金额的行与其它字段一样参与分页，但始终排在末尾，避免空值抢占首屏。
-        order_columns = [primary.nulls_last()]
+        order_columns = [big_five_case(Transfer, save_id).desc(), primary.nulls_last()]
     order_columns.append(Transfer.id.desc())
     query = build_query(save_id, filters).order_by(*order_columns)
     needs_python_filter = bool(filters.position_group or filters.league)
@@ -223,7 +225,11 @@ def transfer_list_coverage(session: Session, save_id: int, filters: TransferFilt
     }
 
 
-def serialize_transfer(transfer: Transfer, clubs: dict[int, Club] | None = None) -> dict[str, object]:
+def serialize_transfer(
+    transfer: Transfer,
+    clubs: dict[int, Club] | None = None,
+    big_five_names: set[str] | None = None,
+) -> dict[str, object]:
     """Serialize one transfer row exactly as documented in ``docs/API.md``."""
     mapping = clubs or {}
     from_club = mapping.get(transfer.from_club_id) if transfer.from_club_id else None
@@ -250,6 +256,17 @@ def serialize_transfer(transfer: Transfer, clubs: dict[int, Club] | None = None)
         "player_ca_at_transfer": transfer.player_ca_at_transfer,
         "player_pa_at_transfer": transfer.player_pa_at_transfer,
         "contract_remaining_months": transfer.contract_remaining_months,
+        "big_five": bool(
+            (from_club and is_big_five_league(from_club.league))
+            or (to_club and is_big_five_league(to_club.league))
+            or (
+                big_five_names is not None
+                and (
+                    transfer.from_club_name in big_five_names
+                    or transfer.to_club_name in big_five_names
+                )
+            )
+        ),
         "source": transfer.source,
         "confidence": transfer.confidence,
         "fee_components": [
@@ -469,6 +486,7 @@ def similar_transfers(
     effective_weights = {key: round(value / total_weight, 4) for key, value in weights.items()}
     items: list[dict[str, object]] = []
     clubs = {club.id: club for club in session.scalars(select(Club).where(Club.fm_save_id == effective_save))}
+    big_five_names = big_five_club_names(session, effective_save)
     positions = _instance_positions(session, [row.player_instance_id for row in candidates])
     for row in candidates:
         distance, factors = _distance(target, row, effective_weights, positions)
@@ -478,7 +496,7 @@ def similar_transfers(
         items.append(
             {
                 "transfer_id": row.id,
-                "transfer": serialize_transfer(row, clubs),
+                "transfer": serialize_transfer(row, clubs, big_five_names),
                 "similarity": similarity,
                 "factors": factors,
             }
@@ -526,6 +544,7 @@ def club_transfer_profile(session: Session, club_id: int) -> dict[str, object]:
             continue
         realised.append(float(row.effective_fee) - float(entry.effective_fee))
     clubs = {item.id: item for item in session.scalars(select(Club).where(Club.fm_save_id == club.fm_save_id))}
+    big_five_names = big_five_club_names(session, club.fm_save_id)
     top = sorted(
         [row for row in rows if row.effective_fee is not None and (row.from_club_id == club_id or row.to_club_id == club_id)],
         key=lambda row: float(row.effective_fee or 0),
@@ -568,7 +587,7 @@ def club_transfer_profile(session: Session, club_id: int) -> dict[str, object]:
             for row in rows
             if row.from_club_id == club_id and (row.transfer_type or "").lower() == "loan"
         ),
-        "top_transfers": [serialize_transfer(row, clubs) for row in top],
+        "top_transfers": [serialize_transfer(row, clubs, big_five_names) for row in top],
         "sample_size": total_relevant,
         "coverage": {
             "fee": round((len(bought_values) + len(sold_values)) / total_relevant, 4) if total_relevant else 0.0
