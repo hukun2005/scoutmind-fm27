@@ -128,8 +128,8 @@ export function coverageLabel(key: string): string {
 export const TRANSFER_TYPE_LABELS: Record<TransferType, string> = {
   permanent: '永久转会',
   loan: '租借',
-  free: '自由转会',
-  free_unverified: '自由转会（未确认）',
+  free: '自由签约',
+  free_unverified: '自由签约（未确认费用）',
   end_of_contract: '合同到期',
   clause_release: '解约金',
   swap: '球员交换',

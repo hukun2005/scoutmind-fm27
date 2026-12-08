@@ -26,6 +26,8 @@ from sqlalchemy.orm import Session
 
 from ..models import (
     FmSave,
+    PlayerInstance,
+    PlayerSnapshot,
     Transfer,
     TransferClause,
     TransferLearningSession,
@@ -586,6 +588,15 @@ def _learning_session(session: Session, save_id: int) -> TransferLearningSession
     return row
 
 
+def save_start_date(session: Session, save_id: int) -> date | None:
+    """存档起始边界：存档内最早一个可信快照的游戏日期。"""
+    return session.scalar(
+        select(func.min(PlayerSnapshot.game_date))
+        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
+        .where(PlayerInstance.fm_save_id == save_id, PlayerSnapshot.game_date.is_not(None))
+    )
+
+
 def _latest_transfer_season(session: Session, save_id: int) -> str | None:
     """存档里最近的赛季标签；没有可用日期时的兜底。"""
     return session.scalar(
@@ -616,6 +627,7 @@ def _learning_data_source(session: Session, save_id: int, clock) -> dict[str, An
         "label": f"{season} 赛季" if season else "赛季未知",
         "scope": scope,
         "game_date": game_date.isoformat() if game_date else None,
+        "start_date": (start.isoformat() if (start := save_start_date(session, save_id)) else None),
         "description": description,
     }
 
@@ -807,6 +819,14 @@ def initialize_market(
         league=scope_league,
         trusted_game_date=window_trust,
     )
+    save_start = save_start_date(session, save_id)
+    if save_start is not None:
+        # 存档起始边界之前结束的历史窗口不回填、不扫描、不生成学习批次。
+        windows = [
+            window
+            for window in windows
+            if window.end_date is None or window.end_date >= save_start
+        ]
     window_states = [
         {
             "season_id": window.season_id,
@@ -889,10 +909,13 @@ def initialize_market(
     season = None
     if game_date is not None:
         season = transfer_windows.season_for_date(game_date)
-    knowledge: dict[str, Any] = {"all": market_knowledge.market_baseline(session, save_id, {"season": season, "strict_season": True})}
+    knowledge_criteria: dict[str, Any] = {"season": season, "strict_season": True}
+    if save_start is not None:
+        knowledge_criteria["min_date"] = save_start.isoformat()
+    knowledge: dict[str, Any] = {"all": market_knowledge.market_baseline(session, save_id, knowledge_criteria)}
     for group in _POSITION_GROUPS:
         knowledge[group] = market_knowledge.market_baseline(
-            session, save_id, {"season": season, "position_group": group, "strict_season": True}
+            session, save_id, {**knowledge_criteria, "position_group": group}
         )
     sample = knowledge["all"]["sample_size"]
     report(
