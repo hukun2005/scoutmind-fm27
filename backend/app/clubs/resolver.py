@@ -150,6 +150,7 @@ class ClubResolver:
                 "id": club.id,
                 "uid": club.uid,
                 "name": club.name,
+                "name_zh": club.name_zh,
                 "nation": club.nation,
                 "league": club.league,
                 "reputation": club.reputation,

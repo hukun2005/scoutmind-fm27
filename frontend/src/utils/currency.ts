@@ -341,16 +341,33 @@ export async function refreshRates(fetchImpl: typeof fetch = fetch): Promise<Rat
   return snapshot
 }
 
-/** 把基准币种金额换算为显示币种；无汇率返回 `null`。 */
-export function convertToDisplay(value: number | string | null | undefined): number | null {
+/** 汇率表以 EUR 为基准：`rates[code]` 表示 1 EUR 等于多少 code。 */
+function rateOf(code: string): number | null {
+  if (code.toUpperCase() === BASE_CURRENCY) return 1
+  const rate = currentRates?.rates[code.toUpperCase()]
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : null
+}
+
+/** 任意已知币种 → 显示币种；任一方向缺汇率时返回 `null`，绝不编造。 */
+export function convertCurrency(
+  value: number | string | null | undefined,
+  fromCurrency: string | null | undefined,
+  toCurrency: string = currentSettings.code,
+): number | null {
   const numeric = toNumber(value)
   if (numeric === null) return null
-  if (!currentRates) return null
-  const target = currentSettings.code
-  if (target === BASE_CURRENCY) return numeric
-  const rate = currentRates.rates[target]
-  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) return null
-  return numeric * rate
+  const from = (fromCurrency || BASE_CURRENCY).toUpperCase()
+  const to = toCurrency.toUpperCase()
+  if (from === to) return numeric
+  const fromRate = rateOf(from)
+  const toRate = rateOf(to)
+  if (fromRate === null || toRate === null) return null
+  return (numeric / fromRate) * toRate
+}
+
+/** 把基准币种金额换算为显示币种；无汇率返回 `null`。 */
+export function convertToDisplay(value: number | string | null | undefined): number | null {
+  return convertCurrency(value, BASE_CURRENCY)
 }
 
 /** 后端已按交易日期换算好的金额：优先使用，避免前端套用今日汇率。 */
@@ -413,13 +430,20 @@ export function formatDisplayMoneyFor(
   const numeric = toNumber(value)
   if (numeric === null) return '—'
   const code = (currency || BASE_CURRENCY).toUpperCase()
-  if (code === BASE_CURRENCY) return formatDisplayMoney(numeric)
-  const grouped = Math.round(numeric)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   const symbol = CURRENCY_SYMBOLS[code as CurrencyCode]
-  if (!symbol) return `${grouped}（币种未知，未换算）`
-  return `${symbol}${grouped}（${code} 原币）`
+  if (!symbol) {
+    return `${Math.round(numeric).toLocaleString()}（币种未知，未换算）`
+  }
+  const target = currentSettings.code
+  if (code === target) {
+    return `${CURRENCY_SYMBOLS[target]}${Math.round(numeric).toLocaleString()}`
+  }
+  const converted = convertCurrency(numeric, code, target)
+  if (converted === null) {
+    return `${symbol}${Math.round(numeric).toLocaleString()}（${code} 原币，缺少汇率无法换算）`
+  }
+  const body = useChineseUnits() ? compactZh(converted) : compactEn(converted)
+  return `${CURRENCY_SYMBOLS[target]}${body}（原 ${code} ${Math.round(numeric).toLocaleString()}）`
 }
 
 /** 带历史汇率追溯的金额显示：转换失败时退回原始金额并标注币种。 */
@@ -458,8 +482,9 @@ export function formatDisplayMoneyExact(
   void currencyRevision.value
   const numeric = toNumber(value)
   if (numeric === null) return '—'
-  if (fromCurrency && fromCurrency.toUpperCase() !== BASE_CURRENCY) return '无法转换'
-  const converted = convertToDisplay(numeric)
+  const converted = fromCurrency
+    ? convertCurrency(numeric, fromCurrency)
+    : convertToDisplay(numeric)
   if (converted === null) return '无法转换'
   const grouped = Math.round(converted)
     .toString()

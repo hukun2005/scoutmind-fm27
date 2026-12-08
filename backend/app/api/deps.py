@@ -55,7 +55,12 @@ def get_active_save(
         if save is None or save.user_id != user.id:
             raise HTTPException(status_code=404, detail={"code": "save_not_found", "message": "存档不存在"})
         return save
-    save = session.scalar(select(FmSave).where(FmSave.user_id == user.id, FmSave.is_active.is_(True)).limit(1))
+    save = session.scalar(
+        select(FmSave)
+        .where(FmSave.user_id == user.id, FmSave.is_active.is_(True))
+        .order_by(FmSave.updated_at.desc(), FmSave.id.desc())
+        .limit(1)
+    )
     if save is None:
         save = FmSave(user_id=user.id, name="我的 FM27 存档", is_active=True)
         session.add(save)

@@ -10,6 +10,12 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getHealth } from '../api/bootstrap'
 import { getDataHubStatus } from '../api/datahub'
+import {
+  getNamePatchStatus,
+  scanNamePatch,
+  type NamePatchScan,
+  type NamePatchStatus,
+} from '../api/localization'
 import { asApiError, type ApiError } from '../api/client'
 import type { HealthResponse } from '../types/bootstrap'
 import type { DataHubStatus } from '../types/datahub'
@@ -70,6 +76,52 @@ const fm27PreferenceText = ref('只读偏好：尚未读取')
 const currencyMode = ref<'follow_fm27' | 'independent'>('follow_fm27')
 const currencyStatusText = ref('尚未读取游戏货币')
 const switchingCurrencyMode = ref(false)
+
+/** 中文名称补丁（爆棚）：检测路径、补丁状态与最近一次真实解析结果。 */
+const namePatch = ref<NamePatchScan | NamePatchStatus | null>(null)
+const scanningNames = ref(false)
+const nameScanApplied = ref<NamePatchScan['applied'] | null>(null)
+
+const lastNameScan = computed<NamePatchScan | null>(() =>
+  namePatch.value && 'failed_files' in namePatch.value ? namePatch.value : null,
+)
+
+function exportNamePatchReport(): void {
+  if (!namePatch.value) return
+  const blob = new Blob([JSON.stringify(namePatch.value, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `scoutmind-name-patch-report-${Date.now()}.json`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function loadNamePatch(): Promise<void> {
+  try {
+    namePatch.value = await getNamePatchStatus()
+  } catch {
+    namePatch.value = null
+  }
+}
+
+async function scanNames(force = false): Promise<void> {
+  scanningNames.value = true
+  try {
+    const result = await scanNamePatch(force)
+    namePatch.value = result
+    nameScanApplied.value = result.applied ?? null
+    if (result.failed_files) {
+      ElMessage.warning(`扫描完成：${result.parsed_files} 个文件解析成功，${result.failed_files} 个无法解析`)
+    } else {
+      ElMessage.success(`扫描完成：俱乐部中文名 ${result.club_names} 个，球员中文名 ${result.player_names} 个`)
+    }
+  } catch (failure) {
+    ElMessage.error(asApiError(failure).message || '扫描中文名称补丁失败')
+  } finally {
+    scanningNames.value = false
+  }
+}
 
 /** 币种识别状态：把后端枚举翻译成普通用户能读懂的说明。 */
 const CURRENCY_STATUS_LABELS: Record<string, string> = {
@@ -375,6 +427,7 @@ onMounted(() => {
   void loadUnreadAlerts()
   void loadSaveCurrency()
   void loadFm27Preference()
+  void loadNamePatch()
   if (autoRefreshRates.value) {
     refreshRates()
       .then(() => {
@@ -579,6 +632,80 @@ onMounted(() => {
             <el-button size="small" type="primary" @click="saveManualRates">使用手动汇率</el-button>
           </el-collapse-item>
         </el-collapse>
+      </SectionCard>
+
+      <SectionCard
+        title="游戏数据 · 中文名称同步"
+        subtitle="读取用户已安装的 FM27/爆棚补丁，英文原名始终保留"
+      >
+        <dl class="kv">
+          <div>
+            <dt>游戏安装目录</dt>
+            <dd><span class="sm-text-xs">{{ namePatch?.install_dir || '未检测到' }}</span></dd>
+          </div>
+          <div>
+            <dt>当前数据库版本</dt>
+            <dd>
+              <span class="sm-text-xs">{{ namePatch?.selected_version || '未检测到' }}</span>
+              <span class="sm-text-2xs sm-text-faint">可用版本：{{ namePatch?.versions?.join(' / ') || '—' }}</span>
+            </dd>
+          </div>
+          <div>
+            <dt>补丁检测状态</dt>
+            <dd>
+              <el-tag :type="namePatch?.patch_detected ? 'success' : 'info'" size="small">
+                {{ namePatch?.patch_detected ? '已检测到补丁目录' : '未检测到补丁目录' }}
+              </el-tag>
+              <span class="sm-text-2xs sm-text-faint">补丁由用户自行安装，本应用只读解析</span>
+            </dd>
+          </div>
+          <div>
+            <dt>最近扫描时间</dt>
+            <dd><span class="sm-text-xs">{{ namePatch?.scanned_at ? formatDateTime(namePatch.scanned_at) : '尚未扫描' }}</span></dd>
+          </div>
+          <div>
+            <dt>俱乐部中文名称</dt>
+            <dd>
+              <span class="sm-text-xs">{{ lastNameScan ? `${lastNameScan.club_names} 条解析结果` : '尚未扫描' }}</span>
+              <span v-if="nameScanApplied" class="sm-text-2xs sm-text-faint">
+                已写入 {{ nameScanApplied.clubs_with_chinese_name }} / {{ nameScanApplied.clubs_total }} 家俱乐部
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>球员中文名称</dt>
+            <dd>
+              <span class="sm-text-xs">{{ lastNameScan ? `${lastNameScan.player_names} 条补丁记录` : '尚未扫描' }}</span>
+              <span v-if="nameScanApplied" class="sm-text-2xs sm-text-faint">
+                已写入 {{ nameScanApplied.players_with_chinese_name }} / {{ nameScanApplied.players_total }} 名球员（官方词典 + 补丁）
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>无中文名称数量</dt>
+            <dd>
+              <span v-if="nameScanApplied" class="sm-text-xs">
+                球员 {{ nameScanApplied.players_without_chinese_name }}，俱乐部 {{ nameScanApplied.clubs_without_chinese_name }}
+              </span>
+              <span v-else class="sm-text-xs">扫描后显示，缺失时保留英文原名</span>
+            </dd>
+          </div>
+          <div>
+            <dt>解析失败文件</dt>
+            <dd>
+              <span class="sm-text-xs">{{ lastNameScan ? `${lastNameScan.failed_files} 个` : '尚未扫描' }}</span>
+              <span class="sm-text-2xs sm-text-faint">二进制 DBC/DAT 会记录原因，不按文本误读</span>
+            </dd>
+          </div>
+        </dl>
+        <div class="row">
+          <el-button size="small" :loading="scanningNames" @click="scanNames(false)">增量同步</el-button>
+          <el-button size="small" :loading="scanningNames" @click="scanNames(true)">重建索引</el-button>
+          <el-button size="small" :disabled="!namePatch" @click="exportNamePatchReport">导出扫描报告</el-button>
+        </div>
+        <p class="sm-text-2xs sm-text-faint">
+          只读扫描 FM27 数据库目录，不会覆盖原始数据库，也不会修改爆棚补丁文件。没有可信中文名时保留英文原名。
+        </p>
       </SectionCard>
 
       <SectionCard title="更新信息" subtitle="通过安装包更新">

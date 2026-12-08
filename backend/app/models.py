@@ -172,6 +172,9 @@ class Club(TimestampMixin, Base):
     fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
     uid: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
+    # 爆棚/FM27 官方中文名：只写游戏自身提供的译名，英文原名始终保留在 ``name``。
+    name_zh: Mapped[str | None] = mapped_column(String(128))
+    name_zh_source: Mapped[str | None] = mapped_column(String(48))
     nation: Mapped[str | None] = mapped_column(String(64))
     league: Mapped[str | None] = mapped_column(String(128))
     reputation: Mapped[int | None] = mapped_column(Integer)

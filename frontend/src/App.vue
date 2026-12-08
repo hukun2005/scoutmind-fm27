@@ -94,7 +94,7 @@ function toggleCollapsed(): void {
 const saveModel = computed<number | null>({
   get: () => session.activeSaveId,
   set: (value) => {
-    session.selectSave(value)
+    void session.selectSave(value)
   },
 })
 

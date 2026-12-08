@@ -52,6 +52,9 @@ class TransferLedgerRepository:
             select(FmSave).where(FmSave.user_id == user.id, FmSave.name == name)
         )
         if save is None:
+            # 保证同一用户只有一条活动存档，避免多存档同时 is_active 造成读错存档。
+            for other in self.db.scalars(select(FmSave).where(FmSave.user_id == user.id)):
+                other.is_active = False
             save = FmSave(
                 user_id=user.id,
                 name=name,

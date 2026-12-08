@@ -11,6 +11,7 @@ import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { asApiError, type ApiError } from '../api/client'
 import { getSquadOverview, listSquadProfiles } from '../api/squad'
+import { reconcileUserClub } from '../api/saves'
 import ChartCard from '../components/ChartCard.vue'
 import DataTable from '../components/DataTable.vue'
 import EChart from '../components/EChart.vue'
@@ -484,10 +485,25 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    const result = await getSquadOverview({
+    let result = await getSquadOverview({
       save_id: session.activeSaveId ?? undefined,
       profile: selectedProfile.value || undefined,
     })
+    // 换队/换存档后本队指针可能仍指向旧球队；阵容为空时按最近扫描报文自动核对一次。
+    if (result.squad_size === 0 && session.activeSaveId) {
+      try {
+        const fix = await reconcileUserClub(session.activeSaveId)
+        if (fix.changed && fix.club_name) {
+          ElMessage.info(`已按最近扫描把本队修正为「${fix.club_name}」`)
+          result = await getSquadOverview({
+            save_id: session.activeSaveId,
+            profile: selectedProfile.value || undefined,
+          })
+        }
+      } catch {
+        // 核对失败不影响页面展示，错误仍由后续空阵容提示呈现。
+      }
+    }
     if (seq !== loadSeq) return
     overview.value = result
     weightDraft.value = { ...result.profile.weights }
@@ -590,7 +606,7 @@ onMounted(async () => {
     >
       <template #meta>
         <span class="squad-meta">当前存档 {{ displayText(session.activeSave?.name) }}</span>
-        <span v-if="overview?.club" class="squad-meta">本队 {{ overview.club.name }}</span>
+        <span v-if="overview?.club" class="squad-meta">本队 {{ overview.club.name_zh ? `${overview.club.name_zh}（${overview.club.name}）` : overview.club.name }}</span>
         <span v-if="overview?.profile" class="squad-meta">模板 {{ overview.profile.name }}</span>
       </template>
       <template #actions>
@@ -694,7 +710,7 @@ onMounted(async () => {
 
         <div class="squad-hero__identity">
           <span class="sm-section-label">本队概览</span>
-          <h2 class="squad-hero__club">{{ overview.club ? overview.club.name : '未指定本队' }}</h2>
+          <h2 class="squad-hero__club">{{ overview.club ? (overview.club.name_zh ? `${overview.club.name_zh}（${overview.club.name}）` : overview.club.name) : '未指定本队' }}</h2>
           <p class="squad-hero__meta">
             {{ overview.club
               ? `${overview.club.league ?? '联赛未知'} · ${overview.club.nation ?? '国家未知'}`

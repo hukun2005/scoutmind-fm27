@@ -60,6 +60,7 @@ from .api import (
     routes_system,
     routes_transfers,
     routes_visualization,
+    routes_localization,
 )
 from .api.deps import require_token
 from .config import settings
@@ -207,6 +208,7 @@ def create_app() -> FastAPI:
         routes_search.router,
         routes_system.router,
         routes_visualization.router,
+        routes_localization.router,
     ):
         app.include_router(router, prefix=API_PREFIX, dependencies=[Depends(require_token)])
 

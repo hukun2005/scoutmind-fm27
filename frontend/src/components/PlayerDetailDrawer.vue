@@ -144,7 +144,9 @@ const identityLine = computed(() => {
 const clubLine = computed(() => {
   const current = summary.value?.current_club ?? summary.value?.club
   const registered = summary.value?.registered_club
-  if (summary.value?.loan_status === 'free_agent' || (!current && !registered)) return '自由球员'
+  if (summary.value?.loan_status === 'free_agent') return '自由球员'
+  if (summary.value?.loan_status === 'registered_elsewhere' && registered) return `注册归属：${registered}（当前俱乐部未知）`
+  if (summary.value?.loan_status === 'unknown' || (!current && !registered)) return '所属俱乐部未知（待验证）'
   if (summary.value?.loan_status === 'on_loan' && current && registered) {
     return `目前效力：${current} · 注册归属：${registered} · 租借中`
   }

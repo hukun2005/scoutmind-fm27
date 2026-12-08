@@ -447,7 +447,13 @@ def _squad_overview(
         )
     return {
         "save_id": save_id,
-        "club": {"id": club.id, "name": club.name, "league": club.league, "nation": club.nation},
+        "club": {
+            "id": club.id,
+            "name": club.name,
+            "name_zh": getattr(club, "name_zh", None),
+            "league": club.league,
+            "nation": club.nation,
+        },
         "squad_size": len(players),
         "score": score,
         "profile": profile,

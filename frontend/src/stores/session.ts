@@ -8,6 +8,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { getBootstrap } from '../api/bootstrap'
+import { activateSave } from '../api/saves'
 import { asApiError, getAuthToken, onUnauthorized, setAuthToken, type ApiError } from '../api/client'
 import type { BootstrapMeta, Capabilities, DataSourceCount, Save } from '../types/bootstrap'
 
@@ -97,7 +98,8 @@ export const useSessionStore = defineStore('session', () => {
       const stored = readStoredSaveId()
       const storedValid = stored !== null && ids.includes(stored)
       const activeValid = data.active_save_id !== null && ids.includes(data.active_save_id)
-      const nextId = storedValid ? stored : activeValid ? data.active_save_id : (ids[0] ?? null)
+      // 后端活动存档是唯一事实来源；localStorage 只作为后端没有活动存档时的兜底。
+      const nextId = activeValid ? data.active_save_id : storedValid ? stored : (ids[0] ?? null)
       activeSaveId.value = nextId
       persistSaveId(nextId)
       dataRevision.value += 1
@@ -111,11 +113,18 @@ export const useSessionStore = defineStore('session', () => {
 
   /**
    * Switch the save used by every data surface.
+   *
+   * 选择必须写回后端（`POST /saves/{id}/activate`）：只改 localStorage 会让后端继续把读取器的
+   * 扫描结果写进旧存档，阵容分析就会一直显示旧球队。
    * @param saveId Save identifier, or `null` to clear the selection.
    */
-  function selectSave(saveId: number | null): void {
+  async function selectSave(saveId: number | null): Promise<void> {
+    if (saveId !== null) {
+      await activateSave(saveId)
+    }
     activeSaveId.value = saveId
     persistSaveId(saveId)
+    dataRevision.value += 1
   }
 
   /**

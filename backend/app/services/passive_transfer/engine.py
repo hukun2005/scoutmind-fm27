@@ -818,6 +818,9 @@ def ensure_save_for_scope(
                 )
             )
     if save is None:
+        # 同一用户只允许一条活动存档；否则读取器会把新存档的扫描结果写进旧存档。
+        for other in db.scalars(select(FmSave).where(FmSave.user_id == user.id)):
+            other.is_active = False
         save = FmSave(
             user_id=user.id,
             name=resolved_name,
