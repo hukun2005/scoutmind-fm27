@@ -23,6 +23,7 @@ import InsightPanel from '../components/InsightPanel.vue'
 import KpiCard from '../components/KpiCard.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import PageHeader from '../components/PageHeader.vue'
+import PlayerName from '../components/PlayerName.vue'
 import ScoreBadge from '../components/ScoreBadge.vue'
 import SectionCard from '../components/SectionCard.vue'
 import AppTag from '../components/AppTag.vue'
@@ -136,16 +137,16 @@ const budgetFit = computed<{ text: string; tone: InsightTone }>(() => {
   }
   const value = target.cost_estimate.market_value
   if (value === null) {
-    return { text: `预算上限 ${formatMoney(budget)}；${target.player.name} 身价缺失，无法判断适配。`, tone: 'warning' }
+    return { text: `预算上限 ${formatMoney(budget)}；${playerDisplayName(target.player)} 身价缺失，无法判断适配。`, tone: 'warning' }
   }
   if (value <= budget) {
     return {
-      text: `预算上限 ${formatMoney(budget)}，${target.player.name} 身价 ${formatMoney(value)}，在预算内。`,
+      text: `预算上限 ${formatMoney(budget)}，${playerDisplayName(target.player)} 身价 ${formatMoney(value)}，在预算内。`,
       tone: 'success',
     }
   }
   return {
-    text: `预算上限 ${formatMoney(budget)}，${target.player.name} 身价 ${formatMoney(value)}，超出 ${formatMoney(value - budget)}。`,
+    text: `预算上限 ${formatMoney(budget)}，${playerDisplayName(target.player)} 身价 ${formatMoney(value)}，超出 ${formatMoney(value - budget)}。`,
     tone: 'warning',
   }
 })
@@ -211,7 +212,7 @@ const insightItems = computed<InsightItem[]>(() => {
   if (target) {
     items.push({
       label: '最高评分',
-      text: `${target.player.name} · ${formatDecimal(target.score, 1)} 分 · ${target.grade_label ?? '等级数据不足'}`,
+      text: `${playerDisplayName(target.player)} · ${formatDecimal(target.score, 1)} 分 · ${target.grade_label ?? '等级数据不足'}`,
     })
     items.push({ label: '最强项', text: target.strengths[0] ?? '属性数据不足，无法判断强项' })
     items.push({
@@ -278,7 +279,7 @@ const radarOption = computed(() => {
   const dimensions = selectedPlayers.value[0]?.dimensions ?? []
   const labels = dimensions.map((dimension) => dimension.label.replace(/（.*?）/, ''))
   const series: RadarSeries[] = selectedPlayers.value.map((item) => ({
-    name: item.player.name,
+    name: playerDisplayName(item.player),
     values: item.dimensions.map((dimension) => dimension.value),
   }))
   return buildRadarChart(labels, series)
@@ -422,7 +423,7 @@ async function openShortlist(id: number): Promise<void> {
 async function followCandidate(row: PlayerScore): Promise<void> {
   try {
     await addWatchlistItem({ instance_id: row.player.instance_id })
-    ElMessage.success(`已关注 ${row.player.name}`)
+    ElMessage.success(`已关注 ${playerDisplayName(row.player)}`)
   } catch (caught) {
     ElMessage.warning(asApiError(caught).message)
   }
@@ -432,6 +433,31 @@ async function followCandidate(row: PlayerScore): Promise<void> {
 function openCandidate(row: PlayerScore): void {
   void router.push(`/players/${row.player.instance_id}`)
 }
+
+/** 推荐解释抽屉：逐项展示评分依据，数据来自同一次搜索响应。 */
+const whyVisible = ref(false)
+const whyRow = ref<PlayerScore | null>(null)
+
+function openWhy(row: PlayerScore): void {
+  whyRow.value = row
+  whyVisible.value = true
+}
+
+const whyDimensions = computed(() => {
+  const row = whyRow.value
+  if (!row) return []
+  return [...row.dimensions].sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0))
+})
+
+const whySummary = computed(() => {
+  const row = whyRow.value
+  if (!row) return ''
+  const parts: string[] = []
+  if (row.grade) parts.push(`推荐等级 ${row.grade}${row.grade_label ? `（${row.grade_label}）` : ''}`)
+  if (row.score !== null) parts.push(`综合评分 ${formatDecimal(row.score, 1)}`)
+  if (row.score_coverage !== undefined) parts.push(`数据覆盖 ${formatPercent(row.score_coverage, 0)}`)
+  return parts.join('；')
+})
 
 /** 推荐评级的统一语义色。 */
 function gradeTone(grade: string | undefined): TagTone {
@@ -532,7 +558,7 @@ onMounted(() => {
         <article v-for="(item, index) in rankedCandidates.slice(0, 3)" :key="item.player.instance_id" class="opp-card">
           <header class="opp-card__head">
             <div class="opp-card__titles">
-              <p class="opp-card__name">{{ displayText(item.player.name) }} <span class="opp-card__rank">#{{ index + 1 }}</span></p>
+              <p class="opp-card__name">{{ playerDisplayName(item.player) }} <span class="opp-card__rank">#{{ index + 1 }}</span></p>
               <p class="opp-card__meta">
                 {{ item.player.age === null ? EMPTY : `${item.player.age} 岁` }} ·
                 {{ positionLabel(item.player.position) }} · {{ displayText(item.player.club) }}
@@ -726,6 +752,7 @@ onMounted(() => {
             :tone="gradeTone(row.grade)"
           />
           <template v-else-if="column.prop === 'actions'">
+            <el-button link size="small" @click.stop="openWhy(row)">为什么</el-button>
             <el-button link size="small" @click.stop="openCandidate(row)">详情</el-button>
             <el-button link size="small" type="primary" @click.stop="followCandidate(row)">关注</el-button>
           </template>
@@ -733,6 +760,79 @@ onMounted(() => {
         </template>
       </DataTable>
     </SectionCard>
+
+    <el-drawer v-model="whyVisible" title="为什么推荐这名球员" size="620px">
+      <template v-if="whyRow">
+        <h3 class="why__title">
+          <PlayerName :name="whyRow.player.name" :name-zh="whyRow.player.name_zh" size="lg" />
+          <AppTag
+            :tag="`grade_${whyRow.grade ?? 'insufficient'}`"
+            :label="`${whyRow.grade ?? '—'} · ${whyRow.grade_label ?? '数据不足'}`"
+            :tone="gradeTone(whyRow.grade)"
+          />
+        </h3>
+        <p class="sm-text-sm sm-text-muted">{{ whySummary }}</p>
+
+        <el-descriptions :column="2" border size="small" class="why__facts">
+          <el-descriptions-item label="位置">{{ positionLabel(whyRow.player.position) }}</el-descriptions-item>
+          <el-descriptions-item label="年龄">{{ displayText(whyRow.player.age) }}</el-descriptions-item>
+          <el-descriptions-item label="俱乐部">{{ displayText(whyRow.player.club) }}</el-descriptions-item>
+          <el-descriptions-item label="身价">{{ formatMoney(whyRow.player.market_value) }}</el-descriptions-item>
+          <el-descriptions-item label="合同到期">{{ whyRow.player.contract_end ?? EMPTY }}</el-descriptions-item>
+          <el-descriptions-item label="算法版本">{{ whyRow.algorithm_version }}</el-descriptions-item>
+        </el-descriptions>
+
+        <h4 class="why__section">六个维度怎么算的</h4>
+        <el-table :data="whyDimensions" size="small" border>
+          <el-table-column prop="label" label="维度" width="120" />
+          <el-table-column label="权重" width="72" align="right">
+            <template #default="{ row }">{{ formatPercent(row.weight, 0) }}</template>
+          </el-table-column>
+          <el-table-column label="得分" width="72" align="right">
+            <template #default="{ row }">{{ formatDecimal(row.value, 1) }}</template>
+          </el-table-column>
+          <el-table-column prop="evidence" label="依据" min-width="220" />
+          <el-table-column label="缺失字段" width="140">
+            <template #default="{ row }">{{ row.missing?.length ? row.missing.join('、') : '—' }}</template>
+          </el-table-column>
+        </el-table>
+
+        <h4 class="why__section">强项与风险</h4>
+        <div class="why__columns">
+          <div>
+            <p class="sm-label">强项</p>
+            <ul class="recruit__list">
+              <li v-for="item in whyRow.strengths" :key="item">{{ item }}</li>
+              <li v-if="whyRow.strengths.length === 0">没有足够属性判断强项</li>
+            </ul>
+          </div>
+          <div>
+            <p class="sm-label">风险</p>
+            <ul class="recruit__list">
+              <li v-for="item in whyRow.risks" :key="item">{{ item }}</li>
+              <li v-if="whyRow.risks.length === 0">暂无显著风险</li>
+            </ul>
+          </div>
+        </div>
+
+        <el-alert
+          v-if="dataGaps.length > 0"
+          class="recruit__gaps"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="评分缺口"
+        >
+          <ul class="recruit__list">
+            <li v-for="gap in dataGaps" :key="gap">{{ gap }}</li>
+          </ul>
+        </el-alert>
+        <p class="sm-text-2xs sm-text-faint">{{ gradeRules }}</p>
+        <p class="sm-text-2xs sm-text-faint">
+          评分由确定性算法按位置模板加权得出，AI 不参与打分；缺失维度不按 0 分计入，而是从覆盖率中扣除。
+        </p>
+      </template>
+    </el-drawer>
 
     <SectionCard
       v-if="radarOption"
@@ -751,7 +851,7 @@ onMounted(() => {
           size="small"
           @close="toggleCompare(item.player.instance_id)"
         >
-          {{ item.player.name }} · {{ formatDecimal(item.score, 1) }}
+          {{ playerDisplayName(item.player) }} · {{ formatDecimal(item.score, 1) }}
         </el-tag>
         <el-button size="small" text @click="selected = []">清空</el-button>
       </div>
@@ -816,7 +916,7 @@ onMounted(() => {
         <ol class="recruit__shortlist-items">
           <li v-for="item in openedShortlist.items" :key="item.rank">
             <div class="sm-row sm-row--between">
-              <strong>{{ item.rank }}. {{ item.player.name }}</strong>
+              <strong>{{ item.rank }}. {{ playerDisplayName(item.player) }}</strong>
               <span class="sm-num">{{ formatDecimal(item.score, 1) }}</span>
             </div>
             <p class="sm-text-xs sm-text-2">{{ item.reason }}</p>
@@ -1138,5 +1238,28 @@ onMounted(() => {
   color: var(--sm-text-secondary);
   font-size: var(--sm-fs-2xs);
   white-space: nowrap;
+}
+
+.why__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+  font-size: var(--sm-fs-lg);
+}
+
+.why__facts {
+  margin: 12px 0 16px;
+}
+
+.why__section {
+  margin: 18px 0 8px;
+  font-size: var(--sm-fs-sm);
+}
+
+.why__columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
 }
 </style>

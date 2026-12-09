@@ -569,7 +569,11 @@ def _row_summary(
 ) -> dict[str, object]:
     club = clubs.get(row.club_id) if row.club_id else None
     relation = _club_relation_fields(
-        row.club_id, clubs, (ownership or {}).get(int(row.instance_id))
+        row.club_id,
+        clubs,
+        (ownership or {}).get(int(row.instance_id)),
+        wage=row.wage,
+        contract_end=row.contract_end,
     )
     return {
         "instance_id": row.instance_id,
@@ -616,7 +620,11 @@ def _snapshot_summary(
 ) -> dict[str, object]:
     club = clubs.get(instance.club_id) if instance.club_id else None
     relation = _club_relation_fields(
-        instance.club_id, clubs, (ownership or {}).get(int(instance.id))
+        instance.club_id,
+        clubs,
+        (ownership or {}).get(int(instance.id)),
+        wage=snapshot.wage if snapshot else None,
+        contract_end=snapshot.contract_end if snapshot else None,
     )
     return {
         "instance_id": instance.id,
@@ -702,14 +710,28 @@ def _club_relation_fields(
     current_club_id: int | None,
     clubs: dict[int, Club],
     ownership: tuple[int | None, int | None] | None,
+    *,
+    wage: int | None = None,
+    contract_end: date | None = None,
 ) -> dict[str, object]:
-    """当前效力/注册归属/租借状态的统一载荷（球员列表与详情共用）。"""
+    """当前效力/注册归属/租借状态的统一载荷（球员列表与详情共用）。
+
+    ``club_id`` 为空 **不等于** 自由球员：只有「没有母队/租借队证据，且没有任何合同或工资证据」
+    才标记为 ``free_agent``；有合同/工资证据说明他仍注册在某处，显示 ``unknown`` 并保留待验证。
+    """
     parent_id, loan_id = ownership if ownership else (None, None)
     current = clubs.get(current_club_id) if current_club_id else None
     registered_id = parent_id or current_club_id
     registered = clubs.get(registered_id) if registered_id else None
+    has_contract_evidence = bool(wage) or contract_end is not None
     if current_club_id is None:
-        loan_status = "free_agent"
+        if parent_id or loan_id:
+            loan_status = "registered_elsewhere"
+        elif has_contract_evidence:
+            # 仍显示有工资或合同：说明他注册在某处，只是俱乐部字段缺失，不能当自由球员。
+            loan_status = "unknown"
+        else:
+            loan_status = "free_agent"
     elif parent_id and parent_id != current_club_id:
         loan_status = "on_loan"
     else:

@@ -82,15 +82,24 @@ def test_loaned_out_player_is_not_counted_in_first_team(db, save):
     assert record.loan_club_name == "Kingsport City"
 
 
-def test_free_agent_has_no_club_and_is_not_a_loan(db, save):
-    """没有俱乐部的球员显示为自由球员，不能保留失效的历史俱乐部或伪造租借。"""
-    document = scan_document(players=[player_row("P1", "Free Agent", club_uid=None)])
+def test_free_agent_requires_no_club_and_no_contract_evidence(db, save):
+    """无俱乐部且无工资/合同证据才显示自由球员；有合同证据时保持待验证。"""
+    document = scan_document(
+        players=[
+            player_row("P1", "Free Agent", club_uid=None, wage=0, contract_end=None),
+            player_row("P2", "Contracted Unknown", club_uid=None, wage=40_000, contract_end="2029-06-30"),
+        ]
+    )
     import_document(db, document)
 
     row = list_players(db, save.id, PlayerFilter(query="Free Agent"), limit=10)["items"][0]
     assert row["current_club"] is None
     assert row["registered_club"] is None
     assert row["loan_status"] == "free_agent"
+
+    unknown = list_players(db, save.id, PlayerFilter(query="Contracted Unknown"), limit=10)["items"][0]
+    assert unknown["current_club"] is None
+    assert unknown["loan_status"] == "unknown"
     assert db.query(LoanRecord).count() == 0
 
 

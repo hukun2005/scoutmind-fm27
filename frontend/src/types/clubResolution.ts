@@ -23,7 +23,7 @@ export interface ClubSearchResponse {
 
 /** `GET`/`PUT /saves/{id}/user-club` 的响应。 */
 export interface UserClubResponse {
-  club: { id: number; name: string; league: string | null; nation: string | null; reputation?: number | null } | null
+  club: { id: number; name: string; name_zh?: string | null; league: string | null; nation: string | null; reputation?: number | null } | null
   source: string | null
   source_label: string | null
   confidence: number | null

@@ -990,6 +990,10 @@ const LOAN_LABELS: Record<string, string> = {
   none: '无',
   loaned_in: '租入',
   loaned_out: '外租',
+  permanent: '自有',
+  on_loan: '租借中',
+  free_agent: '自由球员',
+  registered_elsewhere: '注册在其他队',
   unknown: '未知',
 }
 

@@ -66,6 +66,7 @@ import {
   formatSignedInt,
   formatSignedMoney,
   toFiniteNumber,
+  rowPlayerName,
 } from '../utils/format'
 import PlayerName from '../components/PlayerName.vue'
 import {
@@ -286,7 +287,7 @@ const similarColumns: TableColumn<SimilarTransferItem>[] = [
     prop: 'transfer',
     label: '球员',
     minWidth: 150,
-    formatter: (row) => displayText(row.transfer.player_name),
+    formatter: (row) => rowPlayerName(row.transfer),
   },
   { prop: 'similarity', label: '相似度', width: 92, align: 'right' },
   {

@@ -300,6 +300,7 @@ def club(
     return {
         "id": found.id,
         "name": found.name,
+        "name_zh": found.name_zh,
         "league": found.league,
         "nation": found.nation,
         "reputation": found.reputation,

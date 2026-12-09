@@ -26,6 +26,8 @@ from sqlalchemy.orm import Session
 
 from ..models import (
     FmSave,
+    PlayerInstance,
+    PlayerSnapshot,
     Transfer,
     TransferClause,
     TransferLearningSession,
@@ -586,6 +588,58 @@ def _learning_session(session: Session, save_id: int) -> TransferLearningSession
     return row
 
 
+def save_start_date(session: Session, save_id: int) -> date | None:
+    """存档起始边界：优先使用已持久化的字段，否则取存档内最早可信快照日期并写回。"""
+    save = session.get(FmSave, save_id)
+    if save is not None and save.start_game_date is not None:
+        return save.start_game_date
+    value = session.scalar(
+        select(func.min(PlayerSnapshot.game_date))
+        .join(PlayerInstance, PlayerInstance.id == PlayerSnapshot.player_instance_id)
+        .where(PlayerInstance.fm_save_id == save_id, PlayerSnapshot.game_date.is_not(None))
+    )
+    if value is not None and save is not None:
+        save.start_game_date = value
+        save.start_season = transfer_windows.season_for_date(value)
+        session.flush()
+    return value
+
+
+def _latest_transfer_season(session: Session, save_id: int) -> str | None:
+    """存档里最近的赛季标签；没有可用日期时的兜底。"""
+    return session.scalar(
+        select(Transfer.season)
+        .where(Transfer.fm_save_id == save_id, Transfer.season.is_not(None))
+        .order_by(Transfer.season.desc())
+        .limit(1)
+    )
+
+
+def _learning_data_source(session: Session, save_id: int, clock) -> dict[str, Any]:  # noqa: ANN001
+    """AI 学习与市场基线使用的赛季来源；优先当前存档日期，其次最近有数据的赛季。"""
+    game_date = clock.game_date if getattr(clock, "is_verified", False) else None
+    if game_date is not None:
+        season = transfer_windows.season_for_date(game_date)
+        scope = "current_season"
+        description = "AI 学习使用当前存档赛季的真实转会（不含注册变更与历史窗口）"
+    else:
+        season = _latest_transfer_season(session, save_id)
+        scope = "latest_season" if season else "unknown"
+        description = (
+            "存档未提供可信游戏日期，暂用最近有数据的赛季"
+            if season
+            else "没有可用赛季数据：学习结果只基于本存档已导入的交易"
+        )
+    return {
+        "season": season,
+        "label": f"{season} 赛季" if season else "赛季未知",
+        "scope": scope,
+        "game_date": game_date.isoformat() if game_date else None,
+        "start_date": (start.isoformat() if (start := save_start_date(session, save_id)) else None),
+        "description": description,
+    }
+
+
 def market_learning_status(session: Session, save_id: int) -> dict[str, Any]:
     """前端「市场学习状态」所需数据：窗口、覆盖、条款、最近学习时间。"""
     clock = game_clock.resolve(session, save_id)
@@ -596,11 +650,28 @@ def market_learning_status(session: Session, save_id: int) -> dict[str, Any]:
     )
     evidence = market_coverage.breakdown(session, save_id)
     initialization = initialization_state(session, save_id)
+    data_source = _learning_data_source(session, save_id, clock)
+    isolated_registration_changes = int(
+        session.scalar(
+            select(func.count())
+            .select_from(Transfer)
+            .where(Transfer.fm_save_id == save_id, Transfer.source == "fm27_club_join")
+        )
+        or 0
+    )
     return {
         "save_id": save_id,
         "game_date": clock.to_meta(),
         "windows": coverage["windows"],
         "coverage": coverage,
+        "data_source": data_source,
+        # 历史样本隔离审计：注册变更不进入学习与统计，但保留原始证据与原因。
+        "isolated_samples": {
+            "reason": "registration_changes_before_save_boundary",
+            "source": "fm27_club_join",
+            "count": isolated_registration_changes,
+            "policy": "不参与 AI 学习、不计入当前存档转会统计，原始记录保留",
+        },
         "transfers": {
             **evidence.payload(),
             "clauses": clause_counts["total"],
@@ -771,6 +842,14 @@ def initialize_market(
         league=scope_league,
         trusted_game_date=window_trust,
     )
+    save_start = save_start_date(session, save_id)
+    if save_start is not None:
+        # 存档起始边界之前结束的历史窗口不回填、不扫描、不生成学习批次。
+        windows = [
+            window
+            for window in windows
+            if window.end_date is None or window.end_date >= save_start
+        ]
     window_states = [
         {
             "season_id": window.season_id,
@@ -853,10 +932,13 @@ def initialize_market(
     season = None
     if game_date is not None:
         season = transfer_windows.season_for_date(game_date)
-    knowledge: dict[str, Any] = {"all": market_knowledge.market_baseline(session, save_id, {"season": season})}
+    knowledge_criteria: dict[str, Any] = {"season": season, "strict_season": True}
+    if save_start is not None:
+        knowledge_criteria["min_date"] = save_start.isoformat()
+    knowledge: dict[str, Any] = {"all": market_knowledge.market_baseline(session, save_id, knowledge_criteria)}
     for group in _POSITION_GROUPS:
         knowledge[group] = market_knowledge.market_baseline(
-            session, save_id, {"season": season, "position_group": group}
+            session, save_id, {**knowledge_criteria, "position_group": group}
         )
     sample = knowledge["all"]["sample_size"]
     report(

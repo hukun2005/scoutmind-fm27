@@ -48,6 +48,8 @@ class MarketScope:
     league: str | None = None
     club_id: int | None = None
     save_ids: tuple[int, ...] | None = None
+    # 存档边界：只统计该日期（含）之后实际发生的交易。
+    min_date: date | None = None
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -57,6 +59,7 @@ class MarketScope:
             "league": self.league,
             "club_id": self.club_id,
             "scope": "current_save" if self.save_ids else "all_saves",
+            "min_date": self.min_date.isoformat() if self.min_date else None,
         }
 
 
@@ -135,6 +138,8 @@ def collect_market(session: Session, scope: MarketScope) -> dict[str, Any]:
             func.lower(Transfer.transfer_type).not_in(NON_STAT_TYPES),
             # 合成演示数据（source=synthetic_fixture）只能用于测试，绝不能进入真实存档的市场知识。
             or_(Transfer.source.is_(None), Transfer.source.not_like("synthetic%")),
+            # 快照对比得到的注册变更没有费用/类型，不属于成交样本，不能进入学习。
+            or_(Transfer.source.is_(None), Transfer.source != "fm27_club_join"),
         )
     )
     if scope.save_ids:
@@ -143,6 +148,8 @@ def collect_market(session: Session, scope: MarketScope) -> dict[str, Any]:
         stmt = stmt.where(Transfer.season == scope.season)
     if scope.club_id is not None:
         stmt = stmt.where(or_(Transfer.from_club_id == scope.club_id, Transfer.to_club_id == scope.club_id))
+    if scope.min_date is not None:
+        stmt = stmt.where(Transfer.transfer_date >= scope.min_date)
     rows = session.execute(stmt).all()
 
     total = 0
@@ -229,24 +236,42 @@ def collect_market(session: Session, scope: MarketScope) -> dict[str, Any]:
 
 
 def market_baseline(session: Session, save_id: int, criteria: dict[str, Any] | None = None) -> dict[str, Any]:
-    """当前赛季 → 同存档历史 → 跨存档历史的回退式市场基准。"""
+    """市场基准：默认按 当前赛季 → 同存档历史 → 跨存档历史 回退。
+
+    ``criteria["strict_season"]`` 为真时只使用当前赛季的真实成交，不回退到历史赛季
+    （新开档的学习不需要上一个夏窗/冬窗的数据）。
+    """
     data = criteria or {}
     position_group = str(data["position_group"]) if data.get("position_group") else None
     age_band = str(data["age_band"]) if data.get("age_band") else None
     league = str(data["league"]) if data.get("league") else None
     current_season = str(data["season"]) if data.get("season") else _latest_season(session, save_id)
+    strict_season = bool(data.get("strict_season"))
+    raw_min_date = data.get("min_date")
+    if isinstance(raw_min_date, str) and raw_min_date:
+        min_date = date.fromisoformat(raw_min_date[:10])
+    elif isinstance(raw_min_date, date):
+        min_date = raw_min_date
+    else:
+        min_date = None
 
     base = MarketScope(
         position_group=position_group,
         age_band=age_band,
         league=league,
         club_id=int(data["club_id"]) if data.get("club_id") else None,
+        min_date=min_date,
     )
     scopes = [
         ("current_season", replace(base, season=current_season, save_ids=(save_id,))),
-        ("same_save_history", replace(base, season=None, save_ids=(save_id,))),
-        ("cross_save", replace(base, season=None, save_ids=None)),
     ]
+    if not strict_season:
+        scopes.extend(
+            [
+                ("same_save_history", replace(base, season=None, save_ids=(save_id,))),
+                ("cross_save", replace(base, season=None, save_ids=None)),
+            ]
+        )
     fallback_chain: list[dict[str, Any]] = []
     collected: list[tuple[str, dict[str, Any]]] = []
     for name, scope in scopes:
@@ -268,7 +293,7 @@ def market_baseline(session: Session, save_id: int, criteria: dict[str, Any] | N
     source, market = collected[-1]
     # 仍然不足时扩大范围：先放宽位置/年龄，再放宽联赛。
     widened: dict[str, Any] | None = None
-    if market["sample_size"] < MIN_SAMPLE and (position_group or age_band or league):
+    if not strict_season and market["sample_size"] < MIN_SAMPLE and (position_group or age_band or league):
         widened_scope = replace(base, season=None, position_group=None, age_band=None, save_ids=None)
         widened_stats = collect_market(session, widened_scope)
         widened = {"scope": widened_scope.describe(), "sample_size": widened_stats["sample_size"]}

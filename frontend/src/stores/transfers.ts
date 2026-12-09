@@ -27,6 +27,7 @@ export const useTransfersStore = defineStore('transfers', () => {
   const items = ref<Transfer[]>([])
   const total = ref(0)
   const coverage = ref<CoverageMap>({})
+  const sources = ref<Record<string, number>>({})
   const loading = ref(false)
   const error = ref<ApiError | null>(null)
   const stats = ref<TransferStatsResponse | null>(null)
@@ -57,11 +58,14 @@ export const useTransfersStore = defineStore('transfers', () => {
         min_age: filters.min_age,
         max_age: filters.max_age,
         sort: filters.sort,
+        include_registration_changes: filters.include_registration_changes,
+        search: filters.search,
         limit: pageSize.value,
         offset: (page.value - 1) * pageSize.value,
       })
       if (seq !== listSeq) return
       items.value = response.items ?? []
+      sources.value = response.sources ?? {}
       total.value = response.total ?? 0
       coverage.value = response.coverage ?? {}
       useSessionStore().markSources(items.value.map((item) => item.source))
@@ -157,6 +161,7 @@ export const useTransfersStore = defineStore('transfers', () => {
     items,
     total,
     coverage,
+    sources,
     loading,
     error,
     stats,

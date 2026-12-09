@@ -528,6 +528,8 @@ def convert_document(
             "observed_at": _naive_utc(observed_at).isoformat(),
             "game_date": game_date.isoformat() if game_date else None,
             "user_club_uid": _club_uid(user_club_name) if user_club_name else None,
+            # 存档基础货币：游戏 dump 自己声明的币种，用来补齐转会记录里缺失的币种字段。
+            "base_currency": _text(meta.get("currency")) or None,
         },
         "manager": (
             {"name": manager_name, "source": "upstream_meta", "confidence": "low"}

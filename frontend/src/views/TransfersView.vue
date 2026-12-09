@@ -56,6 +56,7 @@ import {
   formatMonths,
   formatPercent,
   playerDisplayName,
+  rowPlayerName,
 } from '../utils/format'
 import { describeCurrencyTrace, formatDisplayMoneyWithTrace } from '../utils/currency'
 import {
@@ -184,7 +185,8 @@ const reviewLoading = ref(false)
 const reviewError = ref<ApiError | null>(null)
 
 const candidates = ref<CandidateRow[]>([])
-/** Observability counters for the summary; `null` means the interface has not answered yet. */
+/** Observability counters for the summary; 
+ull` means the interface has not answered yet. */
 const candidateCount = ref<number | null>(null)
 const candidateBusy = ref(false)
 const candidateError = ref<ApiError | null>(null)
@@ -436,7 +438,7 @@ function filterByClub(signal: ClubSignal): void {
 
 const transferColumns: TableColumn<Transfer>[] = [
   { prop: 'transfer_date', label: '日期', width: 104, sortable: true, formatter: (row) => formatDate(row.transfer_date) },
-  { prop: 'player_name', label: '球员', minWidth: 150, showOverflowTooltip: true, formatter: (row) => displayText(row.player_name) },
+  { prop: 'player_name', label: '球员', minWidth: 150, showOverflowTooltip: true, formatter: (row) => rowPlayerName(row) },
   {
     prop: 'clubs',
     label: '从 → 到',
@@ -444,7 +446,7 @@ const transferColumns: TableColumn<Transfer>[] = [
     sortable: true,
     formatter: (row) => `${displayText(row.from_club)} → ${displayText(row.to_club)}`,
   },
-  { prop: 'transfer_type', label: '类型', width: 96, sortable: true, formatter: (row) => transferTypeLabel(row.transfer_type) },
+  { prop: 'transfer_type', label: '类型', width: 96, sortable: true, formatter: (row) => transferTypeLabel(row.transfer_type, row.source) },
   { prop: 'status', label: '状态', width: 84, formatter: (row) => transferStatusLabel(row.status) },
   { prop: 'base_fee', label: '基础费用', width: 114, align: 'right', sortable: true, title: '币种随记录，悬停单元格查看确切金额与币种' },
   { prop: 'addons_potential', label: '附加条款', width: 114, align: 'right', sortable: true, title: '不计入已支付金额；币种随记录' },
@@ -463,7 +465,7 @@ function sortValue(row: Transfer, prop: string): string | number | null {
     case 'transfer_date':
       return row.transfer_date
     case 'transfer_type':
-      return row.transfer_type ? transferTypeLabel(row.transfer_type) : null
+      return row.transfer_type ? transferTypeLabel(row.transfer_type, row.source) : null
     case 'clubs':
       return row.from_club
     case 'base_fee':
@@ -591,7 +593,7 @@ const typeGroups = computed(() => {
 const pendingOnPage = computed(() => transfers.items.filter((row) => row.status === 'pending').length)
 
 const similarColumns: TableColumn<SimilarTransferItem>[] = [
-  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => displayText(row.transfer.player_name) },
+  { prop: 'player', label: '球员', minWidth: 150, formatter: (row) => rowPlayerName(row.transfer) },
   { prop: 'similarity', label: '相似度', width: 92, align: 'right' },
   { prop: 'date', label: '日期', width: 104, formatter: (row) => formatDate(row.transfer.transfer_date) },
   {
@@ -607,14 +609,14 @@ const similarColumns: TableColumn<SimilarTransferItem>[] = [
 
 const clubTransferColumns: TableColumn<Transfer>[] = [
   { prop: 'transfer_date', label: '日期', width: 104, formatter: (row) => formatDate(row.transfer_date) },
-  { prop: 'player_name', label: '球员', minWidth: 150, formatter: (row) => displayText(row.player_name) },
+  { prop: 'player_name', label: '球员', minWidth: 150, formatter: (row) => rowPlayerName(row) },
   {
     prop: 'clubs',
     label: '从 → 到',
     minWidth: 210,
     formatter: (row) => `${displayText(row.from_club)} → ${displayText(row.to_club)}`,
   },
-  { prop: 'transfer_type', label: '类型', width: 96, formatter: (row) => transferTypeLabel(row.transfer_type) },
+  { prop: 'transfer_type', label: '类型', width: 96, formatter: (row) => transferTypeLabel(row.transfer_type, row.source) },
   { prop: 'effective_fee', label: '费用', width: 122, align: 'right' },
   { prop: 'status', label: '状态', width: 84, formatter: (row) => transferStatusLabel(row.status) },
 ]
@@ -745,6 +747,13 @@ function resetFilters(): void {
 }
 
 /** Whether the current filters narrow the completed-transfers default view. */
+const playerSearch = ref('')
+
+/** 按球员姓名搜索（回车或清空时触发）。 */
+function applyPlayerSearch(): void {
+  transfers.setFilter('search', playerSearch.value.trim() || undefined)
+}
+
 const hasActiveFilters = computed(() => {
   const filters = transfers.filters
   return (
@@ -752,6 +761,15 @@ const hasActiveFilters = computed(() => {
     (filters.status !== undefined && filters.status !== 'completed')
   )
 })
+
+/** 真实转会条数（排除已隔离的注册变更）。 */
+const realTransferCount = computed(() =>
+  Object.entries(transfers.sources ?? {})
+    .filter(([key]) => key !== 'fm27_club_join')
+    .reduce((sum, [, count]) => sum + count, 0),
+)
+/** 已隔离的注册变更条数（不进入列表/统计/学习）。 */
+const isolatedTransferCount = computed(() => transfers.sources?.['fm27_club_join'] ?? 0)
 
 /** Facts behind an empty transfer result; unknown counters stay as「—」. */
 const transferEmptyFacts = computed(() => [
@@ -1016,6 +1034,17 @@ if (activeTab.value === 'deals') void loadDealsOverview()
             </header>
             <div class="filter-grid">
               <label class="filter-field">
+                <span class="sm-label">球员搜索</span>
+                <el-input
+                  v-model="playerSearch"
+                  size="small"
+                  placeholder="球员姓名"
+                  clearable
+                  @keyup.enter="applyPlayerSearch"
+                  @clear="applyPlayerSearch"
+                />
+              </label>
+              <label class="filter-field">
                 <span class="sm-label">状态</span>
                 <el-select
                   :model-value="transfers.filters.status ?? 'completed'"
@@ -1068,6 +1097,17 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                   unlink-panels
                   @update:model-value="applyDateRange"
                 />
+              </label>
+
+              <label class="filter-field">
+                <span class="sm-label">注册变更</span>
+                <el-checkbox
+                  :model-value="Boolean(transfers.filters.include_registration_changes)"
+                  size="small"
+                  @update:model-value="(value) => transfers.setFilter('include_registration_changes', value ? true : undefined)"
+                >
+                  包含注册变更（非转会）
+                </el-checkbox>
               </label>
 
               <div class="filter-field filter-field--pair">
@@ -1199,6 +1239,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                     <span>基础费用 {{ formatMoney(row.base_fee) }}</span>
                     <span>附加条款上限 {{ formatMoney(row.addons_potential) }}（不计入已支付）</span>
                     <span>来源 {{ sourceLabel(row.source) }} · 记录置信度 {{ formatDecimal(row.confidence, 2) }} · 币种 {{ row.currency }}</span>
+                    <span>记录 ID {{ row.id }} · 赛季 {{ displayText(row.season) }} · 合同剩余 {{ formatMonths(row.contract_remaining_months) }} · 成交时 CA {{ displayText(row.player_ca_at_transfer) }}</span>
                   </div>
                 </div>
               </template>
@@ -1233,6 +1274,12 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                     {{ row.contract_remaining_months === null ? EMPTY : row.contract_remaining_months }}
                   </span>
                 </template>
+                <template v-else-if="column.prop === 'player_name'">
+                  <span class="transfer-player">
+                    {{ rowPlayerName(row) }}
+                    <AppTag v-if="row.big_five" tag="big_five" label="五大联赛" />
+                  </span>
+                </template>
                 <template v-else-if="column.prop === 'confidence'">
                   <NumberCell :value="row.confidence" kind="decimal" :digits="2" />
                 </template>
@@ -1252,6 +1299,12 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                     tone="neutral"
                     allow-internal
                   />
+                  <span class="sm-text-2xs sm-text-faint">
+                    真实转会 {{ formatInt(realTransferCount) }} 笔
+                    <template v-if="isolatedTransferCount > 0">
+                      · 注册变更（已隔离）{{ formatInt(isolatedTransferCount) }} 笔
+                    </template>
+                  </span>
                 </div>
               </template>
             </DataTable>
@@ -1326,7 +1379,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                 <span class="timeline__dot" aria-hidden="true" />
                 <div class="timeline__body">
                   <div class="timeline__row">
-                    <span class="timeline__player">{{ displayText(row.player_name) }}</span>
+                    <span class="timeline__player">{{ rowPlayerName(row) }}</span>
                     <span class="timeline__meta">
                       <AppTag :tag="row.status" :label="transferStatusLabel(row.status)" />
                       <span class="timeline__fee sm-num">{{ formatMoney(row.effective_fee) }}</span>
@@ -1334,7 +1387,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
                   </div>
                   <p class="timeline__clubs">
                     {{ displayText(row.from_club) }} → {{ displayText(row.to_club) }} ·
-                    {{ transferTypeLabel(row.transfer_type) }}
+                    {{ transferTypeLabel(row.transfer_type, row.source) }}
                   </p>
                   <span v-if="row.effective_fee !== null" class="timeline__bar" aria-hidden="true">
                     <i
@@ -1668,6 +1721,17 @@ if (activeTab.value === 'deals') void loadDealsOverview()
           >
             <div class="filter-grid">
               <label class="filter-field">
+                <span class="sm-label">球员搜索</span>
+                <el-input
+                  v-model="playerSearch"
+                  size="small"
+                  placeholder="球员姓名"
+                  clearable
+                  @keyup.enter="applyPlayerSearch"
+                  @clear="applyPlayerSearch"
+                />
+              </label>
+              <label class="filter-field">
                 <span class="sm-label">球员实例 ID</span>
                 <el-input-number
                   v-model="dealForm.instanceId"
@@ -1786,7 +1850,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
               <div v-if="candidates.length > 0" class="candidate-list">
                 <div v-for="row in candidates" :key="row.id" class="candidate">
                   <div class="candidate__main">
-                    <span class="candidate__name">{{ displayText(row.player.name) }}</span>
+                    <span class="candidate__name">{{ playerDisplayName(row.player) }}</span>
                     <span class="sm-text-xs sm-text-2">
                       {{ displayText(row.from_club) }} → {{ displayText(row.to_club) }}
                       · {{ formatDate(row.detected_at) }}
@@ -1849,10 +1913,10 @@ if (activeTab.value === 'deals') void loadDealsOverview()
         <div class="drawer-head">
           <div>
             <p class="sm-section-label">交易明细</p>
-            <h2>{{ displayText(drawerRow?.player_name) }}</h2>
+            <h2>{{ rowPlayerName(drawerRow) }}</h2>
             <p class="sm-text-xs sm-text-faint">
               {{ displayText(drawerRow?.from_club) }} → {{ displayText(drawerRow?.to_club) }} ·
-              {{ transferTypeLabel(drawerRow?.transfer_type ?? null) }} · {{ formatDate(drawerRow?.transfer_date) }}
+              {{ transferTypeLabel(drawerRow?.transfer_type ?? null, drawerRow?.source) }} · {{ formatDate(drawerRow?.transfer_date) }}
             </p>
           </div>
           <div class="drawer-tags">
@@ -1868,7 +1932,7 @@ if (activeTab.value === 'deals') void loadDealsOverview()
           <dl class="drawer-grid">
             <div><dt>原俱乐部</dt><dd>{{ displayText(drawerRow.from_club) }}</dd></div>
             <div><dt>新俱乐部</dt><dd>{{ displayText(drawerRow.to_club) }}</dd></div>
-            <div><dt>交易类型</dt><dd>{{ transferTypeLabel(drawerRow.transfer_type) }}</dd></div>
+            <div><dt>交易类型</dt><dd>{{ transferTypeLabel(drawerRow.transfer_type, drawerRow.source) }}</dd></div>
             <div><dt>交易日期</dt><dd>{{ formatDate(drawerRow.transfer_date) }}</dd></div>
             <div><dt>赛季</dt><dd>{{ displayText(drawerRow.season) }}</dd></div>
             <div><dt>成交时年龄</dt><dd>{{ drawerRow.player_age_at_transfer ?? EMPTY }}</dd></div>
@@ -2824,6 +2888,12 @@ if (activeTab.value === 'deals') void loadDealsOverview()
 .transfer-money__converted em {
   color: var(--sm-warn);
   font-style: normal;
+}
+.transfer-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 </style>
 

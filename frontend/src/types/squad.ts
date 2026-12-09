@@ -160,7 +160,7 @@ export interface LoanOutEntry {
 /** `GET /squad/overview` payload. */
 export interface SquadOverview {
   save_id: number
-  club: { id: number; name: string; league: string | null; nation: string | null } | null
+  club: { id: number; name: string; name_zh?: string | null; league: string | null; nation: string | null } | null
   squad_size: number
   score: number | null
   profile: SquadProfile

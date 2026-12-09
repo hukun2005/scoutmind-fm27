@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import gzip
 import json
+import threading
 import unicodedata
 from pathlib import Path
 
 _DICTIONARY_PATH = Path(__file__).with_name("data") / "player_names_zh.json.gz"
+_MAX_SURNAME_TOKENS = 4
 
 
 def normalize_name(value: str) -> str:
@@ -51,13 +53,25 @@ class PlayerNameDictionary:
         if exact:
             return exact, "fm27_render_cache"
         tokens = key.split()
-        if len(tokens) < 2:
-            return None
+        if len(tokens) == 1:
+            # 单名球员（Hulk、Paulinho 等）直接查词条。
+            single = self._lookup_component(tokens[0])
+            return (single, "fm27_lang_db_components") if single else None
         first = self.first.get(tokens[0]) or self.shared.get(tokens[0])
-        last = self.last.get(tokens[-1]) or self.shared.get(tokens[-1])
+        last = None
+        # 姓氏可能由多个词组成（de Jong、van Dijk、van den Berg），优先匹配最长后缀。
+        for size in range(min(_MAX_SURNAME_TOKENS, len(tokens) - 1), 0, -1):
+            suffix = " ".join(tokens[-size:])
+            candidate = self.last.get(suffix) or self.shared.get(suffix)
+            if candidate:
+                last = candidate
+                break
         if first and last:
             return f"{first}·{last}", "fm27_lang_db_components"
         return None
+
+    def _lookup_component(self, token: str) -> str | None:
+        return self.first.get(token) or self.last.get(token) or self.shared.get(token)
 
     def resolve(self, full_name: str | None) -> str | None:
         """返回官方中文名；无法可靠确定时返回 ``None``。"""
@@ -71,14 +85,40 @@ class PlayerNameDictionary:
 
 
 _dictionary: PlayerNameDictionary | None = None
+_user_payload: dict[str, object] | None = None
+_dictionary_lock = threading.Lock()
+
+
+def set_user_dictionary(payload: dict[str, object] | None) -> None:
+    """注册由玩家安装目录 ``lang_db.dat`` 解析出的词条表（优先于内置词典）。
+
+    只覆盖 ``shared`` / ``first`` / ``last`` 三张词条表；``exact`` 仍来自内置词典
+    中游戏实际渲染过的整名缓存，避免用语言库里的随机人全名覆盖真实球员。
+    """
+    global _user_payload, _dictionary
+    with _dictionary_lock:
+        _user_payload = payload
+        _dictionary = None
+
+
+def _build_dictionary() -> PlayerNameDictionary:
+    with gzip.open(_DICTIONARY_PATH, "rt", encoding="utf-8") as handle:
+        payload = json.load(handle)
+    if _user_payload:
+        for key in ("shared", "first", "last"):
+            merged = dict(payload.get(key) or {})
+            merged.update(_user_payload.get(key) or {})  # type: ignore[arg-type]
+            payload[key] = merged
+    return PlayerNameDictionary(payload)
 
 
 def dictionary() -> PlayerNameDictionary:
-    """懒加载词典（约 2.6 MB 压缩，首次调用后常驻）。"""
+    """懒加载词典（内置约 2.6 MB 压缩；玩家语言库索引优先生效）。"""
     global _dictionary
     if _dictionary is None:
-        with gzip.open(_DICTIONARY_PATH, "rt", encoding="utf-8") as handle:
-            _dictionary = PlayerNameDictionary(json.load(handle))
+        with _dictionary_lock:
+            if _dictionary is None:
+                _dictionary = _build_dictionary()
     return _dictionary
 
 

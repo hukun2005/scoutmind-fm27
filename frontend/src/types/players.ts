@@ -29,8 +29,8 @@ export interface PlayerSummary {
   /** 注册归属（母俱乐部）；没有 ownership 数据时与当前俱乐部一致。 */
   registered_club?: string | null
   registered_club_id?: number | null
-  /** permanent / on_loan / free_agent；缺失表示来源未提供归属信息。 */
-  loan_status?: 'permanent' | 'on_loan' | 'free_agent' | null
+  /** permanent / on_loan / free_agent / registered_elsewhere / unknown；unknown 表示无法确认真实归属。 */
+  loan_status?: 'permanent' | 'on_loan' | 'free_agent' | 'registered_elsewhere' | 'unknown' | null
   loan_club?: string | null
   loan_club_id?: number | null
   ca: number | null

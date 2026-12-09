@@ -194,6 +194,8 @@ class ScanMeta(BaseModel):
     observed_at: datetime
     game_date: date | None = None
     user_club_uid: str | None = None
+    #: 游戏存档基础货币（扫描报文 meta.currency）。仅作为缺失币种时的证据，不覆盖已有币种。
+    base_currency: str | None = Field(default=None, max_length=8)
     #: Where the date came from and whether it is a verified world clock. ``None`` keeps the
     #: legacy behaviour for sources that legitimately report a trusted game date.
     game_date_status: str | None = Field(default=None, max_length=48)

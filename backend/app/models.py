@@ -72,6 +72,10 @@ class FmSave(TimestampMixin, Base):
     user_club_id: Mapped[int | None] = mapped_column(Integer)
     # 本队是怎么定下来的：manual（你自己选的）/ payload（报文声明）/ None（未指定）。
     user_club_source: Mapped[str | None] = mapped_column(String(16))
+    # V6.6.11：存档起始边界（最早可信游戏日期与赛季）。学习样本只统计此后发生的交易，
+    # 不用系统时间，也不用第一次打开 ScoutMind 的时间。
+    start_game_date: Mapped[date | None] = mapped_column(Date)
+    start_season: Mapped[str | None] = mapped_column(String(16))
 
 
 class DataSource(TimestampMixin, Base):
@@ -172,6 +176,9 @@ class Club(TimestampMixin, Base):
     fm_save_id: Mapped[int] = mapped_column(ForeignKey("fm_saves.id"), nullable=False, index=True)
     uid: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
+    # 爆棚/FM27 官方中文名：只写游戏自身提供的译名，英文原名始终保留在 ``name``。
+    name_zh: Mapped[str | None] = mapped_column(String(128))
+    name_zh_source: Mapped[str | None] = mapped_column(String(48))
     nation: Mapped[str | None] = mapped_column(String(64))
     league: Mapped[str | None] = mapped_column(String(128))
     reputation: Mapped[int | None] = mapped_column(Integer)

@@ -273,6 +273,12 @@ export async function apiDelete(url: string): Promise<void> {
   await http.delete(url)
 }
 
+/** DELETE a resource that answers with a JSON summary. */
+export async function apiDeleteJson<T>(url: string): Promise<T> {
+  const response = await http.delete<T>(url)
+  return response.data
+}
+
 /**
  * POST `multipart/form-data` (scan upload) and return the typed payload.
  * @param url Path relative to `/api/v1`.

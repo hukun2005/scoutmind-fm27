@@ -52,6 +52,7 @@ def get_user_club(
         "club": {
             "id": club.id,
             "name": club.name,
+            "name_zh": club.name_zh,
             "league": club.league,
             "nation": club.nation,
             "reputation": club.reputation,
@@ -86,7 +87,13 @@ def set_user_club(
         sync_result = None
     db.commit()
     return {
-        "club": {"id": club.id, "name": club.name, "league": club.league, "nation": club.nation},
+        "club": {
+            "id": club.id,
+            "name": club.name,
+            "name_zh": club.name_zh,
+            "league": club.league,
+            "nation": club.nation,
+        },
         "source": "manual",
         "source_label": SOURCE_LABELS["manual"],
         "confidence": 1.0,

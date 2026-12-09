@@ -28,6 +28,7 @@ from ..ingestion.protocol import ProtocolError, ScanPayload
 from ..models import Club, DataSource, FmSave, ImportJob, ImportRow, PlayerInstance, PlayerSnapshot, PlayerStatistic, SaveIdentity, Transfer
 from ..schemas import SaveCreate, SaveResolveIn
 from ..services.save_identity import record_audit
+from ..services.save_purge import purge_save, purge_save_files, save_delete_preview
 from ..services.write_safety import (
     WriteRejected,
     acquire_write_fence,
@@ -121,7 +122,14 @@ def _raise_write_rejected(
 def bootstrap(db: Session = Depends(get_db), user=Depends(get_current_user)) -> dict[str, Any]:
     """Everything the SPA needs on first load: saves, sources, counts and capabilities."""
     saves = list(db.scalars(select(FmSave).where(FmSave.user_id == user.id).order_by(FmSave.created_at)))
-    active = next((save for save in saves if save.is_active), saves[0] if saves else None)
+    # 旧版本允许同时存在多个 is_active=True 的存档；这里用最近一次激活/导入的时间做确定性选择，
+    # 避免「切换存档后仍读取旧存档」。
+    actives = sorted(
+        (save for save in saves if save.is_active),
+        key=lambda item: (item.updated_at or item.created_at or utcnow()),
+        reverse=True,
+    )
+    active = actives[0] if actives else (saves[0] if saves else None)
     sources = list(db.scalars(select(DataSource).where(DataSource.fm_save_id == active.id))) if active else []
     warnings: list[str] = []
     if not settings.api_token:
@@ -142,7 +150,7 @@ def bootstrap(db: Session = Depends(get_db), user=Depends(get_current_user)) -> 
             "save_parser": any(source.source == "fm_save_parser" for source in sources),
             "fmscout_adapter": True,
             "fmscout_data": any(source.source == "fmsuperscout" for source in sources),
-            "agent_llm": bool(settings.agent_llm_enabled),
+            "agent_llm": bool(settings.agent_llm_enabled and (settings.agent_llm_api_key or "").strip()),
             "watchlist": True,
             "transfer_intelligence": True,
             "squad_intelligence": True,
@@ -187,6 +195,106 @@ def create_save(body: SaveCreate, db: Session = Depends(get_db), user=Depends(ge
     db.add(save)
     db.commit()
     return _save_payload(save, db)
+
+
+@router.post("/saves/{save_id}/activate")
+def activate_save(
+    save_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)
+) -> dict[str, Any]:
+    """把指定存档设为唯一的当前存档。
+
+    旧前端只把选择写进 localStorage，后端仍保留两个 ``is_active`` 存档，导致读取器把新存档的
+    扫描结果导入旧存档（真实存档验收中布莱顿/阿森纳混档的根因）。此接口把选择写回后端，
+    并保证同一用户只有一条活动存档。
+    """
+    save = db.get(FmSave, save_id)
+    if save is None or save.user_id != user.id:
+        raise HTTPException(status_code=404, detail={"code": "save_not_found", "message": "存档不存在"})
+    for other in db.scalars(select(FmSave).where(FmSave.user_id == user.id, FmSave.id != save.id)):
+        other.is_active = False
+    save.is_active = True
+    save.updated_at = utcnow()
+    db.commit()
+    return {"save": _save_payload(save, db), "save_id": save.id}
+
+
+@router.post("/saves/{save_id}/reconcile-user-club")
+def reconcile_user_club_route(
+    save_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)
+) -> dict[str, Any]:
+    """按最近一次扫描报文修复「我的俱乐部」，用于换队后阵容分析读不到本队球员。"""
+    from ..services.user_club_reconcile import reconcile_user_club
+
+    save = db.get(FmSave, save_id)
+    if save is None or save.user_id != user.id:
+        raise HTTPException(status_code=404, detail={"code": "save_not_found", "message": "存档不存在"})
+    return reconcile_user_club(db, save.id)
+
+
+@router.get("/saves/{save_id}/delete-preview")
+def save_delete_preview_route(
+    save_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)
+) -> dict[str, Any]:
+    """删除范围预览：只统计应用内部数据，绝不包含 FM27 原始文件。"""
+    save = db.get(FmSave, save_id)
+    if save is None or save.user_id != user.id:
+        raise HTTPException(status_code=404, detail={"code": "save_not_found", "message": "存档不存在"})
+    return {
+        "save_id": save.id,
+        "name": save.name,
+        "is_active": bool(save.is_active),
+        "scope": save_delete_preview(db, save.id),
+        "recoverable": False,
+        "deletes_fm27_save_file": False,
+        "deletes_patch_files": False,
+    }
+
+
+@router.delete("/saves/{save_id}")
+def delete_save(
+    save_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)
+) -> dict[str, Any]:
+    """删除一个非当前存档的应用内部数据。
+
+    当前存档必须先切换；存在排队/运行中的导入任务时拒绝删除，避免删除到一半被 worker 写回。
+    删除失败会整体回滚，不会留下半删存档。
+    """
+    save = db.get(FmSave, save_id)
+    if save is None or save.user_id != user.id:
+        raise HTTPException(status_code=404, detail={"code": "save_not_found", "message": "存档不存在"})
+    if save.is_active:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "save_active",
+                "message": "当前正在使用的存档不能删除，请先切换到另一个存档",
+            },
+        )
+    busy = db.scalar(
+        select(func.count())
+        .select_from(ImportJob)
+        .where(
+            ImportJob.fm_save_id == save_id,
+            ImportJob.status.in_(("queued", "running", "cancel_requested")),
+        )
+    )
+    if busy:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "save_busy", "message": f"该存档还有 {int(busy)} 个未结束的导入任务，不能删除"},
+        )
+    preview = save_delete_preview(db, save_id)
+    try:
+        deleted = purge_save(db, save_id)
+        db.commit()
+    except Exception as exc:  # noqa: BLE001 - 删除失败必须回滚并如实报告
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "save_delete_failed", "message": f"删除失败，已回滚：{exc}"},
+        ) from exc
+    files = purge_save_files(save_id)
+    return {"save_id": save_id, "deleted": deleted, "preview": preview, "files": files}
 
 
 @router.post("/saves/resolve")

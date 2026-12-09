@@ -125,6 +125,7 @@ export const TAG_CATALOG: Record<string, TagDefinition> = {
   data_incomplete: define('data_incomplete', '数据不完整', 'risk', 'warning'),
   anomaly: define('anomaly', '存在异常', 'risk', 'danger'),
   listed: define('listed', '已挂牌', 'risk', 'warning'),
+  big_five: define('big_five', '五大联赛', 'business', 'success'),
   not_for_sale: define('not_for_sale', '非卖品', 'risk', 'danger'),
   unread: define('unread', '未读', 'risk', 'brand'),
   risk_low: define('risk_low', '低风险', 'risk', 'success'),

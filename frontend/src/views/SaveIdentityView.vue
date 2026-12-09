@@ -10,6 +10,7 @@ import { asApiError, type ApiError } from '../api/client'
 import { listImports } from '../api/imports'
 import { getSaveIdentity, listSaveIdentities, listSaveIdentityAudit } from '../api/saveIdentity'
 import { getSaveStatusOverview } from '../api/realSave'
+import { deleteSave, getSaveDeletePreview } from '../api/saves'
 import DataTable from '../components/DataTable.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
@@ -323,8 +324,48 @@ async function switchSave(target: Save): Promise<void> {
   } catch {
     return
   }
-  session.selectSave(target.id)
-  ElMessage.success(`已切换到「${target.name}」`)
+  try {
+    await session.selectSave(target.id)
+    ElMessage.success(`已切换到「${target.name}」`)
+  } catch (failure) {
+    ElMessage.error(asApiError(failure).message || '切换存档失败')
+  }
+}
+
+/** 删除非当前存档：先展示删除范围，确认后只清理应用内部数据。 */
+async function removeSave(target: Save): Promise<void> {
+  let preview: Awaited<ReturnType<typeof getSaveDeletePreview>>
+  try {
+    preview = await getSaveDeletePreview(target.id)
+  } catch (failure) {
+    ElMessage.error(asApiError(failure).message || '无法读取删除范围')
+    return
+  }
+  const scope = preview.scope
+  const message = [
+    `存档：${target.name}（ID ${target.id}）`,
+    `将删除应用内部数据：球员 ${scope.players}、快照 ${scope.snapshots}、转会 ${scope.transfers}、导入任务 ${scope.import_jobs}。`,
+    '不会删除 FM27 原始游戏存档，也不会删除游戏数据库或爆棚补丁。',
+    '此操作不可恢复，且不影响其他存档。',
+  ].join('\n')
+  try {
+    await ElMessageBox.confirm(message, '删除存档', {
+      type: 'error',
+      confirmButtonText: '确认删除',
+      cancelButtonText: '取消',
+      distinguishCancelAndClose: true,
+    })
+  } catch {
+    return
+  }
+  try {
+    await deleteSave(target.id)
+    ElMessage.success(`已删除「${target.name}」的应用内数据`)
+    await session.load()
+    await reload()
+  } catch (failure) {
+    ElMessage.error(asApiError(failure).message || '删除存档失败，已回滚')
+  }
 }
 
 async function reload(): Promise<void> {
@@ -575,14 +616,25 @@ watch(
             <div><dt>转会</dt><dd>{{ formatInt(saveItem.transfer_count) }}</dd></div>
             <div><dt>最近读取</dt><dd>{{ formatDateTime(saveItem.last_import_at) }}</dd></div>
           </dl>
-          <el-button
-            v-if="saveItem.id !== session.activeSaveId"
-            size="small"
-            @click="switchSave(saveItem)"
-          >
-            切换到此存档
-          </el-button>
-          <span v-else class="sm-text-2xs sm-text-faint">所有页面正在使用该存档</span>
+          <div class="save-card__actions">
+            <el-button
+              v-if="saveItem.id !== session.activeSaveId"
+              size="small"
+              @click="switchSave(saveItem)"
+            >
+              切换到此存档
+            </el-button>
+            <span v-else class="sm-text-2xs sm-text-faint">所有页面正在使用该存档</span>
+            <el-button
+              v-if="saveItem.id !== session.activeSaveId"
+              size="small"
+              type="danger"
+              plain
+              @click="removeSave(saveItem)"
+            >
+              删除存档
+            </el-button>
+          </div>
         </article>
       </div>
     </SectionCard>
@@ -839,6 +891,15 @@ watch(
   margin: 0;
   color: var(--sm-text-primary);
   font-size: var(--sm-fs-xs);
+}
+
+.save-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sm-space-2);
+  margin-top: auto;
+  padding-top: var(--sm-space-2);
 }
 
 .save-identity__advanced {

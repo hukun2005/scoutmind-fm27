@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from ..analytics.fees import compute_effective_fee
-from ..clubs import SOURCE_PAYLOAD_CLUBS, SOURCE_PLAYER_FIELD, ClubResolver
+from ..clubs import SOURCE_MANUAL, SOURCE_PAYLOAD_CLUBS, SOURCE_PLAYER_FIELD, ClubResolver
 from ..config import settings as default_settings
 from ..models import (
     Club,
@@ -777,7 +777,9 @@ class ScanImporter:
         attribute_ids = ensure_attributes(self.session)
         clubs = self._upsert_clubs(job.fm_save_id, payload, outcome)
         instance_by_record = self._upsert_players(job, payload, clubs, attribute_ids, outcome)
+        self._bind_user_club(job, payload, outcome)
         self._upsert_transfers(job, payload, clubs, instance_by_record, outcome)
+        self._backfill_transfer_currency(job, payload, outcome)
         # A club change between two snapshots is only a candidate event; it must be confirmed before it counts.
         self._detect_club_changes(job, payload, instance_by_record, outcome)
         outcome.canonical_candidates_created = outcome.candidates_created
@@ -869,6 +871,53 @@ class ScanImporter:
                 resolver.set_user_club(club.id, source=SOURCE_PAYLOAD_CLUBS)
         self.session.flush()
         return cache
+
+    def _bind_user_club(self, job: ImportJob, payload: ScanPayload, outcome: ImportOutcome) -> None:
+        """按扫描报文的 ``myClub`` 绑定本队（真实存档验收中本队识别错误的核心修复）。
+
+        旧逻辑只在 ``user_club_id`` 为空时写入，导致同一存档内换了执教俱乐部后仍指向旧球队，
+        阵容分析因此读不到本队球员。这里以报文声明为证据更新，但绝不覆盖用户手动指定的本队。
+        """
+        uid = (payload.scan.user_club_uid or "").strip()
+        if not uid:
+            return
+        save = self.session.get(FmSave, job.fm_save_id)
+        if save is None or save.user_club_source == SOURCE_MANUAL:
+            return
+        club = self.session.scalar(
+            select(Club).where(Club.fm_save_id == job.fm_save_id, Club.uid == uid)
+        )
+        if club is None or save.user_club_id == club.id:
+            return
+        self._resolver_for(job.fm_save_id).set_user_club(club.id, source=SOURCE_PAYLOAD_CLUBS)
+        outcome.warnings.append(f"本队已按扫描报文绑定为「{club.name}」（uid={uid}）")
+
+    def _backfill_transfer_currency(
+        self, job: ImportJob, payload: ScanPayload, outcome: ImportOutcome
+    ) -> None:
+        """用扫描报文声明的基础货币补齐历史转会里缺失的币种。
+
+        只改 ``currency='UNKNOWN'`` 的行，原始币种写入 ``currency_original``，金额字段完全不动。
+        """
+        base_currency = (payload.scan.base_currency or "").strip().upper()
+        if not base_currency or base_currency in {"UNKNOWN", "NONE", "N/A"}:
+            return
+        result = self.session.execute(
+            update(Transfer)
+            .where(
+                Transfer.fm_save_id == job.fm_save_id,
+                func.upper(func.coalesce(Transfer.currency, "")).in_(("UNKNOWN", "", "NONE", "N/A")),
+                Transfer.base_fee.is_not(None),
+            )
+            .values(
+                currency=base_currency,
+                currency_original=func.coalesce(Transfer.currency_original, Transfer.currency, "UNKNOWN"),
+            )
+        )
+        if result.rowcount:
+            outcome.warnings.append(
+                f"已按扫描报文基础货币 {base_currency} 补齐 {int(result.rowcount)} 笔历史转会的币种（金额未改动）"
+            )
 
     def _club_for(
         self, save_id: int, uid: str | None, name: str | None, cache: dict[str, Club], is_user: bool = False
@@ -1561,6 +1610,15 @@ class ScanImporter:
                 outcome.transfers_identity_matched += 1
             else:
                 outcome.transfers_identity_unresolved += 1
+            raw_currency = (record.currency or "").strip()
+            currency_code = raw_currency.upper()
+            base_currency = (payload.scan.base_currency or "").strip().upper() or None
+            if currency_code in {"", "UNKNOWN", "NONE", "N/A"} and base_currency:
+                # 扫描报文声明了存档基础货币：补齐缺失币种，但不猜、不改金额。
+                currency_code = base_currency
+                currency_original = raw_currency or "UNKNOWN"
+            else:
+                currency_original = raw_currency or None
             transfer = Transfer(
                 fm_save_id=job.fm_save_id,
                 import_job_id=job.id,
@@ -1575,7 +1633,8 @@ class ScanImporter:
                 status=record.status,
                 transfer_date=record.transfer_date,
                 season=record.season,
-                currency=record.currency or "EUR",
+                currency=currency_code or "EUR",
+                currency_original=currency_original,
                 base_fee=record.base_fee,
                 fee_paid=record.fee_paid,
                 addons_potential=record.addons_potential,

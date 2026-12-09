@@ -25,6 +25,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..clubs.league_tiers import is_big_five_league
 from ..models import (
     Club,
     DataRepairAudit,
@@ -151,12 +152,20 @@ def health(db: Session, save_id: int) -> dict[str, Any]:
 
     linked = 0
     invalid = 0
+    # 注意：不能把全部俱乐部 ID 作为 IN 参数传给 SQLite。真实存档 4 有 34,869 家俱乐部，
+    # 超过 SQLite 的变量上限（32,766）会抛 "too many SQL variables" 并让数据健康页 500。
+    # 这里统一用 EXISTS 子查询，参数数量与俱乐部数量无关。
     if valid_ids:
         linked = int(
             db.scalar(
                 select(func.count())
                 .select_from(PlayerInstance)
-                .where(PlayerInstance.fm_save_id == save_id, PlayerInstance.club_id.in_(valid_ids))
+                .where(
+                    PlayerInstance.fm_save_id == save_id,
+                    select(Club.id)
+                    .where(Club.fm_save_id == save_id, Club.id == PlayerInstance.club_id)
+                    .exists(),
+                )
             )
             or 0
         )
@@ -167,7 +176,9 @@ def health(db: Session, save_id: int) -> dict[str, Any]:
             .where(
                 PlayerInstance.fm_save_id == save_id,
                 PlayerInstance.club_id.is_not(None),
-                PlayerInstance.club_id.notin_(valid_ids) if valid_ids else PlayerInstance.club_id.is_not(None),
+                ~select(Club.id)
+                .where(Club.fm_save_id == save_id, Club.id == PlayerInstance.club_id)
+                .exists(),
             )
         )
         or 0
@@ -217,7 +228,9 @@ def health(db: Session, save_id: int) -> dict[str, Any]:
             .join(PlayerSnapshot, PlayerSnapshot.id == PlayerInstance.latest_snapshot_id)
             .where(
                 PlayerInstance.fm_save_id == save_id,
-                PlayerSnapshot.club_id.in_(valid_ids) if valid_ids else PlayerInstance.id.is_(None),
+                select(Club.id)
+                .where(Club.fm_save_id == save_id, Club.id == PlayerSnapshot.club_id)
+                .exists(),
             )
         )
         or 0
@@ -454,18 +467,85 @@ def _loads(raw: str | None) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def clubs(db: Session, save_id: int, *, search: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
-    """全局俱乐部聚合：当前归属球员数与各机会类型计数，分页。"""
+def clubs(
+    db: Session,
+    save_id: int,
+    *,
+    search: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    only_with_players: bool = False,
+    only_with_opportunities: bool = False,
+    include_empty: bool = False,
+) -> dict[str, Any]:
+    """全局俱乐部聚合：当前归属球员数与各机会类型计数，分页。
+
+    默认隐藏既没有球员也没有机会的俱乐部，并按机会数、球员数排序，
+    避免在几千家空俱乐部里翻页；``include_empty`` 可恢复完整列表。
+    """
     _save_or_raise(db, save_id)
-    conditions = [Club.fm_save_id == save_id]
-    if search and search.strip():
-        conditions.append(Club.name.ilike(f"%{search.strip()}%"))
-    total = int(db.scalar(select(func.count()).select_from(Club).where(and_(*conditions))) or 0)
-    rows = list(
-        db.scalars(
-            select(Club).where(and_(*conditions)).order_by(Club.name.asc()).limit(limit).offset(offset)
+
+    # 先用一次 group by 取出有球员/有机会的俱乐部计数，避免在 3 万+ 家俱乐部上逐行相关子查询。
+    player_map = {
+        int(club_id): int(count)
+        for club_id, count in db.execute(
+            select(PlayerInstance.club_id, func.count())
+            .where(PlayerInstance.fm_save_id == save_id, PlayerInstance.club_id.is_not(None))
+            .group_by(PlayerInstance.club_id)
+        ).all()
+    }
+    opportunity_map = {
+        int(club_id): int(count)
+        for club_id, count in db.execute(
+            select(PlayerInstance.club_id, func.count(func.distinct(TransferOpportunity.player_instance_id)))
+            .join(TransferOpportunity, TransferOpportunity.player_instance_id == PlayerInstance.id)
+            .where(
+                TransferOpportunity.fm_save_id == save_id,
+                TransferOpportunity.active.is_(True),
+                PlayerInstance.club_id.is_not(None),
+            )
+            .group_by(PlayerInstance.club_id)
+        ).all()
+    }
+
+    if only_with_players:
+        target_ids: set[int] | None = set(player_map)
+    elif only_with_opportunities:
+        target_ids = set(opportunity_map)
+    elif include_empty:
+        target_ids = None
+    else:
+        target_ids = set(player_map) | set(opportunity_map)
+
+    needle = (search or "").strip()
+    if target_ids is None:
+        conditions = [Club.fm_save_id == save_id]
+        if needle:
+            conditions.append(Club.name.ilike(f"%{needle}%"))
+        total = int(db.scalar(select(func.count()).select_from(Club).where(and_(*conditions))) or 0)
+        rows = list(
+            db.scalars(
+                select(Club).where(and_(*conditions)).order_by(Club.name.asc()).limit(limit).offset(offset)
+            )
         )
-    )
+    else:
+        rows = []
+        ids = sorted(target_ids)
+        for start in range(0, len(ids), 500):
+            statement = select(Club).where(Club.fm_save_id == save_id, Club.id.in_(ids[start : start + 500]))
+            if needle:
+                statement = statement.where(Club.name.ilike(f"%{needle}%"))
+            rows.extend(db.scalars(statement))
+        rows.sort(
+            key=lambda club: (
+                0 if is_big_five_league(club.league) else 1,
+                -opportunity_map.get(club.id, 0),
+                -player_map.get(club.id, 0),
+                club.name,
+            )
+        )
+        total = len(rows)
+        rows = rows[offset : offset + limit]
     club_ids = [club.id for club in rows]
     players = _player_counts(db, save_id, club_ids)
     opportunity_counts = _opportunity_type_counts(db, save_id, club_ids)
@@ -491,6 +571,7 @@ def clubs(db: Session, save_id: int, *, search: str | None = None, limit: int = 
                 "players": players.get(club.id, 0),
                 "opportunities": opportunity_counts.get(club.id, {}),
                 "opportunities_total": sum(opportunity_counts.get(club.id, {}).values()),
+                "big_five": is_big_five_league(club.league),
             }
             for club in rows
         ],

@@ -80,6 +80,9 @@ def _seed_players(db, save: FmSave, *, user_club: bool = True) -> None:
         clubs=[club_row("C1", "Northbridge United", user_club=user_club), club_row("C2", "Kingsport City")],
         players=[player_row("P1", "Zhang Wei", ca=150, pa=170, position="ST", age=21)],
     )
+    if not user_club:
+        # 场景是「报文没有声明执教俱乐部」：不能同时保留默认的 myClub 证据。
+        document["scan"]["user_club_uid"] = None
     import_document(db, document)
     db.commit()
 

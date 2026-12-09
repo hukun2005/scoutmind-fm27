@@ -31,6 +31,7 @@ from ..analytics.deals import (
 )
 from ..analytics.valuation import estimate_value
 from ..clubs import ClubResolver
+from ..clubs.league_tiers import big_five_case, big_five_club_names
 from ..db import get_db
 from ..localization import resolve_player_name_zh
 from ..models import Club, FmSave, PlayerInstance, PlayerValuation, Transfer, TransferCandidate
@@ -83,6 +84,8 @@ def _filters(
     max_age: int | None,
     min_ca: int | None,
     max_ca: int | None,
+    include_registration_changes: bool = False,
+    player_search: str | None = None,
 ) -> TransferFilter:
     return TransferFilter(
         status=status,
@@ -98,6 +101,8 @@ def _filters(
         max_age=max_age,
         min_ca=min_ca,
         max_ca=max_ca,
+        include_registration_changes=include_registration_changes,
+        player_search=player_search,
     )
 
 
@@ -117,6 +122,10 @@ def list_transfers(
     max_age: int | None = Query(default=None),
     min_ca: int | None = Query(default=None),
     max_ca: int | None = Query(default=None),
+    include_registration_changes: bool = Query(
+        default=False, description="包含快照对比得到的注册变更（非真实转会）"
+    ),
+    search: str | None = Query(default=None, max_length=64, description="按球员姓名搜索"),
     sort: str = Query(default="-transfer_date"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -129,23 +138,31 @@ def list_transfers(
         raise HTTPException(status_code=400, detail={"code": "invalid_sort", "message": f"不支持的排序字段 {sort}"})
     filters = _filters(
         status, transfer_type, from_date, to_date, club_id, position_group, league, min_fee, max_fee, min_age, max_age,
-        min_ca, max_ca,
+        min_ca, max_ca, include_registration_changes, search,
     )
     target_save = save_id or save.id
     # 分页在 SQL 层完成（没有位置筛选时是真正的 LIMIT/OFFSET），总数与覆盖率都用全量筛选结果。
     total = count_transfers(db, target_save, filters)
     rows = fetch_transfers(db, target_save, filters, limit=limit, offset=offset, sort=sort)
     clubs = {club.id: club for club in db.scalars(select(Club).where(Club.fm_save_id == target_save))}
-    items = [serialize_transfer(row, clubs) for row in rows]
+    big_five_names = big_five_club_names(db, target_save)
+    items = [serialize_transfer(row, clubs, big_five_names) for row in rows]
     for item in items:
         trace = _currency_trace(db, user, item)
         if trace is not None:
             item["currency_trace"] = trace
     db.commit()
+    source_rows = db.execute(
+        select(Transfer.source, func.count())
+        .where(Transfer.fm_save_id == target_save)
+        .group_by(Transfer.source)
+    ).all()
     return {
         "items": items,
         "total": total,
         "coverage": transfer_list_coverage(db, target_save, filters),
+        # 数据来源覆盖：让用户看到当前存档里真实转会与已隔离注册变更各有多少条。
+        "sources": {(str(source) if source else "unknown"): int(count) for source, count in source_rows},
     }
 
 
@@ -319,7 +336,11 @@ def list_candidates(
     query = select(TransferCandidate).where(TransferCandidate.fm_save_id == target.id)
     if status != "all":
         query = query.where(TransferCandidate.status == status)
-    rows = list(db.scalars(query.order_by(TransferCandidate.detected_at.desc()).limit(limit)))
+    rows = list(
+        db.scalars(
+            query.order_by(big_five_case(TransferCandidate, target.id).desc(), TransferCandidate.detected_at.desc()).limit(limit)
+        )
+    )
     return {
         "items": [_candidate_payload(db, row) for row in rows],
         "total": len(rows),

@@ -67,6 +67,7 @@ export interface TransferClause {
 export interface TransferRow {
   transfer_id: number
   player_name: string
+  name_zh?: string | null
   from_club_name: string | null
   to_club_name: string | null
   transfer_type: string
@@ -176,6 +177,7 @@ export interface Opportunity {
   opportunity_id: number
   instance_id: number
   player_name: string | null
+  name_zh?: string | null
   club_id: number | null
   club_name: string | null
   position: string | null
@@ -226,6 +228,7 @@ export interface StrategyCase {
   case_id: string
   player_instance_id: number | null
   player_name: string | null
+  name_zh?: string | null
   player_position: string | null
   player_age: number | null
   player_value: number | null
@@ -330,6 +333,7 @@ export interface TransferAlert {
   alert_id: number
   instance_id: number | null
   player_name: string | null
+  name_zh?: string | null
   type: string
   severity: string
   title: string
@@ -659,11 +663,14 @@ export interface DirectorClub {
   players: number
   opportunities: Record<string, number>
   opportunities_total: number
+  /** 是否属于五大联赛（英超/西甲/意甲/德甲/法甲）。 */
+  big_five?: boolean
 }
 
 export interface ClubPlayerRow {
   instance_id: number
   player_name: string
+  name_zh?: string | null
   club_id: number | null
   club_name: string | null
   position: string | null
@@ -700,7 +707,14 @@ export function repairClubLinks(dryRun = false): Promise<ClubLinkRepairSummary> 
 }
 
 export function listDirectorClubs(
-  params: { search?: string; limit?: number; offset?: number } = {},
+  params: {
+    search?: string
+    limit?: number
+    offset?: number
+    only_with_players?: boolean
+    only_with_opportunities?: boolean
+    include_empty?: boolean
+  } = {},
 ): Promise<{ items: DirectorClub[]; total: number; limit: number; offset: number; unlinked_players: number }> {
   return apiGet('/transfer-director/clubs', params)
 }

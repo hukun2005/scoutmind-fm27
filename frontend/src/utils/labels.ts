@@ -128,13 +128,14 @@ export function coverageLabel(key: string): string {
 export const TRANSFER_TYPE_LABELS: Record<TransferType, string> = {
   permanent: '永久转会',
   loan: '租借',
-  free: '自由转会',
-  free_unverified: '自由转会（未确认）',
+  free: '自由签约',
+  free_unverified: '自由签约（未确认费用）',
   end_of_contract: '合同到期',
   clause_release: '解约金',
   swap: '球员交换',
   youth_promotion: '青训提拔',
   other: '其他',
+  unknown: '类型未知',
 }
 
 /** Transfer status labels. */
@@ -173,10 +174,13 @@ export const FEE_STATUS_LABELS: Record<FeeComponentStatus, string> = {
 /**
  * Label of a transfer type.
  * @param type Wire value.
+ * @param source Record source; `fm27_club_join` rows are derived club changes without a game-provided type.
  */
-export function transferTypeLabel(type: string | null | undefined): string {
+export function transferTypeLabel(type: string | null | undefined, source?: string | null): string {
   if (!type) return '—'
-  return TRANSFER_TYPE_LABELS[type as TransferType] ?? type
+  const key = type.toLowerCase()
+  if (key === 'unknown' && source === 'fm27_club_join') return '俱乐部变更'
+  return TRANSFER_TYPE_LABELS[key as TransferType] ?? type
 }
 
 /**

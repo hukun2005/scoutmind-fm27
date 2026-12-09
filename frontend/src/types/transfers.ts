@@ -14,6 +14,7 @@ export type TransferType =
   | 'swap'
   | 'youth_promotion'
   | 'other'
+  | 'unknown'
 
 /** `status` enum from DATA_PROTOCOL.md §3. */
 export type TransferStatus = 'completed' | 'pending' | 'future' | 'cancelled' | 'failed' | 'unknown'
@@ -65,6 +66,8 @@ export interface Transfer {
   source: DataSource
   confidence: number | null
   fee_components: FeeComponent[] | null
+  /** 是否涉及五大联赛俱乐部（英超/西甲/意甲/德甲/法甲）。 */
+  big_five?: boolean
   /** 后端按交易日期汇率给出的展示换算（原始金额不变）。 */
   currency_trace?: CurrencyTrace | null
 }
@@ -74,6 +77,8 @@ export interface TransferListResponse {
   items: Transfer[]
   total: number
   coverage: CoverageMap
+  /** 当前存档按来源统计的转会条数（真实转会 / 已隔离的注册变更）。 */
+  sources?: Record<string, number>
 }
 
 /** Filters accepted by `GET /transfers`. */
@@ -89,6 +94,10 @@ export interface TransferFilters {
   min_age?: number
   max_age?: number
   sort?: string
+  /** 是否包含快照对比得到的注册变更（非真实转会）。 */
+  include_registration_changes?: boolean
+  /** 按球员姓名搜索。 */
+  search?: string
 }
 
 /** Query of `GET /transfers`. */
