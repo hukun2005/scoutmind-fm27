@@ -2,6 +2,15 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V6.6.15] - 2026-12-09
+
+### 修复
+
+- **转会候选列表 500 修复**：`big_five_case` 无条件访问 `from_club_name/to_club_name`，
+  而 `TransferCandidate` 只有俱乐部 ID，导致 `/transfers/candidates` 抛 `AttributeError`；
+  改为仅当模型存在名称列时才追加名称条件。
+- **迁移往返用例同步新 head**：`test_v332_07/08` 的 `HEAD_REVISION` 更新为 `i5e6f7a8b9c0`。
+
 ## [V6.6.14] - 2026-12-08
 
 ### 改进
