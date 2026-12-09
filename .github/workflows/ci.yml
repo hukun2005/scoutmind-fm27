@@ -16,13 +16,13 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend (${{ matrix.shard }}/4)
+    name: Backend (${{ matrix.shard }}/6)
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -47,14 +47,14 @@ jobs:
       - name: Install pytest sharding
         working-directory: backend
         run: .\.venv\Scripts\python.exe -m pip install pytest-xdist pytest-timeout
-      - name: Test suite (shard ${{ matrix.shard }}/4)
+      - name: Test suite (shard ${{ matrix.shard }}/6)
         working-directory: backend
         env:
           SHARD: ${{ matrix.shard }}
         # 全量用例：不删测试，按测试文件对半分成两个并行 Job，各自再用 xdist 分片。
         run: |
           $all = @(Get-ChildItem tests -Recurse -Filter 'test_*.py' | Sort-Object FullName)
-          $mine = @(for ($i = 0; $i -lt $all.Count; $i++) { if (($i % 4) -eq [int]$env:SHARD) { $all[$i].FullName } })
+          $mine = @(for ($i = 0; $i -lt $all.Count; $i++) { if (($i % 6) -eq [int]$env:SHARD) { $all[$i].FullName } })
           Write-Host "shard $env:SHARD running $($mine.Count) files"
           .\.venv\Scripts\python.exe -m pytest -q -n 2 --dist loadfile --timeout=180 --timeout-method=thread @mine
 
