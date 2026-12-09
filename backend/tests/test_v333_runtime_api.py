@@ -77,8 +77,13 @@ def test_create_task_runs_and_completes(client: TestClient, db, save: FmSave, mo
     assert detail["status"] == "completed"
     assert detail["report"]["mode"] == "deterministic"
 
-    events = client.get(f"/api/v1/agent/tasks/{task_id}/events").json()
-    types = [item["type"] for item in events["items"]]
+    # 状态先落库、事件后追加：订阅端可能先看到 completed，这里等事件到位再断言。
+    def _event_types() -> list[str]:
+        payload = client.get(f"/api/v1/agent/tasks/{task_id}/events").json()
+        return [item["type"] for item in payload["items"]]
+
+    assert _wait(lambda: "task_completed" in _event_types()), _event_types()
+    types = _event_types()
     assert "task_created" in types
     assert "task_completed" in types
 
