@@ -61,18 +61,13 @@ def big_five_case(model, save_id: int | None = None) -> ColumnElement[int]:  # n
     """
     club_ids = select(Club.id).where(_league_condition(save_id))
     club_names = select(Club.name).where(_league_condition(save_id))
-    return case(
-        (
-            or_(
-                model.from_club_id.in_(club_ids),
-                model.to_club_id.in_(club_ids),
-                model.from_club_name.in_(club_names),
-                model.to_club_name.in_(club_names),
-            ),
-            1,
-        ),
-        else_=0,
-    )
+    # 转会候选（TransferCandidate）没有俱乐部名快照列，只按 ID 匹配。
+    conditions = [model.from_club_id.in_(club_ids), model.to_club_id.in_(club_ids)]
+    if hasattr(model, "from_club_name"):
+        conditions.append(model.from_club_name.in_(club_names))
+    if hasattr(model, "to_club_name"):
+        conditions.append(model.to_club_name.in_(club_names))
+    return case((or_(*conditions), 1), else_=0)
 
 
 def big_five_club_names(session, save_id: int | None = None) -> set[str]:  # noqa: ANN001

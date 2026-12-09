@@ -2,9 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, "codex/**"]
+    branches: [main, "codex/**", "fix/**", "feat/**", "feature/**"]
+  # PR 无论目标是哪个分支都跑：工作分支是 fix/tonight-...，不能只看 main。
   pull_request:
-    branches: [main]
+  workflow_dispatch:
   # V4.4.6：Merge Queue 中必须对最终合并组合再跑一次全部必需检查。
   merge_group:
 
@@ -15,13 +16,20 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend (pytest + migrations)
+    name: Backend (${{ matrix.shard }}/6)
     runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
       - name: Install dependencies
         working-directory: backend
         run: |
@@ -36,18 +44,31 @@ jobs:
           .\.venv\Scripts\python.exe -m alembic upgrade head
           .\.venv\Scripts\python.exe -m alembic downgrade -1
           .\.venv\Scripts\python.exe -m alembic upgrade head
-      - name: Test suite
+      - name: Install pytest sharding
         working-directory: backend
-        run: .\.venv\Scripts\python.exe -m pytest -q
+        run: .\.venv\Scripts\python.exe -m pip install pytest-xdist pytest-timeout
+      - name: Test suite (shard ${{ matrix.shard }}/6)
+        working-directory: backend
+        env:
+          SHARD: ${{ matrix.shard }}
+        # 全量用例：不删测试，按测试文件对半分成两个并行 Job，各自再用 xdist 分片。
+        run: |
+          $all = @(Get-ChildItem tests -Recurse -Filter 'test_*.py' | Sort-Object FullName)
+          $mine = @(for ($i = 0; $i -lt $all.Count; $i++) { if (($i % 6) -eq [int]$env:SHARD) { $all[$i].FullName } })
+          Write-Host "shard $env:SHARD running $($mine.Count) files"
+          .\.venv\Scripts\python.exe -m pytest -q -n 2 --dist loadfile --timeout=180 --timeout-method=thread @mine
 
   security:
     name: Upload / identity / agent isolation regressions
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
       - name: Install dependencies
         working-directory: backend
         run: |
@@ -69,11 +90,17 @@ jobs:
   dotnet:
     name: .NET readers and agent
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', 'live-reader/**/*.csproj', 'desktop-agent/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
       - name: Build solution
         run: dotnet build ScoutMind.sln -c Release
       - name: Agent tests
@@ -92,6 +119,7 @@ jobs:
   frontend:
     name: Frontend (typecheck + build)
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -109,6 +137,7 @@ jobs:
   postgres-migrations:
     name: PostgreSQL migration compatibility
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -146,11 +175,18 @@ jobs:
   playwright:
     name: Playwright (governance)
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
@@ -166,6 +202,7 @@ jobs:
   quality-gate:
     name: Quality Gate (required)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs:
       - backend
       - security
