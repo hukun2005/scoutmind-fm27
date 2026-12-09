@@ -89,6 +89,39 @@
 尚未确定这是「字符串 ID + 长度」还是「前缀压缩 + 标记」。**不做猜测性解析**：
 在没有确认字段语义前，不把池值当成实体 ID 使用。
 
+## 3.4 game_db 是自描述的标签流
+
+主帧的游戏数据是「标签流」：`4 字节标签（字节倒序）+ 0x01 + 类型字节 + 值`。
+
+类型字节（来自 fmsave 的 `TaggedStreamLayout`）：
+
+| 类型 | 字节 | 值 |
+|---|---|---|
+| nil | `0x00` | 无 |
+| u32 / list 计数 | `0x01 0x02 0x03 0x0B 0x0F` | 4 字节 |
+| u8 | `0x11` | 1 字节 |
+| u16 | `0x12` | 2 字节 |
+| string | `0x1A` | `u32 长度 + UTF-8` |
+| list | `0x0A` | `u32 元素数` |
+
+实测标签（去掉填充空格）：`id`、`comp`、`year`、`mont`、`dyom`、`dyow`、`mnsn`、
+`type`、`cash`、`curr`、`ntms`、`mtrl`、`stgn`、`date`、`time` 等 1700 余个。
+
+注意：`type` 标签的值是**值类型**（0/1/2/4/7…），不是实体类型；用 `type=145`
+（`PAST_TRANSFER` 的目录序号）搜索只命中 14 条，说明实体类型不在 `type` 标签上。
+
+## 3.5 现成解析库：fmsave
+
+发现开源库 [`fmsave`](https://github.com/rhiever/fmsave)（PyPI 0.18.1）可读取 FM26/FM27 存档，
+已有 readers：`players`、`clubs`、`contracts`、`transfer_offers`、`transfer_windows`、
+`player_season_history` 等，并带 `fm27_27_1_1` 构建布局。
+
+- 本存档实测可打开（构建 `27.1.1+2511875` 属“未验证构建”，库会给出警告并借用 27.0 布局）；
+- `transfer_offers` 返回 0 条（本存档无进行中报价）；
+- **没有转会历史 reader**，也不应拿 `player_season_history` 反推交易（任务书禁止）。
+
+结论：fmsave 可作为容器/标签流的参考实现与扩展基座，但 `PAST_TRANSFER` 的定位仍未解决。
+
 ## 4. 尚未解决
 
 1. 目录只有类型名，没有每类对象的数量或偏移；
