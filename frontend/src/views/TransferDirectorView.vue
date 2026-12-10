@@ -1212,10 +1212,6 @@ function directionLabel(direction: string): string {
             <dd>{{ commandLearning.completed }}</dd>
           </div>
           <div>
-            <dt>条款样本</dt>
-            <dd>{{ commandLearning.cases }}</dd>
-          </div>
-          <div>
             <dt>确认事件</dt>
             <dd>{{ commandLearning.confirmed }}</dd>
           </div>

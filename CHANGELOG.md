@@ -2,6 +2,24 @@
 
 本文件记录 ScoutMind 的重要变更。编号对应 `docs/evidence/` 下的验收证据。
 
+## [V6.6.16] - 2026-12-10
+
+### 变更
+
+- **取消历史转会条款 AI 学习**：停止 `TransferClauseLearningEngine` 自动调度、
+  条款偏好评估（`clause_preferences`）、俱乐部条款偏好/条款组合画像，以及交易策略中的
+  分期、附加奖金、二转分成、租借买断偏好归纳。历史 `transfer_clauses` 数据完整保留，
+  仅用于只读查询与审计。
+- **转为规则化条款建议**：`proposal_optimizer` 改为确定性规则模板，依据身价、真实成交
+  参考、合同剩余、预算/工资预算与谈判目标生成五种结构与三档方案；响应明确标记
+  `recommendation_basis=RULE_BASED_TEMPLATE`、`historical_clause_learning=DISABLED`、
+  `confidence_source=RULE_BASED`，未知金额仍为 `NULL`。
+- **API**：`POST /market/learning/evaluate` 不再返回条款偏好评估（`clause_preferences=null`
+  且 `clause_learning=DISABLED`）；`/market/clauses*` 继续作为只读原始数据接口。
+- **前端**：市场学习面板将条款计数标注为原始记录；移除转会总监页的「条款样本」展示。
+- **测试**：新增 `test_v66_clause_learning_disabled.py`，覆盖条款学习关闭、规则方案生成、
+  预算/身价/币种/未知金额边界，以及交易行为、价格与俱乐部策略学习回归。
+
 ## [V6.6.15] - 2026-12-09
 
 ### 修复

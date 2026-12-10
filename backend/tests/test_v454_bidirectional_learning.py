@@ -184,7 +184,8 @@ def test_predicted_data_is_separated_from_observed() -> None:
     assert partial["verdict"] == "OK"
 
 
-def test_clause_combinations_only_use_real_clauses(save: FmSave, db: Session) -> None:
+def test_profile_blocks_no_longer_learn_clause_patterns(save: FmSave, db: Session) -> None:
+    """V6.6：俱乐部策略画像不再输出条款偏好或条款组合；原始条款记录仍保留。"""
     _seed_rates(db, date(2026, 6, 1))
     seller = _club(db, save, uid="sc", name="Seller C")
     buyer = _club(db, save, uid="bc", name="Buyer C")
@@ -218,9 +219,8 @@ def test_clause_combinations_only_use_real_clauses(save: FmSave, db: Session) ->
     )
     db.commit()
     blocks = relationships.profile_blocks(db, save.id, buyer.id)
-    combos = blocks["clause_combinations"]["buyer"]
-    assert combos["sample_size"] == 1
-    assert combos["combinations"][0]["combination"] == "APPEARANCE_BONUS+SELL_ON_PERCENTAGE"
-
-    empty = relationships.profile_blocks(db, save.id, seller.id)
-    assert empty["clause_combinations"]["seller"]["status"] == "INSUFFICIENT_SAMPLE"
+    assert "clause_preferences" not in blocks
+    assert "clause_combinations" not in blocks
+    assert "V6.6" in blocks["note"]
+    # 原始真实条款记录仍然保留，仅用于历史查询/审计。
+    assert len(list(db.scalars(select(TransferClause)))) == 2

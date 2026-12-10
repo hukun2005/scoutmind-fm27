@@ -26,7 +26,6 @@ from ..models import (
     Club,
     ClubTransferRelationship,
     CurrencyConversion,
-    TransferClause,
     TransferLearningEvent,
 )
 from ..utils import iso, utcnow
@@ -489,63 +488,10 @@ def profile_blocks(db: Session, save_id: int, club_id: int) -> dict[str, Any]:
         "club_id": club_id,
         "as_buyer": {"top_sellers": buyers},
         "as_seller": {"top_buyers": sellers},
-        "clause_preferences": _clause_preference_shares(db, save_id, club_id),
-        "clause_combinations": {
-            "buyer": _clause_combinations(db, save_id, club_id, side="buyer"),
-            "seller": _clause_combinations(db, save_id, club_id, side="seller"),
-        },
         "note": (
             "买卖双方画像分别统计；样本不足返回 INSUFFICIENT_SAMPLE；"
-            "预测数据永远不进入真实统计。"
+            "V6.6 起不再把条款类型或条款比例作为策略学习特征。"
         ),
-    }
-
-
-def _clause_combinations(
-    db: Session, save_id: int, club_id: int, *, side: str
-) -> dict[str, Any]:
-    """同一笔交易里同时出现的条款组合（只统计真实条款记录）。"""
-    from ..models import Transfer
-
-    column = Transfer.to_club_id if side == "buyer" else Transfer.from_club_id
-    transfer_ids = [
-        int(value)
-        for value in db.scalars(
-            select(Transfer.id).where(Transfer.fm_save_id == save_id, column == club_id)
-        )
-    ]
-    if not transfer_ids:
-        return {"sample_size": 0, "status": "INSUFFICIENT_SAMPLE", "combinations": []}
-    rows = db.scalars(
-        select(TransferClause).where(
-            TransferClause.fm_save_id == save_id,
-            TransferClause.transfer_id.in_(transfer_ids),
-        )
-    )
-    grouped: dict[int, set[str]] = {}
-    for row in rows:
-        if row.transfer_id is None:
-            continue
-        grouped.setdefault(int(row.transfer_id), set()).add(str(row.clause_type))
-    counter = Counter("+".join(sorted(types)) for types in grouped.values() if types)
-    combinations = [
-        {"combination": key, "count": count, "share": round(count / max(1, len(grouped)), 3)}
-        for key, count in counter.most_common(10)
-    ]
-    return {
-        "sample_size": len(grouped),
-        "status": "OK" if len(grouped) >= MIN_RELATIONSHIP_SAMPLE else "INSUFFICIENT_SAMPLE",
-        "combinations": combinations,
-        "note": "组合只来自真实条款记录；没有记录时不推断条款组合。",
-    }
-
-
-def _clause_preference_shares(db: Session, save_id: int, club_id: int) -> dict[str, Any]:
-    from .transfer_clauses import club_clause_preferences
-
-    return {
-        "seller": club_clause_preferences(db, save_id, club_id, side="seller"),
-        "buyer": club_clause_preferences(db, save_id, club_id, side="buyer"),
     }
 
 

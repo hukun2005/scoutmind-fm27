@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -48,6 +48,9 @@ class RecommendIn(BaseModel):
 class ProposalIn(BaseModel):
     budget: float | None = Field(default=None, ge=0)
     currency: str = Field(default="EUR", min_length=3, max_length=8)
+    wage_budget: float | None = Field(default=None, ge=0)
+    # V6.6：谈判目标只影响规则化付款结构，不参与任何历史条款学习。
+    negotiation_goal: Literal["balanced", "minimize_upfront", "maximize_acceptance"] = "balanced"
 
 
 class FeedbackIn(BaseModel):
@@ -63,7 +66,7 @@ def _save(db: Session, save_id: int | None, user, save: FmSave) -> FmSave:
     return owned_save_or_404(db, save_id, user) if save_id else save
 
 
-@router.get("/market/learning/status", summary="市场学习状态（窗口/覆盖/条款/最近学习）")
+@router.get("/market/learning/status", summary="市场学习状态（窗口/覆盖/行为与价格学习/最近学习）")
 def learning_status(
     save_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
@@ -138,7 +141,7 @@ def coverage(
     return transfer_windows.coverage_summary(db, target.id)
 
 
-@router.get("/market/clauses", summary="条款统计")
+@router.get("/market/clauses", summary="原始条款统计（只读，不参与 AI 学习）")
 def clauses(
     save_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
@@ -149,7 +152,7 @@ def clauses(
     return transfer_clauses.clause_counts(db, target.id)
 
 
-@router.get("/market/clauses/history", summary="条款历史")
+@router.get("/market/clauses/history", summary="原始条款历史（只读，不是 AI 学习结果）")
 def clause_history(
     clause_type: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
@@ -197,7 +200,7 @@ def learning_quality(
     return learning_evaluation.learning_quality(db, target.id)
 
 
-@router.post("/market/learning/evaluate", summary="离线评估价格模型与条款偏好")
+@router.post("/market/learning/evaluate", summary="离线评估转会价格模型（V6.6 起不再评估条款偏好）")
 def evaluate(
     save_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
@@ -207,7 +210,8 @@ def evaluate(
     target = _save(db, save_id, user, save)
     return {
         "price_model": learning_evaluation.evaluate_price_model(db, target.id),
-        "clause_preferences": learning_evaluation.evaluate_clause_preferences(db, target.id),
+        "clause_preferences": None,
+        "clause_learning": "DISABLED",
     }
 
 
@@ -245,7 +249,13 @@ def proposals(
     target = _save(db, save_id, user, save)
     try:
         return proposal_optimizer.generate_proposals(
-            db, target.id, instance_id, budget=body.budget, currency=body.currency
+            db,
+            target.id,
+            instance_id,
+            budget=body.budget,
+            currency=body.currency,
+            wage_budget=body.wage_budget,
+            negotiation_goal=body.negotiation_goal,
         )
     except ValueError as exc:
         db.rollback()

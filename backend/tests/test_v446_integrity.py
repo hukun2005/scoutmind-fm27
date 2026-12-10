@@ -209,7 +209,8 @@ def _instance_with_value(db, save: FmSave, club: Club) -> PlayerInstance:
     return instance
 
 
-def test_proposals_use_historical_structure_ratios(db, save) -> None:
+def test_proposals_are_rule_based_and_ignore_historical_clauses(db, save) -> None:
+    """V6.6：历史条款比例不再影响方案参数；五种结构与三档方案仍然生成。"""
     buyer = _club(db, save, "B1", "Buyer")
     seller = _club(db, save, "S1", "Seller")
     instance = _instance_with_value(db, save, seller)
@@ -231,19 +232,42 @@ def test_proposals_use_historical_structure_ratios(db, save) -> None:
         )
     db.commit()
 
-    result = proposal_optimizer.generate_proposals(db, save.id, instance.id, budget=20_000_000)
-    by_type = {row["structure_type"]: row for row in result["proposals"]}
-    assert by_type["INSTALLMENTS"]["structure_ratios"]["installments_share"] == pytest.approx(0.6)
-    assert by_type["FEE_PLUS_ADDONS"]["structure_ratios"]["addon_share"] == pytest.approx(0.4)
-    assert result["structure_evidence"]["metrics"]["installments_share"]["basis"] == "OBSERVED"
-    assert result["structure_evidence"]["metrics"]["loan_fee_ratio"]["basis"] == "DEFAULT_TEMPLATE"
-    assert result["structure_evidence"]["basis"] in {"MIXED", "OBSERVED"}
-    sample_evidence = result["structure_evidence"]["sample_evidence"]
-    assert sample_evidence["permanent"] and len(sample_evidence["permanent"]) <= 5
-    assert all(item["transfer_id"] for item in sample_evidence["permanent"])
-    assert len(sample_evidence["clause_transfer_ids"]) == 5
-    assert result["plans"]["low_risk"]["structure_type"] == "LOAN_WITH_OPTION"
-    assert by_type["LOAN_WITH_OPTION"]["confidence"] in {"INFERRED", "LOW_CONFIDENCE"}
+    first = proposal_optimizer.generate_proposals(db, save.id, instance.id, budget=20_000_000)
+    first_by_type = {row["structure_type"]: row for row in first["proposals"]}
+    assert set(first_by_type) == {
+        "PERMANENT", "INSTALLMENTS", "FEE_PLUS_ADDONS", "LOAN_WITH_OPTION", "LOAN_WITH_OBLIGATION",
+    }
+    assert first["recommendation_basis"] == "RULE_BASED_TEMPLATE"
+    assert first["historical_clause_learning"] == "DISABLED"
+    assert first["confidence_source"] == "RULE_BASED"
+    assert "structure_evidence" not in first
+    assert first_by_type["INSTALLMENTS"]["structure_ratios"]["installments_share"] == pytest.approx(0.5)
+    assert first_by_type["FEE_PLUS_ADDONS"]["structure_ratios"]["addon_share"] == pytest.approx(0.15)
+    assert first_by_type["INSTALLMENTS"]["installment_schedule"]["count"] == 3
+    assert first_by_type["INSTALLMENTS"]["certain_future_spend"] > 0
+    assert first_by_type["FEE_PLUS_ADDONS"]["certain_future_spend"] == 0.0
+    assert first_by_type["LOAN_WITH_OPTION"]["potential_amount"] is not None
+    assert first_by_type["LOAN_WITH_OBLIGATION"]["certain_future_spend"] is not None
+
+    # 历史条款数据变化（新增分期、提高二转分成）不得改变规则模板参数。
+    for row in rows[6:]:
+        transfer_clauses.upsert_clause(
+            db, save.id, transfer_id=row.id, clause_type="INSTALLMENT", amount=9_000_000, currency="EUR"
+        )
+        row.sell_on_clause_pct = 50.0
+    db.commit()
+    second = proposal_optimizer.generate_proposals(db, save.id, instance.id, budget=20_000_000)
+    second_by_type = {row["structure_type"]: row for row in second["proposals"]}
+    assert second_by_type["INSTALLMENTS"]["structure_ratios"]["installments_share"] == pytest.approx(
+        first_by_type["INSTALLMENTS"]["structure_ratios"]["installments_share"]
+    )
+    assert second_by_type["FEE_PLUS_ADDONS"]["structure_ratios"]["addon_share"] == pytest.approx(
+        first_by_type["FEE_PLUS_ADDONS"]["structure_ratios"]["addon_share"]
+    )
+    assert second_by_type["PERMANENT"]["sell_on_percentage"] == pytest.approx(10.0)
+    assert second["plans"]["low_risk"]["structure_type"] == "LOAN_WITH_OPTION"
+    assert second["plans"]["details"]["low_risk"]["seller_attractiveness"]
+    assert second["plans"]["details"]["low_risk"]["note"].startswith("卖方吸引力为定性判断")
 
 
 def test_scheduler_queues_once_and_detects_new_transfers(db, save) -> None:

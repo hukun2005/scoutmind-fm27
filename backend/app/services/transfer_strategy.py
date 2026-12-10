@@ -22,12 +22,10 @@ from sqlalchemy.orm import Session
 from ..ingestion.attributes import position_group
 from ..models import (
     Club,
-    LoanRecord,
     PlayerInstance,
     PlayerSnapshot,
     Transfer,
     TransferFeedback,
-    TransferFeeComponent,
     TransferNegotiation,
 )
 from ..utils import fee_round, iso
@@ -127,33 +125,15 @@ def _build_cases(
     transfers = list(db.scalars(query))
     if not transfers:
         return []
-    transfer_ids = [row.id for row in transfers]
-    components: dict[int, list[TransferFeeComponent]] = {}
-    for chunk in _chunks(transfer_ids):
-        for component in db.scalars(
-            select(TransferFeeComponent).where(TransferFeeComponent.transfer_id.in_(chunk))
-        ):
-            components.setdefault(component.transfer_id, []).append(component)
-    loans: dict[int, LoanRecord] = {}
     instance_ids = [row.player_instance_id for row in transfers if row.player_instance_id]
     snapshots = _snapshots_for(db, instance_ids)
-    if instance_ids:
-        for chunk in _chunks(instance_ids):
-            for loan in db.scalars(
-                select(LoanRecord).where(LoanRecord.player_instance_id.in_(chunk))
-            ):
-                if loan.player_instance_id is not None:
-                    loans.setdefault(int(loan.player_instance_id), loan)
 
     cases: list[dict[str, Any]] = []
     for transfer in transfers:
-        parts = components.get(transfer.id, [])
-        installments = [item for item in parts if item.component_type == "installment"]
-        addons = [item for item in parts if item.component_type == "addon"]
         snapshot = snapshots.get(int(transfer.player_instance_id)) if transfer.player_instance_id else None
-        loan = loans.get(int(transfer.player_instance_id)) if transfer.player_instance_id else None
         actual_fee = transfer.fee_paid if transfer.fee_paid is not None else transfer.base_fee
         origin = _origin(transfer.source)
+        # V6.6：案例只保留交易行为与真实价格事实，不再携带任何合同条款字段。
         cases.append(
             {
                 "case_id": f"transfer:{transfer.id}",
@@ -173,28 +153,6 @@ def _build_cases(
                 "usable_for_stats": origin != "demo" and actual_fee is not None and float(actual_fee) > 0,
                 "base_fee": transfer.base_fee,
                 "effective_fee": transfer.effective_fee,
-                "addons_potential": transfer.addons_potential,
-                "installments": {
-                    "count": len(installments),
-                    "amount": round(sum(float(item.amount) for item in installments if item.amount is not None), 2)
-                    if installments
-                    else None,
-                },
-                "addons": {
-                    "count": len(addons),
-                    "amount": round(sum(float(item.amount) for item in addons if item.amount is not None), 2)
-                    if addons
-                    else None,
-                },
-                "loan_terms": {
-                    "loan_fee": loan.loan_fee if loan is not None else None,
-                    "wage_contribution_pct": loan.wage_contribution_pct if loan is not None else None,
-                    "has_option": loan.has_option if loan is not None else None,
-                    "has_obligation": loan.has_obligation if loan is not None else None,
-                }
-                if loan is not None
-                else None,
-                "sell_on_clause": transfer.sell_on_clause_pct,
                 "deal_result": transfer.status,
                 "data_source": transfer.source,
                 "case_origin": origin,
@@ -236,11 +194,6 @@ def _negotiation_cases(db: Session, save_id: int) -> list[dict[str, Any]]:
                 "usable_for_stats": row.final_fee is not None and float(row.final_fee) > 0,
                 "base_fee": row.final_fee,
                 "effective_fee": row.final_fee,
-                "addons_potential": None,
-                "installments": None,
-                "addons": None,
-                "loan_terms": None,
-                "sell_on_clause": None,
                 "deal_result": row.status,
                 "data_source": row.source,
                 "case_origin": "negotiation",
@@ -455,16 +408,12 @@ def _quantiles(values: list[float]) -> dict[str, float | None]:
 
 
 def _patterns_from_cases(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """从已加载的案例派生模式，避免重复查询整份案例集。"""
-    instalment_cases = [
-        row for row in cases if (row.get("installments") or {}).get("count")
-    ]
-    addon_cases = [row for row in cases if row.get("addons_potential") is not None or (row.get("addons") or {}).get("count")]
+    """从已加载的案例派生模式，避免重复查询整份案例集。
+
+    V6.6：不再归纳分期、附加奖金、二次分成、租借买断等条款偏好，
+    只保留交易行为（租借/自由转会/即将到期）与真实成交金额、年龄区间。
+    """
     loan_cases = [row for row in cases if row.get("transfer_type") == "loan"]
-    loan_buyout_cases = [
-        row for row in loan_cases if (row.get("loan_terms") or {}).get("has_option") or (row.get("loan_terms") or {}).get("has_obligation")
-    ]
-    sell_on_cases = [row for row in cases if row.get("sell_on_clause") is not None]
     expiring_cases = [
         row for row in cases if row.get("contract_remaining") is not None and int(row["contract_remaining"]) <= 12
     ]
@@ -491,12 +440,7 @@ def _patterns_from_cases(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return round(sum(values) / len(values), 2) if values else None
 
     return [
-        _pattern("installments", "分期付款", instalment_cases,
-                 "分期付款在成交中多次出现", {"avg_actual_fee": avg(instalment_cases, "actual_fee")}),
-        _pattern("addons", "浮动附加条款", addon_cases, "附加条款用于降低固定费用风险"),
         _pattern("loan", "租借成交", loan_cases, "租借是独立成交方式"),
-        _pattern("loan_buyout", "租借附带买断", loan_buyout_cases, "租借合同存在买断选择权或强制买断"),
-        _pattern("sell_on", "二次转会分成", sell_on_cases, "出售时加入二次转会分成条款"),
         _pattern("expiring", "合同即将到期交易", expiring_cases,
                  "合同剩余 12 个月以内的交易", {"avg_actual_fee": avg(expiring_cases, "actual_fee")}),
         _pattern("free", "免签/自由转会", free_cases, "自由转会案例"),
@@ -648,31 +592,12 @@ def club_habits(db: Session, save_id: int, club_id: int) -> dict[str, Any]:
     selling = [row for row in rows if row.from_club_id == club_id]
     buying = [row for row in rows if row.to_club_id == club_id]
 
-    components: dict[int, set[str]] = {}
-    if rows:
-        ids = [row.id for row in rows]
-        for chunk in _chunks(ids):
-            for transfer_id, component_type in db.execute(
-                select(TransferFeeComponent.transfer_id, TransferFeeComponent.component_type).where(
-                    TransferFeeComponent.transfer_id.in_(chunk)
-                )
-            ).all():
-                components.setdefault(int(transfer_id), set()).add(str(component_type))
-
     def bucket(items: list[Transfer]) -> dict[str, int]:
+        # V6.6：只统计交易行为，不再统计分期/附加奖金/买断等条款偏好。
         return {
             "completed": len(items),
             "loans": sum(1 for item in items if item.transfer_type == "loan"),
             "free": sum(1 for item in items if item.transfer_type == "free"),
-            "installments": sum(
-                1 for item in items if "installment" in components.get(item.id, set())
-            ),
-            "addons": sum(1 for item in items if "addon" in components.get(item.id, set())),
-            "buyout": sum(
-                1
-                for item in items
-                if item.transfer_type == "loan" and item.loan_fee is not None
-            ),
         }
 
     selling_stats = bucket(selling)
@@ -704,18 +629,6 @@ def club_habits(db: Session, save_id: int, club_id: int) -> dict[str, Any]:
             "租借倾向",
             observations["loans"],
             "该俱乐部有一定租借交易倾向" if observations["loans"] >= 2 else "租借交易较少",
-        )
-        add(
-            "installment_usage",
-            "分期付款",
-            observations["installments"],
-            "常见分期付款" if observations["installments"] >= 2 else "很少使用分期付款",
-        )
-        add(
-            "addon_usage",
-            "附加条款",
-            observations["addons"],
-            "常用附加条款降低固定费用" if observations["addons"] >= 2 else "附加条款使用较少",
         )
         add(
             "free_transfers",

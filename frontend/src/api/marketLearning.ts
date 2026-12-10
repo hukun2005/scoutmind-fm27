@@ -95,7 +95,11 @@ export interface MarketLearningStatus {
     verified: number
     clauses: number
     clause_by_type: Record<string, number>
+    /** V6.6：条款记录只是原始数据统计，不参与 AI 学习。 */
+    clauses_note?: string
   }
+  /** V6.6：历史条款 AI 学习状态固定为 DISABLED。 */
+  clause_learning?: string
   last_learning_at: string | null
   initialized: boolean
   sources: Array<{

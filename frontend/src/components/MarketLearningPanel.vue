@@ -135,7 +135,7 @@ onMounted(load)
         <strong>{{ transfers?.verified ?? 0 }}</strong>
       </div>
       <div class="market-learning__stat">
-        <span class="label">条款记录</span>
+        <span class="label">原始条款记录</span>
         <strong>{{ transfers?.clauses ?? 0 }}</strong>
       </div>
       <div class="market-learning__stat">
@@ -143,6 +143,10 @@ onMounted(load)
         <strong>{{ coverageLabel }}</strong>
       </div>
     </div>
+
+    <p v-if="transfers?.clauses_note" class="market-learning__source">
+      <span class="sm-text-2xs sm-text-faint">{{ transfers.clauses_note }}</span>
+    </p>
 
     <el-alert
       v-if="selectionWarning"

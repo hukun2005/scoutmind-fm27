@@ -220,13 +220,4 @@ def payment_outcomes(db: Session, save_id: int) -> dict[str, Any]:
     }
 
 
-def clause_preferences_payload(db: Session, save_id: int, club_id: int) -> dict[str, Any]:
-    from .transfer_clauses import club_clause_preferences
-
-    return {
-        "seller": club_clause_preferences(db, save_id, club_id, side="seller"),
-        "buyer": club_clause_preferences(db, save_id, club_id, side="buyer"),
-    }
-
-
-__all__ = ["CLAUSE_CATALOG", "clause_coverage", "clause_preferences_payload", "payment_outcomes"]
+__all__ = ["CLAUSE_CATALOG", "clause_coverage", "payment_outcomes"]

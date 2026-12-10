@@ -13,12 +13,12 @@ from datetime import date
 from statistics import median
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..analytics.deals import NON_STAT_TYPES
 from ..ingestion.attributes import position_group as position_group_of
-from ..models import Club, PlayerInstance, Transfer, TransferClause
+from ..models import Club, PlayerInstance, Transfer
 
 HALF_LIFE_YEARS = 2.0
 _LOAN_TYPES = {"loan", "loan_with_option"}
@@ -63,7 +63,7 @@ def _loan_profile(transfers: list[Transfer], side: str) -> dict[str, Any]:
     }
 
 
-def _side_profile(transfers: list[Transfer], clauses_by_transfer: dict[int, list[TransferClause]], anchor: date) -> dict[str, Any]:
+def _side_profile(transfers: list[Transfer], anchor: date) -> dict[str, Any]:
     # 买方/卖方画像只统计永久转会；租借单独进入 loan_profile。
     transfers = [
         row for row in transfers
@@ -77,11 +77,6 @@ def _side_profile(transfers: list[Transfer], clauses_by_transfer: dict[int, list
     for row in transfers:
         group = position_group_of(getattr(row, "_position", None)) or "UNKNOWN"
         positions[group] = positions.get(group, 0) + 1
-    clause_counter: dict[str, int] = {}
-    for transfer in transfers:
-        for clause in clauses_by_transfer.get(transfer.id, []):
-            clause_counter[clause.clause_type] = clause_counter.get(clause.clause_type, 0) + 1
-    total_clauses = sum(clause_counter.values())
     raw_fees = [float(row.effective_fee or row.base_fee) for row in transfers
                 if (row.effective_fee or row.base_fee) is not None]
     return {
@@ -93,17 +88,6 @@ def _side_profile(transfers: list[Transfer], clauses_by_transfer: dict[int, list
         "max_fee": round(max(raw_fees), 2) if raw_fees else None,
         "median_age": round(median(ages), 1) if ages else None,
         "position_mix": positions,
-        "clause_mix": {
-            key: {"count": count, "share": round(count / total_clauses, 3)}
-            for key, count in sorted(clause_counter.items())
-        } if total_clauses else {},
-        "installment_tendency": (
-            round(clause_counter.get("INSTALLMENT", 0) / total_clauses, 3) if total_clauses else None
-        ),
-        "addon_tendency": round(clause_counter.get("ADDON", 0) / total_clauses, 3) if total_clauses else None,
-        "sell_on_tendency": (
-            round(clause_counter.get("SELL_ON_PERCENTAGE", 0) / total_clauses, 3) if total_clauses else None
-        ),
         "currency_mix": _currency_mix(raw_fees, transfers),
     }
 
@@ -142,16 +126,6 @@ def rebuild_profiles(session: Session, save_id: int, *, club_ids: list[int] | No
         row.id: row.position
         for row in session.scalars(select(PlayerInstance).where(PlayerInstance.id.in_(instance_ids or [-1])))
     }
-    clauses: list[TransferClause] = session.scalars(
-        select(TransferClause).where(
-            TransferClause.fm_save_id == save_id,
-            TransferClause.transfer_id.in_([row.id for row in transfers]),
-        )
-    ).all()
-    clauses_by_transfer: dict[int, list[TransferClause]] = {}
-    for clause in clauses:
-        if clause.transfer_id is not None:
-            clauses_by_transfer.setdefault(clause.transfer_id, []).append(clause)
 
     by_buyer: dict[int, list[Transfer]] = {}
     by_seller: dict[int, list[Transfer]] = {}
@@ -174,8 +148,8 @@ def rebuild_profiles(session: Session, save_id: int, *, club_ids: list[int] | No
             "sample_size": sample,
             "anchor_date": anchor.isoformat(),
             "half_life_years": HALF_LIFE_YEARS,
-            "buyer_profile": _side_profile(buys, clauses_by_transfer, anchor),
-            "seller_profile": _side_profile(sells, clauses_by_transfer, anchor),
+            "buyer_profile": _side_profile(buys, anchor),
+            "seller_profile": _side_profile(sells, anchor),
             "loan_buyer_profile": _loan_profile(buys, "buyer"),
             "loan_seller_profile": _loan_profile(sells, "seller"),
         }
@@ -184,7 +158,7 @@ def rebuild_profiles(session: Session, save_id: int, *, club_ids: list[int] | No
             "buyer": _confidence(len(buys)),
             "seller": _confidence(len(sells)),
             "overall": _confidence(sample),
-            "note": "样本不足时只描述已知倾向，不能推断一定会接受某类条款。",
+            "note": "样本不足时只描述已知倾向；V6.6 起不再把条款类型或条款比例作为策略特征。",
         }
         from ..models import ClubTransferProfile  # 局部导入避免循环
 

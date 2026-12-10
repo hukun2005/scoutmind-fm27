@@ -1,7 +1,10 @@
-"""V4.4.1 结构化交易条款。
+"""V4.4.1 结构化交易条款（V6.6：只读原始数据，不再参与 AI 学习）。
 
 条款独立存储，未知金额/比例保持 NULL。本模块把已导入的 ``transfer_history`` 与其
-费用组成规范化为 ``transfer_clauses``，并提供条款历史与俱乐部条款偏好统计。
+费用组成规范化为 ``transfer_clauses``，并提供原始条款历史查询。
+
+V6.6 起不再计算俱乐部条款偏好；历史条款只用于审计与只读查询，不进入任何学习或
+方案比例计算。
 
 重要：来源未提供条款时，不生成默认值；不得把“没有记录”当成“没有该条款”。
 """
@@ -16,7 +19,7 @@ from typing import Any, Iterable
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import Club, Transfer, TransferClause, TransferFeeComponent
+from ..models import Transfer, TransferClause, TransferFeeComponent
 
 FIXED_FEE = "FIXED_FEE"
 UPFRONT = "UPFRONT"
@@ -264,42 +267,3 @@ def clause_history(
         }
         for row in session.scalars(stmt)
     ]
-
-
-def club_clause_preferences(session: Session, save_id: int, club_id: int, *, side: str = "seller") -> dict[str, Any]:
-    """俱乐部条款偏好：只统计真实交易，样本不足返回 INSUFFICIENT_SAMPLE。"""
-    column = Transfer.from_club_id if side == "seller" else Transfer.to_club_id
-    transfers = session.scalars(
-        select(Transfer).where(Transfer.fm_save_id == save_id, column == club_id)
-    ).all()
-    if not transfers:
-        return {
-            "club_id": club_id,
-            "side": side,
-            "sample_size": 0,
-            "status": "INSUFFICIENT_SAMPLE",
-            "preferred_clause_types": {},
-            "confidence": "none",
-        }
-    ids = [row.id for row in transfers]
-    rows = session.execute(
-        select(TransferClause.clause_type, func.count())
-        .where(TransferClause.fm_save_id == save_id, TransferClause.transfer_id.in_(ids))
-        .group_by(TransferClause.clause_type)
-    ).all()
-    total = sum(int(count) for _, count in rows)
-    preferences = {
-        str(clause_type): {"count": int(count), "share": round(int(count) / total, 3) if total else None}
-        for clause_type, count in rows
-    }
-    confidence = "high" if len(transfers) >= 20 else "medium" if len(transfers) >= 8 else "low"
-    return {
-        "club_id": club_id,
-        "club_name": session.scalar(select(Club.name).where(Club.id == club_id)),
-        "side": side,
-        "sample_size": len(transfers),
-        "status": "OK",
-        "preferred_clause_types": preferences,
-        "confidence": confidence,
-        "note": "基于已记录的真实交易条款；样本不足时不能推断该俱乐部一定会接受同类条款。",
-    }
