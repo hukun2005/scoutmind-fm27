@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from ...models import PassiveSyncState
 from ...utils import utcnow
 from ..fm27_transfer_forensics.runtime_memory_inspector import inspect_runtime_memory
-from .clause_learning import TransferClauseLearningEngine
+from .clause_learning import LedgerBehaviorLearningEngine
 from .coverage import SelectedLeagueTransferCoverageAuditor
 from .extractor import ExtractionResult, extract_from_save
 from .repository import TransferLedgerRepository
@@ -499,7 +499,8 @@ class PassiveTransferSyncSupervisor:
         outcome.coverage = coverage
         verified = coverage.get("transfers", {}).get("verified", 0)
         if verified:
-            outcome.learning = TransferClauseLearningEngine(self.db, save.id).run()
+            # V6.6：只学习买卖双方交易行为，历史条款 AI 学习已停用。
+            outcome.learning = LedgerBehaviorLearningEngine(self.db, save.id).run()
         # 账本交易已经关联真实 PlayerInstance 时，立即驱动既有 AI 学习引擎：
         # 生成学习事件、更新买卖双方画像与俱乐部关系。学习失败不能回滚已入库的事实。
         if outcome.counts.get("identity_linked"):

@@ -676,7 +676,10 @@ def market_learning_status(session: Session, save_id: int) -> dict[str, Any]:
             **evidence.payload(),
             "clauses": clause_counts["total"],
             "clause_by_type": clause_counts["by_type"],
+            "clauses_note": "条款记录为原始交易数据统计，V6.6 起不参与 AI 学习。",
         },
+        # V6.6：历史条款 AI 学习已停用；这里只暴露状态，不提供进度/置信度/偏好。
+        "clause_learning": "DISABLED",
         "last_learning_at": session_row.last_learning_at.isoformat() if session_row and session_row.last_learning_at else None,
         "initialized": bool(coverage["windows"]),
         "initialization": initialization,

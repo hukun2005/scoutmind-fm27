@@ -93,11 +93,9 @@ def _difficulty(item: dict[str, Any], profile: dict[str, Any], affordability: di
 
 
 def _recommend_structure(item: dict[str, Any], profile: dict[str, Any], pressure: str) -> str:
-    seller = (profile or {}).get("seller_profile") or {}
+    # V6.6：结构建议只依据预算压力与合同情况，不再使用任何历史条款偏好。
     if pressure == budget_affordability.PRESSURE_HIGH:
         return "INSTALLMENTS"
-    if (seller.get("sell_on_tendency") or 0) >= 0.3:
-        return "FEE_PLUS_ADDONS"
     if item.get("contract_end") is None and pressure == budget_affordability.PRESSURE_UNKNOWN:
         return "PERMANENT"
     return "PERMANENT"

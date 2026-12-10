@@ -265,7 +265,7 @@ def test_ledger_transfer_drives_learning_events_and_relationships(
 def test_learning_update_keeps_other_pipeline_profile_keys(
     db: Session, save: FmSave
 ) -> None:
-    """逐笔事件学习回写画像时，不能清空条款学习/账本双向画像写入的键。"""
+    """逐笔事件学习回写画像时，不能清空账本双向画像写入的键。"""
     import json
 
     from app.models import Club
@@ -282,7 +282,7 @@ def test_learning_update_keeps_other_pipeline_profile_keys(
             priority="global",
             sample_size=5,
             stats_json=json.dumps(
-                {"ledger_bidirectional": {"sample_size": 5}, "clause_learning": {"transactions": 5}}
+                {"ledger_bidirectional": {"sample_size": 5, "clause_learning": "DISABLED"}}
             ),
         )
     )
@@ -298,7 +298,7 @@ def test_learning_update_keeps_other_pipeline_profile_keys(
     )
     stats = json.loads(profile.stats_json)
     assert stats["ledger_bidirectional"]["sample_size"] == 5
-    assert stats["clause_learning"]["transactions"] == 5
+    assert stats["ledger_bidirectional"]["clause_learning"] == "DISABLED"
     assert stats["buying"]["completed"] == 1
 
 

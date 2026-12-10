@@ -112,27 +112,6 @@ def evaluate_price_model(session: Session, save_id: int) -> dict[str, Any]:
     return payload
 
 
-def evaluate_clause_preferences(session: Session, save_id: int) -> dict[str, Any]:
-    rows = session.execute(
-        select(TransferClause.clause_type, func.count())
-        .where(TransferClause.fm_save_id == save_id)
-        .group_by(TransferClause.clause_type)
-    ).all()
-    total = sum(int(count) for _, count in rows)
-    preferences = {str(kind): {"count": int(count), "share": round(int(count) / total, 3)} for kind, count in rows} if total else {}
-    payload: dict[str, Any] = {
-        "evaluation_type": "clause_preferences",
-        "sample_size": total,
-        "status": "OK" if total >= MIN_EVAL_SAMPLE else "INSUFFICIENT_SAMPLE",
-        "confidence": "low" if total >= MIN_EVAL_SAMPLE else "none",
-        "metrics": {"clause_total": total, "distribution": preferences},
-        "window": {"save_id": save_id},
-        "notes": "条款分布只描述已记录样本；未记录不等于不存在该条款。",
-    }
-    _store(session, save_id, "clause_preferences", payload)
-    return payload
-
-
 def learning_quality(session: Session, save_id: int) -> dict[str, Any]:
     transfers = int(
         session.scalar(select(func.count()).select_from(Transfer).where(Transfer.fm_save_id == save_id)) or 0

@@ -397,7 +397,10 @@ def test_strategy_cases_and_similar_matching(db: Session, save: FmSave) -> None:
     assert cases["available"] is True
     assert cases["total"] == 3
     assert cases["items"][0]["case_origin"] == "imported"
-    assert cases["items"][0]["installments"]["count"] == 1
+    # V6.6：案例不再携带任何条款学习字段。
+    assert "installments" not in cases["items"][0]
+    assert "sell_on_clause" not in cases["items"][0]
+    assert "loan_terms" not in cases["items"][0]
 
     similar = transfer_strategy.similar_cases(db, save.id, target.id)
     assert similar["available"] is True
@@ -406,9 +409,11 @@ def test_strategy_cases_and_similar_matching(db: Session, save: FmSave) -> None:
 
     insights = transfer_strategy.insights(db, save.id)
     assert insights["available"] is True
-    payment = next(item for item in insights["patterns"] if item["key"] == "installments")
-    assert payment["sufficient_sample"] is True
-    assert payment["case_ids"]
+    pattern_keys = {item["key"] for item in insights["patterns"]}
+    assert not pattern_keys & {"installments", "addons", "loan_buyout", "sell_on"}
+    fee_band = next(item for item in insights["patterns"] if item["key"] == "fee_band")
+    assert fee_band["sufficient_sample"] is True
+    assert fee_band["case_ids"]
 
 
 def test_strategy_reports_insufficient_sample_and_demo_origin(db: Session, save: FmSave) -> None:
@@ -418,7 +423,7 @@ def test_strategy_reports_insufficient_sample_and_demo_origin(db: Session, save:
     cases = transfer_strategy.list_cases(db, save.id, case_origin="demo")
     assert cases["total"] == 1
     insights = transfer_strategy.insights(db, save.id)
-    payment = next(item for item in insights["patterns"] if item["key"] == "installments")
+    payment = next(item for item in insights["patterns"] if item["key"] == "fee_band")
     assert payment["sufficient_sample"] is False
     assert "样本不足" in payment["summary"]
     assert insights["totals"]["demo_cases"] == 1
